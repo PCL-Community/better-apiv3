@@ -1,0 +1,392 @@
+import { and, eq } from "drizzle-orm";
+
+import { deleteSessionsForUser } from "@/infrastructure/auth/session";
+import { getDb } from "@/infrastructure/db";
+import {
+  accessRules,
+  account,
+  organizationMembers,
+  organizations,
+  user,
+} from "@/infrastructure/db/schema";
+import { ApiError } from "@/infrastructure/http/errors";
+import {
+  countEffectiveOwners,
+  getExplicitMembership,
+  getRoleGrants,
+  listAccessibleOrganizations,
+  listOrganizationAccess,
+  type MemberAccess,
+} from "@/modules/access/queries";
+import { highestRole, type OrgRole } from "@/modules/access/roles";
+import { requireOrganizationRole } from "@/modules/access/service";
+import { recordAudit } from "@/modules/audit/service";
+
+import type {
+  CreateAccessRuleInput,
+  CreateMemberInput,
+  UpdateMemberInput,
+  UpdateOrganizationInput,
+} from "./types";
+
+function iso(value: Date | null): string | null {
+  return value ? value.toISOString() : null;
+}
+
+export function toOrganizationDto(organization: typeof organizations.$inferSelect, role: OrgRole) {
+  return {
+    id: organization.id,
+    slug: organization.slug,
+    name: organization.name,
+    policyVersion: organization.policyVersion,
+    role,
+    createdAt: organization.createdAt.toISOString(),
+    updatedAt: organization.updatedAt.toISOString(),
+  };
+}
+
+export function toMemberDto(member: MemberAccess) {
+  return {
+    userId: member.userId,
+    name: member.name,
+    email: member.email,
+    image: member.image,
+    explicitRole: member.explicitRole,
+    grantRoles: member.grantRoles,
+    effectiveRole: member.effectiveRole,
+    disabledAt: iso(member.disabledAt),
+    createdAt: iso(member.createdAt),
+    lastVerifiedAt: iso(member.lastVerifiedAt),
+  };
+}
+
+export async function listOrganizations(userId: string) {
+  const rows = await listAccessibleOrganizations(getDb(), userId);
+  return rows.map((row) => toOrganizationDto(row.organization, row.role));
+}
+
+export async function getOrganization(userId: string, organizationId: string) {
+  const { role } = await requireOrganizationRole(userId, organizationId, "viewer");
+  const [organization] = await getDb()
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .limit(1);
+
+  if (!organization) {
+    throw ApiError.notFound("ORGANIZATION_NOT_FOUND", "组织不存在");
+  }
+
+  return toOrganizationDto(organization, role);
+}
+
+export async function updateOrganization(
+  userId: string,
+  organizationId: string,
+  input: UpdateOrganizationInput,
+  requestId: string | null,
+) {
+  const db = getDb();
+  const { role } = await requireOrganizationRole(userId, organizationId, "owner", db);
+
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(organizations)
+      .set({ name: input.name, updatedAt: new Date() })
+      .where(eq(organizations.id, organizationId))
+      .returning();
+
+    if (!row) {
+      throw ApiError.notFound("ORGANIZATION_NOT_FOUND", "组织不存在");
+    }
+
+    await recordAudit(tx, {
+      organizationId,
+      actorUserId: userId,
+      action: "organization.updated",
+      targetType: "organization",
+      targetId: organizationId,
+      metadata: { name: input.name },
+      requestId,
+    });
+
+    return row;
+  });
+
+  return toOrganizationDto(updated, role);
+}
+
+export async function listMembers(userId: string, organizationId: string) {
+  await requireOrganizationRole(userId, organizationId, "viewer");
+  const rows = await listOrganizationAccess(getDb(), organizationId);
+  return rows.map(toMemberDto);
+}
+
+export async function updateMember(
+  userId: string,
+  organizationId: string,
+  targetUserId: string,
+  input: UpdateMemberInput,
+  requestId: string | null,
+) {
+  const db = getDb();
+  await requireOrganizationRole(userId, organizationId, "owner", db);
+
+  const [target] = await db
+    .select({ id: user.id, name: user.name, email: user.email })
+    .from(user)
+    .where(eq(user.id, targetUserId))
+    .limit(1);
+
+  if (!target) {
+    throw ApiError.notFound("USER_NOT_FOUND", "成员不存在");
+  }
+
+  const explicit = await getExplicitMembership(db, organizationId, targetUserId);
+  const grants = await getRoleGrants(db, organizationId, targetUserId);
+  const currentRole = explicit?.disabledAt
+    ? null
+    : highestRole([explicit?.role, ...grants.map((grant) => grant.role)]);
+
+  const nextDisabledAt =
+    input.disabled === undefined
+      ? (explicit?.disabledAt ?? null)
+      : input.disabled
+        ? (explicit?.disabledAt ?? new Date())
+        : null;
+
+  const nextExplicitRole = input.role ?? explicit?.role ?? "viewer";
+  const nextEffectiveRole = nextDisabledAt
+    ? null
+    : highestRole([nextExplicitRole, ...grants.map((grant) => grant.role)]);
+
+  if (currentRole === "owner" && nextEffectiveRole !== "owner") {
+    const ownerCount = await countEffectiveOwners(db, organizationId);
+    if (ownerCount <= 1) {
+      throw ApiError.conflict("LAST_OWNER", "不能移除组织中最后一个 Owner");
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    if (explicit) {
+      await tx
+        .update(organizationMembers)
+        .set({
+          role: nextExplicitRole,
+          disabledAt: nextDisabledAt,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(organizationMembers.organizationId, organizationId),
+            eq(organizationMembers.userId, targetUserId),
+          ),
+        );
+    } else {
+      await tx.insert(organizationMembers).values({
+        organizationId,
+        userId: targetUserId,
+        role: nextExplicitRole,
+        disabledAt: nextDisabledAt,
+      });
+    }
+
+    await recordAudit(tx, {
+      organizationId,
+      actorUserId: userId,
+      action: "organization.member_updated",
+      targetType: "user",
+      targetId: targetUserId,
+      metadata: {
+        previousRole: currentRole,
+        nextRole: nextEffectiveRole,
+        disabled: nextDisabledAt !== null,
+      },
+      requestId,
+    });
+  });
+
+  if (nextDisabledAt) {
+    const accessible = await listAccessibleOrganizations(db, targetUserId);
+    if (accessible.length === 0) {
+      await deleteSessionsForUser(targetUserId);
+    }
+  }
+
+  const members = await listOrganizationAccess(db, organizationId);
+  const member = members.find((item) => item.userId === targetUserId);
+  if (!member) {
+    throw ApiError.notFound("USER_NOT_FOUND", "成员不存在");
+  }
+
+  return toMemberDto(member);
+}
+
+function toAccessRuleDto(rule: typeof accessRules.$inferSelect) {
+  return {
+    id: rule.id,
+    kind: rule.kind,
+    githubUserId: rule.githubUserId,
+    githubOrgSlug: rule.githubOrgSlug,
+    githubTeamSlug: rule.githubTeamSlug,
+    role: rule.role as OrgRole,
+    enabled: rule.enabled,
+    createdAt: rule.createdAt.toISOString(),
+  };
+}
+
+export async function listAccessRules(userId: string, organizationId: string) {
+  await requireOrganizationRole(userId, organizationId, "viewer");
+  const rows = await getDb()
+    .select()
+    .from(accessRules)
+    .where(eq(accessRules.organizationId, organizationId))
+    .orderBy(accessRules.createdAt);
+  return rows.map(toAccessRuleDto);
+}
+
+export async function createAccessRule(
+  userId: string,
+  organizationId: string,
+  input: CreateAccessRuleInput,
+  requestId: string | null,
+) {
+  const db = getDb();
+  await requireOrganizationRole(userId, organizationId, "owner", db);
+
+  const githubUserId = input.kind === "github_user" ? input.githubUserId?.trim() : null;
+  const githubOrgSlug =
+    input.kind === "github_user" ? null : input.githubOrgSlug?.trim().toLowerCase();
+  const githubTeamSlug =
+    input.kind === "github_team" ? input.githubTeamSlug?.trim().toLowerCase() : null;
+
+  const rule = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(accessRules)
+      .values({
+        organizationId,
+        kind: input.kind,
+        githubUserId: githubUserId ?? null,
+        githubOrgSlug: githubOrgSlug ?? null,
+        githubTeamSlug: githubTeamSlug ?? null,
+        role: input.role,
+        enabled: true,
+      })
+      .returning();
+
+    if (!created) {
+      throw new Error("Failed to create access rule");
+    }
+
+    await recordAudit(tx, {
+      organizationId,
+      actorUserId: userId,
+      action: "organization.access_rule_created",
+      targetType: "access_rule",
+      targetId: created.id,
+      metadata: {
+        kind: input.kind,
+        role: input.role,
+        githubUserId: githubUserId ?? null,
+        githubOrgSlug: githubOrgSlug ?? null,
+        githubTeamSlug: githubTeamSlug ?? null,
+      },
+      requestId,
+    });
+
+    return created;
+  });
+
+  return toAccessRuleDto(rule);
+}
+
+export async function deleteAccessRule(
+  userId: string,
+  organizationId: string,
+  ruleId: string,
+  requestId: string | null,
+) {
+  const db = getDb();
+  await requireOrganizationRole(userId, organizationId, "owner", db);
+
+  await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(accessRules)
+      .where(and(eq(accessRules.id, ruleId), eq(accessRules.organizationId, organizationId)))
+      .returning({ id: accessRules.id, kind: accessRules.kind });
+
+    if (!deleted) {
+      throw ApiError.notFound("ACCESS_RULE_NOT_FOUND", "登录规则不存在");
+    }
+
+    await recordAudit(tx, {
+      organizationId,
+      actorUserId: userId,
+      action: "organization.access_rule_deleted",
+      targetType: "access_rule",
+      targetId: deleted.id,
+      metadata: { kind: deleted.kind },
+      requestId,
+    });
+  });
+}
+
+export async function addMember(
+  userId: string,
+  organizationId: string,
+  input: CreateMemberInput,
+  requestId: string | null,
+) {
+  const db = getDb();
+  await requireOrganizationRole(userId, organizationId, "owner", db);
+
+  const [target] = await db
+    .select({ id: user.id, name: user.name, email: user.email })
+    .from(account)
+    .innerJoin(user, eq(account.userId, user.id))
+    .where(and(eq(account.providerId, "github"), eq(account.accountId, input.githubId)))
+    .limit(1);
+
+  if (!target) {
+    throw ApiError.notFound(
+      "GITHUB_ACCOUNT_NOT_FOUND",
+      "该 GitHub 账号尚未登录过，请让该账号先登录一次",
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(organizationMembers)
+      .values({
+        organizationId,
+        userId: target.id,
+        role: input.role,
+      })
+      .onConflictDoUpdate({
+        target: [organizationMembers.organizationId, organizationMembers.userId],
+        set: {
+          role: input.role,
+          disabledAt: null,
+          updatedAt: new Date(),
+        },
+      });
+
+    await recordAudit(tx, {
+      organizationId,
+      actorUserId: userId,
+      action: "organization.member_added",
+      targetType: "user",
+      targetId: target.id,
+      metadata: { githubId: input.githubId, role: input.role },
+      requestId,
+    });
+  });
+
+  const members = await listOrganizationAccess(db, organizationId);
+  const member = members.find((item) => item.userId === target.id);
+  if (!member) {
+    throw ApiError.notFound("USER_NOT_FOUND", "成员不存在");
+  }
+
+  return toMemberDto(member);
+}

@@ -1,0 +1,8 @@
+node_modules
+.next
+build
+coverage
+drizzle
+openapi
+bun.lock
+next-env.d.ts

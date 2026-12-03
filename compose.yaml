@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    container_name: better-apiv3-postgres
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: better_apiv3
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro,Z
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U app -d better_apiv3" ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: docker.io/library/redis:8-alpine
+    container_name: better-apiv3-redis
+    command: [ "redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction" ]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  seaweedfs:
+    image: docker.io/chrislusf/seaweedfs:4.56
+    container_name: better-apiv3-seaweedfs
+    command: [ "mini", "-dir=/data" ]
+    environment:
+      AWS_ACCESS_KEY_ID: devaccess
+      AWS_SECRET_ACCESS_KEY: devsecret
+      S3_BUCKET: updates-dev,updates-test
+    ports:
+      - "8333:8333"
+      - "9333:9333"
+      - "8888:8888"
+    volumes:
+      - seaweeddata:/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  seaweeddata:
