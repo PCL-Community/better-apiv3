@@ -25,17 +25,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
     cacheComponents: false,
+    distDir: process.env.NEXT_DIST_DIR ?? ".next",
     output: "standalone",
     poweredByHeader: false,
     serverExternalPackages: ["pg", "pino", "pino-pretty"],
-    turbopack: {
-        rules: {
-            "*.css": {
-                loaders: ["@tailwindcss/turbopack"],
-                as: "*.css",
-            },
-        },
-    },
     async headers() {
         return [
             {

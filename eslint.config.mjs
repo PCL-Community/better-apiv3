@@ -3,21 +3,24 @@ import nextTs from "eslint-config-next/typescript";
 import {defineConfig, globalIgnores} from "eslint/config";
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
-  {
-    rules: {
-      curly: ["error", "all"],
+    ...nextVitals,
+    ...nextTs,
+    {
+        rules: {
+            curly: ["error", "all"],
+        },
     },
-  },
-  // Override default ignores of eslint-config-next.
-  globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-  ]),
+    // Override default ignores of eslint-config-next.
+    globalIgnores([
+        // Default ignores of eslint-config-next:
+        ".next/**",
+        ".next-e2e/**",
+        "test-results/**",
+        "playwright-report/**",
+        "out/**",
+        "build/**",
+        "next-env.d.ts",
+    ]),D
 ]);
 
 export default eslintConfig;

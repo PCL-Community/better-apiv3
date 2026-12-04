@@ -8,6 +8,20 @@
             "when": 1796234022098,
             "tag": "0000_superb_ultimatum",
             "breakpoints": true
+        },
+        {
+            "idx": 1,
+            "version": "7",
+            "when": 1796303670549,
+            "tag": "0001_daffy_zaladane",
+            "breakpoints": true
+        },
+        {
+            "idx": 2,
+            "version": "7",
+            "when": 1796304567018,
+            "tag": "0002_talented_captain_cross",
+            "breakpoints": true
         }
     ]
 }

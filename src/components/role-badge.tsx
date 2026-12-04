@@ -1,17 +1,23 @@
-import { Badge } from "@/components/ui/badge";
 import { ORG_ROLE_LABELS, type OrgRole } from "@/modules/access/roles";
+import { Label } from "@primer/react";
 
-const roleVariants: Record<OrgRole, "default" | "secondary" | "outline" | "destructive"> = {
-  owner: "default",
-  maintainer: "secondary",
-  editor: "outline",
-  viewer: "secondary",
-};
+const roleVariants: Record<
+    OrgRole,
+    "default" | "primary" | "secondary" | "accent" | "success" | "attention"
+> =
+    {
+        owner: "success",
+        maintainer: "accent",
+        editor: "attention",
+        viewer: "secondary",
+    };
 
 export function RoleBadge({ role }: { role: OrgRole | null }) {
-  return !role ? (
-    <Badge variant="outline">无权限</Badge>
-  ) : (
-    <Badge variant={roleVariants[role]}>{ORG_ROLE_LABELS[role]}</Badge>
-  );
+    return role
+        ? (
+            <Label variant={roleVariants[role]}>{ORG_ROLE_LABELS[role]}</Label>
+        )
+        : (
+            <Label variant="secondary">无权限</Label>
+        );
 }

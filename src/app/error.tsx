@@ -1,37 +1,52 @@
 "use client";
 
+import { Button, Heading, Text } from "@primer/react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { Button } from "@/components/ui/button";
+export default function GlobalError(
+    {
+        error,
+        reset,
+    }: {
+        error: Error & { digest?: string };
+        reset: () => void;
+    },
+) {
+    const router = useRouter();
 
-export default function GlobalError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
-  const router = useRouter();
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
+    useEffect(() => {
+        console.error(error);
+    }, [error]);
 
-  return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
-      <p className="text-muted-foreground font-mono text-sm">{error.digest ?? "ERROR"}</p>
-      <h1 className="text-2xl font-semibold">页面加载失败</h1>
-      <p className="text-muted-foreground max-w-md text-sm">
-        请求没有完成。可以重试，或者返回后台首页。
-      </p>
-      <div className="flex gap-2">
-        <Button type="button" onClick={reset}>
-          重试
-        </Button>
-        <Button type="button" variant="outline" onClick={() => router.push("/admin")}>
-          返回后台
-        </Button>
-      </div>
-    </main>
-  );
+    return (
+        <main
+            style={{
+                minHeight: "100vh",
+                display: "grid",
+                placeItems: "center",
+                padding: 24,
+                textAlign: "center",
+            }}
+        >
+            <div style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+                <Text style={{
+                    color: "var(--fgColor-muted)",
+                    fontFamily: "var(--fontStack-monospace)",
+                }}>
+                    {error.digest ?? "ERROR"}
+                </Text>
+                <Heading as="h1" variant="large">
+                    页面加载失败
+                </Heading>
+                <Text style={{ color: "var(--fgColor-muted)" }}>
+                    请求没有完成。可以重试，或者返回后台首页。
+                </Text>
+                <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                    <Button onClick={reset}>重试</Button>
+                    <Button onClick={() => router.push("/admin")}>返回后台</Button>
+                </div>
+            </div>
+        </main>
+    );
 }

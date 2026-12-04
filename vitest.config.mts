@@ -1,5 +1,5 @@
 import { config } from "dotenv";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 config({ path: ".env.local", quiet: true });
 
@@ -16,6 +16,7 @@ export default defineConfig({
     test: {
         environment: "node",
         globals: true,
+        exclude: [...configDefaults.exclude, "tests/e2e/**"],
         fileParallelism: false,
         globalSetup: ["./tests/global-setup.ts"],
         env: {

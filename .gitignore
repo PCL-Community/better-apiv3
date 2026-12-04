@@ -112,3 +112,7 @@ $RECYCLE.BIN/
 next-env.d.ts
 .vercel
 !.env.example
+
+.next-e2e
+test-results
+playwright-report

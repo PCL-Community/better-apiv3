@@ -1,0 +1,136 @@
+import { sql } from "drizzle-orm";
+import {
+    check,
+    foreignKey,
+    index,
+    integer,
+    jsonb,
+    pgEnum,
+    pgTable,
+    text,
+    timestamp,
+    uniqueIndex,
+    uuid,
+} from "drizzle-orm/pg-core";
+
+import { organizations } from "./app";
+import { archValues, platformValues } from "./enums";
+
+const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
+
+export const platform = pgEnum("platform", platformValues);
+export const arch = pgEnum("arch", archValues);
+
+export const projects = pgTable(
+    "projects",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+        organizationId: uuid("organization_id")
+            .notNull()
+            .references(() => organizations.id, { onDelete: "cascade" }),
+        slug: text("slug").notNull(),
+        name: text("name").notNull(),
+        visibility: text("visibility").default("public").notNull(),
+        defaultLocale: text("default_locale").default("zh-CN").notNull(),
+        supportedLocales: text("supported_locales")
+            .array()
+            .default(sql`ARRAY
+            ['zh-CN']::text[]`)
+            .notNull(),
+        features: jsonb("features").$type<Record<string, unknown>>().default({}).notNull(),
+        createdAt: timestampColumn("created_at").defaultNow().notNull(),
+        updatedAt: timestampColumn("updated_at")
+            .defaultNow()
+            .$onUpdate(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex("projects_organization_slug_idx").on(table.organizationId, table.slug),
+        uniqueIndex("projects_organization_id_unique_idx").on(table.organizationId, table.id),
+        index("projects_organization_id_idx").on(table.organizationId),
+        check("projects_slug_format", sql`${table.slug}
+        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`),
+        check("projects_visibility_public", sql`${table.visibility}
+        = 'public'`),
+        check(
+            "projects_default_locale_supported",
+            sql`${table.defaultLocale}
+            = ANY(
+            ${table.supportedLocales}
+            )`,
+        ),
+        check("projects_supported_locales_not_empty", sql`cardinality
+        (
+        ${table.supportedLocales}
+        )
+        >
+        0`),
+    ],
+);
+
+export const projectTargets = pgTable(
+    "project_targets",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+        organizationId: uuid("organization_id").notNull(),
+        projectId: uuid("project_id").notNull(),
+        platform: platform("platform").notNull(),
+        arch: arch("arch").notNull(),
+        package: text("package").notNull(),
+        label: text("label"),
+        createdAt: timestampColumn("created_at").defaultNow().notNull(),
+    },
+    (table) => [
+        uniqueIndex("project_targets_unique_idx").on(
+            table.projectId,
+            table.platform,
+            table.arch,
+            table.package,
+        ),
+        index("project_targets_project_idx").on(table.projectId),
+        foreignKey({
+            columns: [table.organizationId, table.projectId],
+            foreignColumns: [projects.organizationId, projects.id],
+            name: "project_targets_project_fk",
+        }).onDelete("cascade"),
+        check("project_targets_package_format", sql`${table.package}
+        ~ '^[a-z0-9][a-z0-9-]{0,31}$'`),
+    ],
+);
+
+export const channels = pgTable(
+    "channels",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+        organizationId: uuid("organization_id").notNull(),
+        projectId: uuid("project_id").notNull(),
+        slug: text("slug").notNull(),
+        name: text("name").notNull(),
+        currentDeploymentId: uuid("current_deployment_id"),
+        revision: integer("revision").default(0).notNull(),
+        signaturePolicy: text("signature_policy").default("manifest").notNull(),
+        signatureScheme: text("signature_scheme").default("minisign").notNull(),
+        createdAt: timestampColumn("created_at").defaultNow().notNull(),
+        updatedAt: timestampColumn("updated_at")
+            .defaultNow()
+            .$onUpdate(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex("channels_project_slug_idx").on(table.projectId, table.slug),
+        index("channels_project_idx").on(table.projectId),
+        foreignKey({
+            columns: [table.organizationId, table.projectId],
+            foreignColumns: [projects.organizationId, projects.id],
+            name: "channels_project_fk",
+        }).onDelete("cascade"),
+        check("channels_slug_format", sql`${table.slug}
+        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`),
+        check("channels_revision_nonnegative", sql`${table.revision}
+        >= 0`),
+    ],
+);
+
+export type Project = typeof projects.$inferSelect;
+export type ProjectTarget = typeof projectTargets.$inferSelect;
+export type Channel = typeof channels.$inferSelect;

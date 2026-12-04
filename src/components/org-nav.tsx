@@ -1,0 +1,65 @@
+"use client";
+
+import {
+    GearIcon,
+    HomeIcon,
+    PeopleIcon,
+    ProjectIcon,
+    ShieldLockIcon,
+} from "@primer/octicons-react";
+import { NavList } from "@primer/react";
+import { usePathname } from "next/navigation";
+
+const items = [
+    { slug: "", label: "概览", icon: HomeIcon },
+    { slug: "projects", label: "项目", icon: ProjectIcon },
+    { slug: "members", label: "成员", icon: PeopleIcon },
+    { slug: "access-rules", label: "登录规则", icon: ShieldLockIcon },
+    { slug: "settings", label: "组织设置", icon: GearIcon },
+];
+
+export function OrgNav(
+    {
+        organizationId,
+        onNavigate,
+    }: {
+        organizationId: string;
+        onNavigate?: () => void;
+    },
+) {
+    const pathname = usePathname();
+    const base = `/admin/organizations/${organizationId}`;
+
+    return (
+        <NavList aria-label="组织导航">
+            {items.map((item) => {
+                const href = item.slug
+                    ? `${base}/${item.slug}`
+                    : base;
+                const active =
+                    item.slug === ""
+                        ? pathname === base
+                        : item.slug === "projects"
+                            ? pathname === `${base}/projects`
+                              || pathname.startsWith(`${base}/projects/`)
+                            : pathname === href;
+                const Icon = item.icon;
+                return (
+                    <NavList.Item
+                        key={item.slug}
+                        href={href}
+                        aria-current={active
+                            ? "page"
+                            : undefined}
+                        onClick={onNavigate}
+                    >
+                        <NavList.LeadingVisual>
+                            <Icon/>
+                        </NavList.LeadingVisual>
+                        {item.label}
+                    </NavList.Item>
+                );
+            })}
+        </NavList>
+    );
+}

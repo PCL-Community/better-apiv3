@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "storage_mirrors_project_name_idx" ON "storage_mirrors" USING btree ("project_id","name");

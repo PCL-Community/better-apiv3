@@ -56,7 +56,7 @@ Owner:
 
 ```bash
 bun run bootstrap:owner \
-  --github-id 116699482 \
+  --github-id <github-id> \
   --org-slug pcl \
   --org-name "PCL Community"
 
@@ -75,7 +75,6 @@ and does not automatically make the first person who signs in an admin.
 | `bun run start`                   | Start the production build                              |
 | `bun run typecheck`               | Run TypeScript type checking                            |
 | `bun run lint`                    | Run ESLint                                              |
-| `bun run format`                  | Run Prettier                                            |
 | `bun run test`                    | Run Vitest                                              |
 | `bun run db:generate`             | Generate Drizzle migrations                             |
 | `bun run db:migrate`              | Apply migrations                                        |

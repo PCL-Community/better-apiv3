@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: [ "main", "master" ]
   pull_request:
 
 concurrency:
@@ -62,8 +62,11 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Export OpenAPI
-        run: bun run openapi:export
+      - name: Check generated OpenAPI is current
+        run: bun run openapi:check
 
-      - name: Check generated OpenAPI is committed
-        run: git diff --exit-code openapi/
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: bun run e2e
