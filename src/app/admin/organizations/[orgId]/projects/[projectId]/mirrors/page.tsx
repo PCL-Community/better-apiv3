@@ -6,15 +6,19 @@ import { listStorageMirrors } from "@/modules/mirrors/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { MirrorManager } from "./mirror-manager";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "镜像",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Mirrors");
+    return {
+        title: t("title"),
+    };
+}
 
 export default async function MirrorsPage(
     {
@@ -24,7 +28,12 @@ export default async function MirrorsPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Mirrors"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -53,16 +62,16 @@ export default async function MirrorsPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: "镜像" },
+                { label: t("title") },
             ]}
-            title="镜像"
+            title={t("title")}
         >
             <MirrorManager
                 organizationId={orgId}

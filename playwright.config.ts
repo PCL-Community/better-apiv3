@@ -27,6 +27,7 @@ export default defineConfig(
             : "list",
         use: {
             baseURL: `http://localhost:${port}`,
+            locale: "zh-CN",
             trace: "retain-on-failure",
             launchOptions: executablePath
                 ? { executablePath, args: ["--no-sandbox"] }

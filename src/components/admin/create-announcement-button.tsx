@@ -1,10 +1,12 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import type { AnnouncementDetailDto } from "@/modules/announcements/schemas";
 import { PlusIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -12,7 +14,7 @@ export function CreateAnnouncementButton(
     {
         organizationId,
         projectId,
-        label = "新建公告",
+        label,
         variant = "primary",
     }: {
         organizationId: string;
@@ -21,6 +23,8 @@ export function CreateAnnouncementButton(
         variant?: "default" | "primary";
     },
 ) {
+    const t = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const [pending, setPending] = useState(false);
@@ -40,9 +44,10 @@ export function CreateAnnouncementButton(
             );
             router.refresh();
         } catch (error) {
-            showFlash(error instanceof Error
-                ? error.message
-                : "创建公告失败", "danger");
+            showFlash(
+                localizeApiError(error, tApiErrors, t("createAnnouncementFailed")),
+                "danger",
+            );
         } finally {
             setPending(false);
         }
@@ -57,7 +62,7 @@ export function CreateAnnouncementButton(
                 void createAnnouncement();
             }}
         >
-            {label}
+            {label ?? t("createAnnouncement")}
         </Button>
     );
 }

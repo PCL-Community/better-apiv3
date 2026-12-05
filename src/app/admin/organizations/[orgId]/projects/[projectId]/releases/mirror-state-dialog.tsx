@@ -1,20 +1,15 @@
 "use client";
 
 import { EmptyState } from "@/components/admin/empty-state";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import type { ArtifactMirrorStateDto } from "@/modules/releases/schemas";
 import { ServerIcon, SyncIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Label, Spinner, Text } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 type MirrorState = ArtifactMirrorStateDto;
-
-const STATE_LABELS: Record<string, string> = {
-    pending: "等待同步",
-    syncing: "同步中",
-    ready: "已就绪",
-    failed: "同步失败",
-};
 
 export function MirrorStateDialog(
     {
@@ -31,10 +26,20 @@ export function MirrorStateDialog(
         onClose: () => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const [items, setItems] = useState<MirrorState[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [reload, setReload] = useState(0);
     const [resyncing, setResyncing] = useState<string | null>(null);
+
+    const stateLabels: Record<string, string> = {
+        pending: t("mirrorStatePending"),
+        syncing: t("mirrorStateSyncing"),
+        ready: t("mirrorStateReady"),
+        failed: t("mirrorStateFailed"),
+    };
 
     useEffect(() => {
         void apiFetch<{ items: MirrorState[] }>(
@@ -42,11 +47,9 @@ export function MirrorStateDialog(
         )
             .then((result) => setItems(result.items))
             .catch((loadError) =>
-                setError(loadError instanceof Error
-                    ? loadError.message
-                    : "加载镜像状态失败"),
+                setError(localizeApiError(loadError, tApiErrors, t("mirrorLoadFailed"))),
             );
-    }, [artifactId, organizationId, projectId, releaseId, reload]);
+    }, [artifactId, organizationId, projectId, releaseId, reload, t, tApiErrors]);
 
     async function resync(mirrorId: string) {
         setResyncing(mirrorId);
@@ -58,9 +61,7 @@ export function MirrorStateDialog(
             );
             setReload((value) => value + 1);
         } catch (resyncError) {
-            setError(resyncError instanceof Error
-                ? resyncError.message
-                : "重新同步失败");
+            setError(localizeApiError(resyncError, tApiErrors, t("mirrorResyncFailed")));
         } finally {
             setResyncing(null);
         }
@@ -68,11 +69,11 @@ export function MirrorStateDialog(
 
     return (
         <Dialog
-            title="镜像同步状态"
-            subtitle="查看该产物在各启用镜像节点的分发状态，可对失败或待同步节点重新发起任务。"
+            title={t("mirrorDialogTitle")}
+            subtitle={t("mirrorDialogSubtitle")}
             width="large"
             onClose={onClose}
-            footerButtons={[{ content: "关闭", onClick: onClose }]}
+            footerButtons={[{ content: tCommon("close"), onClick: onClose }]}
         >
             <div className="gh-dialog-stack">
                 {error
@@ -89,7 +90,7 @@ export function MirrorStateDialog(
                         }}>
                             <Spinner size="small"/>
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                正在加载各镜像节点的同步状态…
+                                {t("mirrorLoading")}
                             </Text>
                         </div>
                     )
@@ -99,8 +100,8 @@ export function MirrorStateDialog(
                         <EmptyState
                             variant="plain"
                             icon={ServerIcon}
-                            title="暂无启用的存储镜像"
-                            description="请先在项目的存储镜像页面配置并启用镜像节点。"
+                            title={t("mirrorEmptyTitle")}
+                            description={t("mirrorEmptyDesc")}
                         />
                     )
                     : null}
@@ -120,15 +121,21 @@ export function MirrorStateDialog(
                                                 <Text weight="semibold">{item.name}</Text>
                                                 <Label>{item.kind.toUpperCase()}</Label>
                                                 {item.required
-                                                    ? <Label variant="accent">必需</Label>
+                                                    ? <Label variant="accent">{t(
+                                                        "mirrorRequiredBadge")}</Label>
                                                     : null}
                                             </div>
                                             {item.errorCode
                                                 ? (
                                                     <Text size="small"
                                                           style={{ color: "var(--fgColor-danger)" }}>
-                                                        错误码：<code
-                                                        className="gh-code">{item.errorCode}</code>
+                                                        {t.rich("mirrorErrorCode", {
+                                                            code: item.errorCode,
+                                                            codeTag: (chunks) => (
+                                                                <code
+                                                                    className="gh-code">{chunks}</code>
+                                                            ),
+                                                        })}
                                                     </Text>
                                                 )
                                                 : null}
@@ -150,7 +157,7 @@ export function MirrorStateDialog(
                                                                 : "secondary"
                                                 }
                                             >
-                                                {STATE_LABELS[item.state] ?? item.state}
+                                                {stateLabels[item.state] ?? item.state}
                                             </Label>
                                             {item.state === "failed" || item.state === "pending"
                                                 ? (
@@ -160,7 +167,7 @@ export function MirrorStateDialog(
                                                         loading={resyncing === item.mirrorId}
                                                         onClick={() => void resync(item.mirrorId)}
                                                     >
-                                                        重新同步
+                                                        {t("mirrorResyncButton")}
                                                     </Button>
                                                 )
                                                 : null}

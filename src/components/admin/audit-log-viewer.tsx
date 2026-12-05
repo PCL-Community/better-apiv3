@@ -2,12 +2,14 @@
 
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AuditLogItemDto, AuditLogListDto } from "@/modules/audit/schemas";
 import { SearchIcon } from "@primer/octicons-react";
 import { Banner, Button, Label, Stack, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 function formatMetadataPreview(metadata: Record<string, unknown>): string {
@@ -28,6 +30,10 @@ export function AuditLogViewer({
     organizationId: string;
     initialData: AuditLogListDto;
 }) {
+    const t = useTranslations("Audit");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const [items, setItems] = useState<AuditLogItemDto[]>(initialData.items);
     const [nextCursor, setNextCursor] = useState<string | null>(initialData.nextCursor);
     const [actionFilter, setActionFilter] = useState("");
@@ -73,9 +79,7 @@ export function AuditLogViewer({
             ));
             setNextCursor(data.nextCursor);
         } catch (err) {
-            setError(err instanceof Error
-                ? err.message
-                : "加载审计日志失败");
+            setError(localizeApiError(err, tApiErrors, t("loadFailed")));
         } finally {
             setLoading(false);
         }
@@ -86,34 +90,34 @@ export function AuditLogViewer({
     const columns: Array<Column<AuditLogItemDto>> = [
         {
             id: "createdAt",
-            header: "时间",
+            header: t("colTime"),
             field: "createdAt",
             renderCell: (row) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)", whiteSpace: "nowrap" }}>
-                    {formatDateTime(row.createdAt)}
+                    {formatDateTime(row.createdAt, locale)}
                 </Text>
             ),
         },
         {
             id: "action",
-            header: "操作",
+            header: t("colAction"),
             field: "action",
             rowHeader: true,
             renderCell: (row) => <Label variant="accent">{row.action}</Label>,
         },
         {
             id: "actorUserId",
-            header: "操作者",
+            header: t("colActor"),
             field: "actorUserId",
             renderCell: (row) => (
                 <Text size="small">
-                    {row.actorName ?? row.actorEmail ?? row.actorUserId ?? "系统"}
+                    {row.actorName ?? row.actorEmail ?? row.actorUserId ?? t("systemActor")}
                 </Text>
             ),
         },
         {
             id: "targetType",
-            header: "目标",
+            header: t("colTarget"),
             field: "targetType",
             renderCell: (row) => {
                 const targetText = [row.targetType, row.targetId].filter(Boolean).join(":");
@@ -124,7 +128,7 @@ export function AuditLogViewer({
         },
         {
             id: "metadata",
-            header: "详情",
+            header: t("colMetadata"),
             field: "metadata",
             renderCell: (row) => {
                 const full = Object.keys(row.metadata).length > 0
@@ -154,25 +158,26 @@ export function AuditLogViewer({
 
     return (
         <Stack direction="vertical" gap="normal">
-            {error && <Banner title="查询失败" description={error} variant="critical"/>}
+            {error && <Banner title={t("queryFailedTitle")} description={error}
+                              variant="critical"/>}
             <ListToolbar
                 filters={
                     <>
                         <TextInput
                             className="filter-bar-search"
                             leadingVisual={SearchIcon}
-                            placeholder="按动作精确筛选（如 deployment.created）"
+                            placeholder={t("actionFilterPlaceholder")}
                             value={actionFilter}
                             onChange={(event) => setActionFilter(event.target.value)}
                             onKeyDown={handleKeyDown}
-                            aria-label="按动作筛选"
+                            aria-label={t("actionFilterAriaLabel")}
                         />
                         <TextInput
-                            placeholder="按目标类型筛选（如 deployment）"
+                            placeholder={t("targetTypeFilterPlaceholder")}
                             value={targetTypeFilter}
                             onChange={(event) => setTargetTypeFilter(event.target.value)}
                             onKeyDown={handleKeyDown}
-                            aria-label="按目标类型筛选"
+                            aria-label={t("targetTypeFilterAriaLabel")}
                         />
                         {hasFilters
                             ? (
@@ -190,7 +195,7 @@ export function AuditLogViewer({
                                         });
                                     }}
                                 >
-                                    清除筛选
+                                    {t("clearFilters")}
                                 </Button>
                             )
                             : null}
@@ -204,19 +209,19 @@ export function AuditLogViewer({
                         onClick={() => void fetchLogs({ cursor: null, append: false })}
                     >
                         {loading
-                            ? "查询中…"
-                            : "筛选"}
+                            ? t("filtering")
+                            : t("filter")}
                     </Button>
                 }
             />
 
             <AdminDataTable
-                ariaLabel="组织审计日志"
+                ariaLabel={t("listAriaLabel")}
                 data={items}
                 columns={columns}
                 getRowId={(row) => row.id}
-                emptyTitle="暂无审计日志"
-                emptyDescription="当前筛选条件下没有找到操作记录。"
+                emptyTitle={t("emptyTitle")}
+                emptyDescription={t("emptyDesc")}
             />
 
             {nextCursor && (
@@ -228,8 +233,8 @@ export function AuditLogViewer({
                         onClick={() => void fetchLogs({ cursor: nextCursor, append: true })}
                     >
                         {loading
-                            ? "加载中…"
-                            : "加载更多"}
+                            ? tCommon("loading")
+                            : t("loadMore")}
                     </Button>
                 </div>
             )}

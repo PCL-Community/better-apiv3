@@ -1,6 +1,7 @@
 "use client";
 
 import { FileIcon, UploadIcon } from "@primer/octicons-react";
+import { useTranslations } from "next-intl";
 import React, { useState } from "react";
 
 function formatFileSize(bytes: number): string {
@@ -31,7 +32,7 @@ export function FileDropzone(
         file,
         accept,
         disabled = false,
-        placeholder = "点击选择文件，或拖拽到此处",
+        placeholder,
         hint,
         onChange,
     }: {
@@ -43,6 +44,7 @@ export function FileDropzone(
         onChange: (file: File | null) => void;
     },
 ) {
+    const t = useTranslations("Common");
     const [dragging, setDragging] = useState(false);
 
     return (
@@ -94,19 +96,19 @@ export function FileDropzone(
                     <span className="gh-file-dropzone-name">
                         {file
                             ? file.name
-                            : placeholder}
+                            : placeholder ?? t("dropzonePlaceholder")}
                     </span>
                     <span className="gh-file-dropzone-meta">
                         {file
                             ? formatFileSize(file.size)
-                            : hint ?? "支持拖拽上传"}
+                            : hint ?? t("dropzoneHint")}
                     </span>
                 </span>
             </span>
             <span className="gh-file-dropzone-action">
                 {file
-                    ? "更换文件"
-                    : "选择文件"}
+                    ? t("changeFile")
+                    : t("chooseFile")}
             </span>
         </label>
     );

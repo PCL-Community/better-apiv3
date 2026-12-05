@@ -1,5 +1,8 @@
-import { ORG_ROLE_LABELS, type OrgRole } from "@/modules/access/roles";
+"use client";
+
+import type { OrgRole } from "@/modules/access/roles";
 import { Label } from "@primer/react";
+import { useTranslations } from "next-intl";
 
 const roleVariants: Record<
     OrgRole,
@@ -13,11 +16,12 @@ const roleVariants: Record<
     };
 
 export function RoleBadge({ role }: { role: OrgRole | null }) {
+    const t = useTranslations("Roles");
     return role
         ? (
-            <Label variant={roleVariants[role]}>{ORG_ROLE_LABELS[role]}</Label>
+            <Label variant={roleVariants[role]}>{t(role)}</Label>
         )
         : (
-            <Label variant="secondary">无权限</Label>
+            <Label variant="secondary">{t("none")}</Label>
         );
 }

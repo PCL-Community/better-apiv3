@@ -1,13 +1,14 @@
 "use client";
 
 import { ConfirmationDialog } from "@primer/react";
+import { useTranslations } from "next-intl";
 import React from "react";
 
 export function ConfirmDialog(
     {
         title,
-        confirmLabel = "确认",
-        cancelLabel = "取消",
+        confirmLabel,
+        cancelLabel,
         confirmButtonType = "danger",
         width = "large",
         pending = false,
@@ -26,11 +27,12 @@ export function ConfirmDialog(
         children: React.ReactNode;
     },
 ) {
+    const t = useTranslations("Common");
     return (
         <ConfirmationDialog
             title={title}
-            cancelButtonContent={cancelLabel}
-            confirmButtonContent={confirmLabel}
+            cancelButtonContent={cancelLabel ?? t("cancel")}
+            confirmButtonContent={confirmLabel ?? t("confirm")}
             confirmButtonType={confirmButtonType}
             confirmButtonLoading={pending}
             width={width}

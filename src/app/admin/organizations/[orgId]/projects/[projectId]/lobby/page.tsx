@@ -6,15 +6,19 @@ import { listLobbyServices } from "@/modules/lobby/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { LobbyManager } from "./lobby-manager";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "大厅",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Lobby");
+    return {
+        title: t("title"),
+    };
+}
 
 export default async function LobbyPage(
     {
@@ -24,7 +28,12 @@ export default async function LobbyPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Lobby"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -55,16 +64,16 @@ export default async function LobbyPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: "大厅" },
+                { label: t("title") },
             ]}
-            title="大厅"
+            title={t("title")}
         >
             <LobbyManager
                 organizationId={orgId}

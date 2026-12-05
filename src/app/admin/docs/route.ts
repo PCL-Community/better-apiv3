@@ -2,6 +2,7 @@ import { getAuth } from "@/infrastructure/auth/auth";
 import { getE2ESession } from "@/infrastructure/auth/e2e";
 import { resolveSession } from "@/infrastructure/auth/session";
 import { ApiReference } from "@scalar/nextjs-api-reference";
+import { getTranslations } from "next-intl/server";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -15,8 +16,9 @@ export async function GET(request: Request) {
         return NextResponse.redirect(new URL("/login", request.url));
     }
 
+    const t = await getTranslations("Meta");
     return ApiReference({
         url: "/api/v3/openapi.json",
-        pageTitle: "better-apiv3 管理 API 文档",
+        pageTitle: t("adminApiDocsTitle"),
     })();
 }

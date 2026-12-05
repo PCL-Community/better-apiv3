@@ -6,6 +6,7 @@ import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { archValues, platformValues } from "@/infrastructure/db/schema/enums";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -22,6 +23,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -50,6 +52,9 @@ export function TargetManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Targets");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -91,14 +96,12 @@ export function TargetManager(
                     }),
                 },
             );
-            showFlash("目标已添加", "success");
+            showFlash(t("createdFlash"), "success");
             setCreateOpen(false);
             setLabel("");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "添加目标失败");
+            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {
             setPending(false);
         }
@@ -115,13 +118,11 @@ export function TargetManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/targets/${editTarget.id}`,
                 { method: "PATCH", body: JSON.stringify({ label: editLabel.trim() || null }) },
             );
-            showFlash("目标已更新", "success");
+            showFlash(t("updatedFlash"), "success");
             setEditTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "更新目标失败");
+            setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
         } finally {
             setPending(false);
         }
@@ -138,13 +139,11 @@ export function TargetManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/targets/${deleteTarget.id}`,
                 { method: "DELETE" },
             );
-            showFlash("目标已删除", "success");
+            showFlash(t("deletedFlash"), "success");
             setDeleteTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "删除目标失败");
+            setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {
             setPending(false);
         }
@@ -153,43 +152,43 @@ export function TargetManager(
     const columns: Column<TargetDto>[] = [
         {
             id: "platform",
-            header: "平台",
+            header: t("colPlatform"),
             rowHeader: true,
             renderCell: (target) => PLATFORM_LABELS[target.platform] ?? target.platform,
         },
         {
             id: "arch",
-            header: "架构",
+            header: t("colArch"),
             renderCell: (target) => ARCH_LABELS[target.arch] ?? target.arch,
         },
         {
             id: "packageFormat",
-            header: "安装包",
+            header: t("colPackageFormat"),
             renderCell: (target) => <code style={{ fontSize: 12 }}>{target.packageFormat}</code>,
         },
         {
             id: "delivery",
-            header: "分发",
+            header: t("colDelivery"),
             renderCell: (target) =>
                 target.delivery === "package_repo"
                     ? (
-                        <Label variant="secondary">包仓库</Label>
+                        <Label variant="secondary">{t("deliveryPackageRepo")}</Label>
                     )
                     : (
-                        <Label variant="accent">直接下载</Label>
+                        <Label variant="accent">{t("deliveryDirect")}</Label>
                     ),
         },
         {
             id: "label",
-            header: "显示名",
+            header: t("colLabel"),
             renderCell: (target) => target.label ?? "—",
         },
         {
             id: "createdAt",
-            header: "创建时间",
+            header: t("colCreatedAt"),
             renderCell: (target) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(target.createdAt)}
+                    {formatDateTime(target.createdAt, locale)}
                 </Text>
             ),
         },
@@ -202,8 +201,8 @@ export function TargetManager(
             renderCell: (target) => (
                 <span style={{ display: "inline-flex", gap: 4 }}>
           <IconButton
-              aria-label="修改目标"
-              title="修改目标"
+              aria-label={t("editAriaLabel")}
+              title={t("editAriaLabel")}
               icon={PencilIcon}
               variant="invisible"
               onClick={() => {
@@ -213,8 +212,8 @@ export function TargetManager(
               }}
           />
           <IconButton
-              aria-label="删除目标"
-              title="删除目标"
+              aria-label={t("deleteAriaLabel")}
+              title={t("deleteAriaLabel")}
               icon={TrashIcon}
               variant="invisible"
               onClick={() => {
@@ -242,27 +241,27 @@ export function TargetManager(
                                         setCreateOpen(true);
                                     }}
                                 >
-                                    添加目标
+                                    {t("addTarget")}
                                 </Button>
                             )
                             : null
                     }
                 />
                 <AdminDataTable
-                    ariaLabel="目标列表"
+                    ariaLabel={t("listAriaLabel")}
                     data={targets}
                     columns={columns}
-                    emptyTitle="还没有目标"
-                    emptyDescription="先添加一个平台、架构和安装包组合。"
+                    emptyTitle={t("emptyTitle")}
+                    emptyDescription={t("emptyDesc")}
                 />
             </div>
 
             {createOpen
                 ? (
                     <FormDialog
-                        title="添加目标"
-                        subtitle="定义客户端的操作系统、CPU 架构与分发包形态。"
-                        confirmLabel="添加目标"
+                        title={t("addTarget")}
+                        subtitle={t("createSubtitle")}
+                        confirmLabel={t("addTarget")}
                         width="xlarge"
                         pending={pending}
                         confirmDisabled={!packageName.trim()}
@@ -286,11 +285,12 @@ export function TargetManager(
                                 : null}
 
                             <div className="gh-dialog-section">
-                                <span className="gh-dialog-section-title">平台与架构</span>
+                                <span
+                                    className="gh-dialog-section-title">{t("sectionPlatformArch")}</span>
                                 <div className="dialog-grid-2">
                                     <FormControl disabled={pending}>
-                                        <FormControl.Label>操作系统</FormControl.Label>
-                                        <SegmentedControl aria-label="操作系统" fullWidth>
+                                        <FormControl.Label>{t("osLabel")}</FormControl.Label>
+                                        <SegmentedControl aria-label={t("osLabel")} fullWidth>
                                             {platformValues.map((value) => (
                                                 <SegmentedControl.Button
                                                     key={value}
@@ -304,8 +304,8 @@ export function TargetManager(
                                         </SegmentedControl>
                                     </FormControl>
                                     <FormControl disabled={pending}>
-                                        <FormControl.Label>CPU 架构</FormControl.Label>
-                                        <SegmentedControl aria-label="CPU 架构" fullWidth>
+                                        <FormControl.Label>{t("archLabel")}</FormControl.Label>
+                                        <SegmentedControl aria-label={t("archLabel")} fullWidth>
                                             {archValues.map((value) => (
                                                 <SegmentedControl.Button
                                                     key={value}
@@ -322,10 +322,11 @@ export function TargetManager(
                             </div>
 
                             <div className="gh-dialog-section">
-                                <span className="gh-dialog-section-title">包形态与展示</span>
+                                <span
+                                    className="gh-dialog-section-title">{t("sectionPackage")}</span>
                                 <div className="dialog-grid-2">
                                     <FormControl disabled={pending} required>
-                                        <FormControl.Label>安装包</FormControl.Label>
+                                        <FormControl.Label>{t("colPackageFormat")}</FormControl.Label>
                                         <TextInput
                                             block
                                             value={packageName}
@@ -333,25 +334,25 @@ export function TargetManager(
                                             placeholder="portable"
                                         />
                                         <FormControl.Caption>
-                                            作为查询参数 package_format，创建后不可修改。
+                                            {t("packageCaption")}
                                         </FormControl.Caption>
                                     </FormControl>
                                     <FormControl disabled={pending}>
-                                        <FormControl.Label>显示名称（可选）</FormControl.Label>
+                                        <FormControl.Label>{t("displayNameOptional")}</FormControl.Label>
                                         <TextInput
                                             block
                                             value={label}
                                             onChange={(event) => setLabel(event.target.value)}
-                                            placeholder="Windows x64 便携版"
+                                            placeholder={t("displayNamePlaceholder")}
                                         />
                                         <FormControl.Caption>
-                                            用于在管理后台中快速辨识此目标。
+                                            {t("displayNameCaption")}
                                         </FormControl.Caption>
                                     </FormControl>
                                 </div>
                                 <div className="gh-dialog-preset-row">
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        常用包形态：
+                                        {t("presetsLabel")}
                                     </Text>
                                     {[
                                         "portable",
@@ -379,8 +380,8 @@ export function TargetManager(
 
                             <div className="gh-dialog-option-list">
                                 <DialogOptionRow
-                                    title="支持差分补丁"
-                                    description="允许为该目标上传并验证 bsdiff 增量更新补丁，降低客户端升级流量。"
+                                    title={t("patchSupportedTitle")}
+                                    description={t("patchSupportedDesc")}
                                     checked={patchSupported}
                                     disabled={pending}
                                     onChange={setPatchSupported}
@@ -389,7 +390,7 @@ export function TargetManager(
 
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">目标组合标识</span>
+                                    <span className="gh-dialog-kv-label">{t("targetComboId")}</span>
                                     <span className="gh-dialog-kv-value">
                                         <code className="gh-code">
                                             {platform} / {arch} / {packageName.trim() || "—"}
@@ -405,9 +406,9 @@ export function TargetManager(
             {editTarget
                 ? (
                     <FormDialog
-                        title="修改目标"
-                        subtitle="仅支持更新目标的显示名称，平台、架构与包形态不可变更。"
-                        confirmLabel="保存修改"
+                        title={t("editTitle")}
+                        subtitle={t("editSubtitle")}
+                        confirmLabel={t("saveChanges")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -426,7 +427,7 @@ export function TargetManager(
                                 : null}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">目标组合</span>
+                                    <span className="gh-dialog-kv-label">{t("targetCombo")}</span>
                                     <span className="gh-dialog-kv-value">
                                         <code className="gh-code">
                                             {editTarget.platform} / {editTarget.arch} / {editTarget.packageFormat}
@@ -435,11 +436,11 @@ export function TargetManager(
                                 </div>
                             </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>显示名称</FormControl.Label>
+                                <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     value={editLabel}
-                                    placeholder="例如 Windows x64 便携版"
+                                    placeholder={t("displayNameEditPlaceholder")}
                                     onChange={(event) => setEditLabel(event.target.value)}
                                 />
                             </FormControl>
@@ -451,8 +452,8 @@ export function TargetManager(
             {deleteTarget
                 ? (
                     <ConfirmDialog
-                        title="删除目标"
-                        confirmLabel="删除目标"
+                        title={t("deleteTitle")}
+                        confirmLabel={t("deleteTitle")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -467,11 +468,11 @@ export function TargetManager(
                             ? <Banner variant="critical" title={error}/>
                             : null}
                         <Text>
-                            确认删除此分发目标？若已有版本产物引用该目标，则无法删除。
+                            {t("deleteConfirmDesc")}
                         </Text>
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">目标组合</span>
+                                <span className="gh-dialog-kv-label">{t("targetCombo")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">
                                         {deleteTarget.platform} / {deleteTarget.arch} / {deleteTarget.packageFormat}
@@ -481,7 +482,8 @@ export function TargetManager(
                             {deleteTarget.label
                                 ? (
                                     <div className="gh-dialog-kv">
-                                        <span className="gh-dialog-kv-label">显示名称</span>
+                                        <span
+                                            className="gh-dialog-kv-label">{t("displayNameLabel")}</span>
                                         <span
                                             className="gh-dialog-kv-value">{deleteTarget.label}</span>
                                     </div>

@@ -5,13 +5,15 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganization } from "@/modules/organizations/service";
 import { listOrganizationProjects } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "项目",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Projects");
+    return { title: t("title") };
+}
 
 export default async function ProjectsPage(
     {
@@ -21,7 +23,11 @@ export default async function ProjectsPage(
     },
 ) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Projects"),
+        getTranslations("Orgs"),
+    ]);
 
     let organization;
     try {
@@ -39,11 +45,11 @@ export default async function ProjectsPage(
     return (
         <AdminPage
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目" },
+                { label: t("title") },
             ]}
-            title="项目"
+            title={t("title")}
         >
             <ProjectTable
                 organizationId={orgId}

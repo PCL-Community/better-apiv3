@@ -3,9 +3,11 @@
 import { authClient } from "@/infrastructure/auth/client";
 import { MarkGithubIcon } from "@primer/octicons-react";
 import { Banner, Button } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 export function LoginForm() {
+    const t = useTranslations("Auth");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -31,18 +33,18 @@ export function LoginForm() {
                             errorCallbackURL: "/login",
                         });
                         if (authError) {
-                            setError(authError.message ?? "GitHub 登录失败");
+                            setError(authError.message ?? t("githubSignInFailed"));
                         }
                     } catch {
-                        setError("GitHub 登录失败，请稍后重试");
+                        setError(t("githubSignInRetry"));
                     } finally {
                         setPending(false);
                     }
                 }}
             >
                 {pending
-                    ? "正在跳转…"
-                    : "使用 GitHub 登录"}
+                    ? t("redirecting")
+                    : t("signInWithGithub")}
             </Button>
         </div>
     );

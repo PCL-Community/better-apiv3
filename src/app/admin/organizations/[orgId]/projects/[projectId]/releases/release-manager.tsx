@@ -4,6 +4,7 @@ import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ReleaseDto } from "@/modules/releases/schemas";
@@ -20,15 +21,9 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-
-const STATE_LABELS: Record<string, string> = {
-    draft: "草稿",
-    processing: "处理中",
-    ready: "已就绪",
-    failed: "失败",
-};
 
 export function ReleaseManager(
     {
@@ -43,6 +38,9 @@ export function ReleaseManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -54,6 +52,13 @@ export function ReleaseManager(
     const [stateFilter, setStateFilter] = useState<"all" | "draft" | "processing" | "ready" | "failed">(
         "all");
     const [query, setQuery] = useState("");
+
+    const stateLabels: Record<string, string> = {
+        draft: t("stateDraft"),
+        processing: t("stateProcessing"),
+        ready: t("stateReady"),
+        failed: t("stateFailed"),
+    };
 
     const filteredReleases = releases.filter((release) => {
         if (stateFilter !== "all" && release.state !== stateFilter) {
@@ -87,7 +92,7 @@ export function ReleaseManager(
                     }),
                 },
             );
-            showFlash("版本已创建", "success");
+            showFlash(t("createdFlash"), "success");
             setCreateOpen(false);
             setVersion("");
             setVersionCode("");
@@ -97,9 +102,7 @@ export function ReleaseManager(
             );
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "创建版本失败");
+            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {
             setPending(false);
         }
@@ -108,7 +111,7 @@ export function ReleaseManager(
     const columns: Column<ReleaseDto>[] = [
         {
             id: "version",
-            header: "版本",
+            header: t("colVersion"),
             rowHeader: true,
             renderCell: (release) => (
                 <Link
@@ -120,12 +123,12 @@ export function ReleaseManager(
         },
         {
             id: "versionCode",
-            header: "版本代码",
+            header: t("colVersionCode"),
             renderCell: (release) => <code className="gh-code">{release.versionCode}</code>,
         },
         {
             id: "state",
-            header: "状态",
+            header: t("colState"),
             renderCell: (release) => (
                 <Label
                     variant={
@@ -138,13 +141,13 @@ export function ReleaseManager(
                                     : "secondary"
                     }
                 >
-                    {STATE_LABELS[release.state] ?? release.state}
+                    {stateLabels[release.state] ?? release.state}
                 </Label>
             ),
         },
         {
             id: "artifacts",
-            header: "产物",
+            header: t("colArtifacts"),
             renderCell: (release) => (
                 <span>
                     {release.verifiedArtifactCount} / {release.artifactCount}
@@ -153,10 +156,10 @@ export function ReleaseManager(
         },
         {
             id: "updatedAt",
-            header: "更新时间",
+            header: t("colUpdatedAt"),
             renderCell: (release) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(release.updatedAt)}
+                    {formatDateTime(release.updatedAt, locale)}
                 </Text>
             ),
         },
@@ -168,7 +171,7 @@ export function ReleaseManager(
                 filters={
                     <>
                         <SegmentedControl
-                            aria-label="版本状态筛选"
+                            aria-label={t("stateFilterAriaLabel")}
                             onChange={(index) => {
                                 const states = [
                                     "all",
@@ -184,26 +187,26 @@ export function ReleaseManager(
                             }}
                         >
                             <SegmentedControl.Button selected={stateFilter === "all"}>
-                                全部
+                                {t("stateAll")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button selected={stateFilter === "draft"}>
-                                草稿
+                                {t("stateDraft")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button selected={stateFilter === "processing"}>
-                                处理中
+                                {t("stateProcessing")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button selected={stateFilter === "ready"}>
-                                已就绪
+                                {t("stateReady")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button selected={stateFilter === "failed"}>
-                                失败
+                                {t("stateFailed")}
                             </SegmentedControl.Button>
                         </SegmentedControl>
                         <div style={{ flex: 1, minWidth: 220 }}>
                             <TextInput
                                 block
                                 leadingVisual={SearchIcon}
-                                placeholder="搜索版本号或版本代码"
+                                placeholder={t("searchPlaceholder")}
                                 value={query}
                                 onChange={(event) => setQuery(event.target.value)}
                             />
@@ -221,31 +224,31 @@ export function ReleaseManager(
                                     setCreateOpen(true);
                                 }}
                             >
-                                新建版本
+                                {t("createButton")}
                             </Button>
                         )
                         : null
                 }
             />
             <AdminDataTable
-                ariaLabel="版本列表"
+                ariaLabel={t("listAriaLabel")}
                 data={filteredReleases}
                 columns={columns}
                 emptyTitle={releases.length === 0
-                    ? "还没有版本"
-                    : "没有匹配的版本"}
+                    ? t("emptyTitle")
+                    : t("emptyFilteredTitle")}
                 emptyDescription={
                     releases.length === 0
-                        ? "创建一个版本草稿，再上传各目标产物与差分补丁。"
-                        : "请调整状态筛选条件或清空搜索关键词。"
+                        ? t("emptyDesc")
+                        : t("emptyFilteredDesc")
                 }
             />
             {createOpen
                 ? (
                     <FormDialog
-                        title="新建版本"
-                        subtitle="创建版本草稿后，可继续上传各目标产物、差分补丁并准备发布。"
-                        confirmLabel="创建版本"
+                        title={t("createDialogTitle")}
+                        subtitle={t("createDialogSubtitle")}
+                        confirmLabel={t("createConfirm")}
                         width="xlarge"
                         pending={pending}
                         confirmDisabled={
@@ -272,7 +275,7 @@ export function ReleaseManager(
                                 : null}
                             <div className="dialog-grid-2">
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>版本号</FormControl.Label>
+                                    <FormControl.Label>{t("versionLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={version}
@@ -280,13 +283,18 @@ export function ReleaseManager(
                                         onChange={(event) => setVersion(event.target.value)}
                                     />
                                     <FormControl.Caption>
-                                        展示给用户的版本标识，如 <code
-                                        className="gh-code">1.8.0</code> 或 <code
-                                        className="gh-code">2.0.0-beta.1</code>。
+                                        {t.rich("versionCaption", {
+                                            code1: (chunks) => (
+                                                <code className="gh-code">{chunks}</code>
+                                            ),
+                                            code2: (chunks) => (
+                                                <code className="gh-code">{chunks}</code>
+                                            ),
+                                        })}
                                     </FormControl.Caption>
                                 </FormControl>
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>版本代码</FormControl.Label>
+                                    <FormControl.Label>{t("versionCodeLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         inputMode="numeric"
@@ -295,22 +303,22 @@ export function ReleaseManager(
                                         onChange={(event) => setVersionCode(event.target.value)}
                                     />
                                     <FormControl.Caption>
-                                        单调递增的正整数，客户端据此判断是否存在更高版本。
+                                        {t("versionCodeCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                             </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>版本说明（可选）</FormControl.Label>
+                                <FormControl.Label>{t("notesOptionalLabel")}</FormControl.Label>
                                 <Textarea
                                     block
                                     value={notes}
                                     rows={5}
                                     resize="vertical"
-                                    placeholder="支持 Markdown 格式，例如本次更新的新增功能、改动与修复说明…"
+                                    placeholder={t("notesPlaceholder")}
                                     onChange={(event) => setNotes(event.target.value)}
                                 />
                                 <FormControl.Caption>
-                                    将随更新清单下发，可在版本详情页中继续编辑。
+                                    {t("notesCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>

@@ -9,13 +9,15 @@ import { listOrganizationProjects } from "@/modules/projects/service";
 import { PeopleIcon, ProjectIcon, ShieldLockIcon } from "@primer/octicons-react";
 import { CounterLabel, Label, Link } from "@primer/react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "组织概览",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Orgs");
+    return { title: t("overviewTitle") };
+}
 
 export default async function OrganizationPage(
     {
@@ -25,7 +27,11 @@ export default async function OrganizationPage(
     },
 ) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tNav] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Orgs"),
+        getTranslations("Nav"),
+    ]);
 
     let organization;
     try {
@@ -45,34 +51,34 @@ export default async function OrganizationPage(
 
     return (
         <AdminPage
-            breadcrumbs={[{ label: "组织", href: "/admin" }, { label: organization.name }]}
+            breadcrumbs={[{ label: t("title"), href: "/admin" }, { label: organization.name }]}
             title={organization.name}
         >
             <div style={{ display: "grid", gap: 16 }}>
                 <div className="gh-meta-strip">
                     <code className="gh-code">{organization.slug}</code>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <span>当前角色</span>
+                        <span>{t("currentRole")}</span>
                         <RoleBadge role={organization.role}/>
                     </span>
-                    <span>策略版本 {organization.policyVersion}</span>
+                    <span>{t("policyVersionValue", { version: organization.policyVersion })}</span>
                 </div>
 
                 <div className="stat-grid">
                     <StatCard
-                        label="项目"
+                        label={tNav("projects")}
                         value={projects.length}
                         href={`/admin/organizations/${orgId}/projects`}
                         icon={ProjectIcon}
                     />
                     <StatCard
-                        label="成员"
+                        label={tNav("members")}
                         value={members.length}
                         href={`/admin/organizations/${orgId}/members`}
                         icon={PeopleIcon}
                     />
                     <StatCard
-                        label="登录规则"
+                        label={tNav("accessRules")}
                         value={rules.length}
                         href={`/admin/organizations/${orgId}/access-rules`}
                         icon={ShieldLockIcon}
@@ -83,20 +89,20 @@ export default async function OrganizationPage(
                     <div className="gh-box-header">
                         <span className="gh-box-title">
                             <ProjectIcon size={16}/>
-                            <span>最近项目</span>
+                            <span>{t("recentProjects")}</span>
                             <CounterLabel>{projects.length}</CounterLabel>
                         </span>
                         <Link href={`/admin/organizations/${orgId}/projects`}
                               style={{ fontSize: 12 }}>
-                            查看全部
+                            {t("viewAll")}
                         </Link>
                     </div>
                     {projects.length === 0
                         ? (
                             <EmptyState
                                 variant="plain"
-                                title="还没有项目"
-                                description="进入项目页创建第一个项目。"
+                                title={t("noProjectsTitle")}
+                                description={t("noProjectsDesc")}
                             />
                         )
                         : (
@@ -115,7 +121,12 @@ export default async function OrganizationPage(
                                             </Link>
                                             <div className="gh-meta-strip">
                                                 <code className="gh-code">{project.slug}</code>
-                                                <span>{project.supportedLocales.length} 种语言</span>
+                                                <span>
+                                                    {t(
+                                                        "localeCount",
+                                                        { count: project.supportedLocales.length },
+                                                    )}
+                                                </span>
                                             </div>
                                         </div>
                                         <Label variant="secondary">{project.defaultLocale}</Label>

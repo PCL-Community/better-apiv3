@@ -4,6 +4,7 @@ import { RoleBadge } from "@/components/role-badge";
 import type { OrgRole } from "@/modules/access/roles";
 import { HomeIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu } from "@primer/react";
+import { useTranslations } from "next-intl";
 
 type OrganizationOption = {
     id: string;
@@ -21,16 +22,17 @@ export function OrgSwitcher(
         currentOrganizationId?: string;
     },
 ) {
+    const t = useTranslations("Nav");
     const current = organizations.find((organization) => organization.id === currentOrganizationId);
 
     return (
         <ActionMenu>
             <ActionMenu.Button
-                aria-label="切换组织"
+                aria-label={t("switchOrg")}
                 className="admin-org-switcher"
                 variant="invisible"
             >
-                {current?.name ?? "所有组织"}
+                {current?.name ?? t("allOrgs")}
             </ActionMenu.Button>
             <ActionMenu.Overlay>
                 <ActionList style={{ minWidth: 220 }}>
@@ -38,14 +40,14 @@ export function OrgSwitcher(
                         <ActionList.LeadingVisual>
                             <HomeIcon/>
                         </ActionList.LeadingVisual>
-                        所有组织
+                        {t("allOrgs")}
                     </ActionList.LinkItem>
                     {organizations.length > 0
                         ? <ActionList.Divider/>
                         : null}
                     {organizations.length === 0
                         ? (
-                            <ActionList.Item disabled>没有可访问的组织</ActionList.Item>
+                            <ActionList.Item disabled>{t("noAccessibleOrgs")}</ActionList.Item>
                         )
                         : (
                             organizations.map((organization) => (

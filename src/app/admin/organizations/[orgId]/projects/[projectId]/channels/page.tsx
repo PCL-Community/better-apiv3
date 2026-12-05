@@ -5,15 +5,19 @@ import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject, listProjectChannels } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { ChannelManager } from "./channel-manager";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "项目频道",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Channels");
+    return {
+        title: t("metaTitle"),
+    };
+}
 
 export default async function ChannelsPage(
     {
@@ -23,7 +27,12 @@ export default async function ChannelsPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Channels"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -52,16 +61,16 @@ export default async function ChannelsPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: "频道" },
+                { label: t("title") },
             ]}
-            title="频道"
+            title={t("title")}
         >
             <ChannelManager
                 organizationId={orgId}

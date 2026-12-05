@@ -1,138 +1,155 @@
 # better-apiv3
 
-Multi-organization project and release management platform. Includes a Primer-based Next.js admin
-UI, Better Auth GitHub sign-in, organization and project roles, announcements, lobby status, storage
-mirrors, release artifacts, presigned multipart uploads, persistent jobs, signed manifests,
-deployments, and OpenAPI 3.1 docs.
+A multi-organization release distribution, signed update manifest, and operations management
+platform built with Next.js, Hono, PostgreSQL, Redis, and S3-compatible object storage.
+
+## Overview
+
+`better-apiv3` provides a GitHub Primer-based administration console and a versioned HTTP API for
+managing software projects, build targets, release artifacts, binary delta patches, storage mirrors,
+multilingual announcements, lobby status services, and cryptographically signed update channels.
+
+### Key Capabilities
+
+- **Multi-Organization RBAC**: GitHub OAuth sign-in (PKCE S256) via Better Auth with explicit
+  organization membership, GitHub organization/team/user access rules, four role tiers (`viewer`,
+  `editor`, `maintainer`, `owner`), and full audit logging.
+- **Release & Artifact Pipeline**: Presigned S3 multipart uploads, background SHA-256 verification
+  and promotion, persistent BullMQ jobs with SSE progress streaming, and `bsdiff` delta patch
+  verification/generation.
+- **Dual-Signed Update Manifests**: Offline signing workflow requiring independent **ML-DSA-87**
+  (post-quantum) and **RSA-4096** (PSS-SHA512) signatures per publication, with channel deployment,
+  withdrawal, pause manifests, manifest renewal, and optional APIv2 compatibility projection.
+- **Mirror Synchronization**: Automated artifact replication to FTPS/SFTP and HTTP/HTTPS mirrors
+  with AES-256-GCM encrypted credentials, readback verification, priority-based routing, and
+  required-mirror release gating.
+- **Multilingual Content**: Localized release notes and announcements with Markdown editing/preview,
+  HTML sanitization, audience scoping, scheduling, and automatic fallback chains.
+- **Production Operations**: Standalone web and worker container images, readiness/liveness probes,
+  Prometheus metrics, PostgreSQL role hardening, consistency verification, and operational runbooks.
 
 ## Tech Stack
 
-* Next.js 16.5, React 19, TypeScript 5.9
-* Primer React, Primer Primitives
-* Hono 4, `@hono/zod-openapi`, Zod 4
-* PostgreSQL 18, Drizzle ORM, drizzle-kit
-* Better Auth 1.7, GitHub OAuth
-* S3-compatible object storage, BullMQ, Redis
-* ML-DSA-87 and RSA-4096 manifest signatures (Node 24 crypto)
-* pino, Vitest, Playwright, GitHub Actions
-* Dev environment: podman + podman-compose, PostgreSQL, Redis, SeaweedFS
+- **Web & Admin UI**: Next.js 16.5 (App Router, standalone output), React 19, TypeScript 5.9, Primer
+  React & Primer Primitives
+- **API & Validation**: Hono 4, `@hono/zod-openapi`, Zod 4, Scalar API Reference (OpenAPI 3.1)
+- **Data & Queue**: PostgreSQL 18, Drizzle ORM, Redis, BullMQ
+- **Storage & Cryptography**: S3-compatible object storage (SeaweedFS / MinIO / AWS S3), Node.js 24
+  native `crypto` (ML-DSA-87 & RSA-4096), `bsdiff` / `bspatch`
+- **Auth & Observability**: Better Auth 1.7 (GitHub OAuth), pino structured logging, Prometheus
+  metrics
+- **Quality Assurance**: Vitest (unit & integration), Playwright (end-to-end), ESLint, GitHub
+  Actions
 
 ## Prerequisites
 
-* Node.js 24
-* Bun 1.4.5
-* podman and `podman-compose`
-* A GitHub OAuth App
-* `bsdiff` and `bspatch` on `PATH`, or explicit `BSDIFF_PATH` and `BSPATCH_PATH` values
+- **Node.js** 24+
+- **Bun** 1.4.5+
+- **Podman** and `podman-compose` (or Docker Compose) for local infrastructure
+- **GitHub OAuth App** with callback URL `http://localhost:3000/api/auth/callback/github` and scopes
+  `read:user`, `user:email`, `read:org`
+- **`bsdiff` and `bspatch`** available on `PATH` (or configured via `BSDIFF_PATH` and
+  `BSPATCH_PATH`)
 
-GitHub OAuth App callback URL:
-
-```text
-http://localhost:3000/api/auth/callback/github
-```
-
-Required scopes: `read:user`, `user:email`, `read:org`.
-
-## Local Setup
+## Local Development
 
 ```bash
-# 1. Start PostgreSQL, Redis, and SeaweedFS
-podman-compose up -d
+# 1. Start local PostgreSQL, Redis, and SeaweedFS
+bun run infra:up
 
-# 2. Prepare environment variables
+# 2. Configure environment variables
 cp .env.example .env.local
-# Fill in BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
-# BOOTSTRAP_OWNER_GITHUB_ID, and an HTTPS S3_PUBLIC_BASE_URL for manifest downloads
+# Populate BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+# BOOTSTRAP_OWNER_GITHUB_ID, MIRROR_CREDENTIAL_KEY, and S3_PUBLIC_BASE_URL
 
-# 3. Install dependencies, run migrations, initialize buckets and CORS
+# 3. Install dependencies, apply database migrations, and initialize S3 buckets/CORS
 bun install
 bun run db:migrate
 bun run storage:init
 
-# 4. Start the dev server and worker in separate terminals
+# 4. Run the Next.js server and background worker in separate terminals
 bun run dev
 bun run worker
-
 ```
 
-Open [http://localhost:3000/login](http://localhost:3000/login) and sign in with an authorized
-GitHub account.
-
-After the first sign-in, run the controlled command to create an organization and assign the initial
-Owner:
+Open [http://localhost:3000/login](http://localhost:3000/login) and sign in with the GitHub account
+configured in `BOOTSTRAP_OWNER_GITHUB_ID`. After the first sign-in creates the local user record,
+bootstrap the initial organization and owner role:
 
 ```bash
 bun run bootstrap:owner \
   --github-id <github-id> \
   --org-slug pcl \
   --org-name "PCL Community"
-
 ```
 
-`BOOTSTRAP_OWNER_GITHUB_ID` also acts as an initial sign-in allowlist. The command requires that the
-GitHub account has already signed in once so a local `user` row exists. It records an audit entry
-and does not automatically make the first person who signs in an admin.
+`BOOTSTRAP_OWNER_GITHUB_ID` acts as an initial sign-in allowlist; ownership is granted explicitly
+through `bootstrap:owner` and recorded in the audit log.
 
-## Common Commands
+## Production Deployment
 
-| Command                           | Purpose                                                 |
-|-----------------------------------|---------------------------------------------------------|
-| `bun run dev`                     | Start the Next.js dev server                            |
-| `bun run build`                   | Build for production                                    |
-| `bun run start`                   | Start the production build                              |
-| `bun run typecheck`               | Run TypeScript type checking                            |
-| `bun run lint`                    | Run ESLint                                              |
-| `bun run test`                    | Run Vitest                                              |
-| `bun run db:generate`             | Generate Drizzle migrations                             |
-| `bun run db:migrate`              | Apply migrations                                        |
-| `bun run db:reset-test`           | Reset and migrate the test database                     |
-| `bun run openapi:export`          | Export `openapi/public.json` and `openapi/admin.json`   |
-| `bun run bootstrap:owner`         | Create an organization and grant the initial Owner role |
-| `bun run worker`                  | Start the background job worker                         |
-| `bun run worker:build`            | Build the worker for production                         |
-| `bun run worker:start`            | Run the built worker bundle                             |
-| `bun run storage:init`            | Create S3 buckets and configure CORS                    |
-| `bun run signing-key:generate`    | Generate a local signing key pair                       |
-| `bun run sign:manifest`           | Sign a downloaded manifest for a scheme                 |
-| `bun run infra:up` / `infra:down` | Start or stop local infrastructure                      |
+Production container definitions and operational assets are included in the repository:
 
-## API and Docs
+- **Container images**: `Dockerfile` (Next.js standalone web server) and `Dockerfile.worker` (BullMQ
+  job worker)
+- **Compose reference**: `compose.prod.example.yaml`
+- **Database hardening**: `infra/postgres/prod-roles.sql` (least-privilege `apiv3_app` runtime role
+  separated from `apiv3_migrator`)
+- **Observability**: `infra/observability/` (Prometheus scrape/alert rules and Grafana dashboards)
 
-* Public API: `/v3`
-* Public health check: `GET /v3/health`
-* Public OpenAPI: `GET /v3/openapi.json`
-* Public docs: `/docs`
-* Admin API: `/api/v3`
-* Admin OpenAPI: `GET /api/v3/openapi.json` (requires session)
-* Admin docs: `/admin/docs` (requires session)
-* Public current manifest: `GET /v3/{org}/{project}/updates/{channel}`
-* Public immutable manifest: `GET /v3/{org}/{project}/manifests/{sha256}.json`
-* Public signatures: `.mldsa` and `.rsa` suffixes
-* Public release notes: `GET /v3/{org}/{project}/releases/{releaseId}/notes?locale=...`
+### Operational Runbooks
 
-Admin API errors consistently use `application/problem+json` and include `code` and `requestId`.
+Detailed procedures live under `docs/runbooks/`:
 
-## Signing and Deployment
+| Runbook                                                                    | Scope                                                                      |
+|----------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| [Deployment & Rollback](docs/runbooks/deployment.md)                       | Pre-deploy checks, migrations, rolling upgrades, smoke tests, and rollback |
+| [Signing & Key Rotation](docs/runbooks/signing-and-key-rotation.md)        | Offline ML-DSA-87 / RSA-4096 key lifecycle and rotation                    |
+| [Manifest Renewal](docs/runbooks/manifest-renewal.md)                      | Re-signing expiring channel manifests without re-uploading artifacts       |
+| [Mirror Troubleshooting](docs/runbooks/mirror-troubleshooting.md)          | Diagnosing mirror sync failures, readback mismatches, and retries          |
+| [Withdrawal & Incident Response](docs/runbooks/withdrawal-and-incident.md) | Emergency deployment withdrawal and pause manifests                        |
+| [Backup & PITR](docs/runbooks/backup-and-pitr.md)                          | PostgreSQL backup, point-in-time recovery, and verification drills         |
 
-Manifest signing uses two independent signatures. The application only stores public keys and
-verifies signatures; private keys must stay in CI or an offline signer.
+## API & Documentation
 
-1. Register an ML-DSA-87 public key and an RSA-4096 public key under project settings.
-2. Open a release and choose a channel, then create a release preparation.
-3. Download each candidate manifest. Sign the exact bytes with both private keys.
-4. Upload both signatures. The server verifies them against the stored public keys.
-5. Deploy the prepared release. Required mirrors must be ready first.
+| Endpoint                                             | Access        | Description                                                         |
+|------------------------------------------------------|---------------|---------------------------------------------------------------------|
+| `GET /v3/health`                                     | Public        | Liveness check                                                      |
+| `GET /v3/ready`                                      | Public        | Readiness check (PostgreSQL, Redis, S3)                             |
+| `GET /v3/openapi.json` / `/docs`                     | Public        | Public OpenAPI 3.1 spec & Scalar UI                                 |
+| `GET /api/v3/openapi.json` / `/admin/docs`           | Authenticated | Admin OpenAPI 3.1 spec & Scalar UI                                  |
+| `GET /api/internal/metrics`                          | Bearer Token  | Prometheus metrics (`INTERNAL_METRICS_TOKEN`)                       |
+| `GET /v3/{org}/{project}/updates/{channel}`          | Public        | Active signed manifest for a channel/target                         |
+| `GET /v3/{org}/{project}/manifests/{sha256}.json`    | Public        | Immutable content-addressed manifest (`.mldsa` / `.rsa` signatures) |
+| `GET /v3/{org}/{project}/releases/{releaseId}/notes` | Public        | Localized release notes (`?locale=...`)                             |
 
-Example local signing:
+All Admin API errors follow RFC 9457 (`application/problem+json`) with machine-readable `code` and
+`requestId` fields.
+
+## Manifest Signing Workflow
+
+Private signing keys never enter the server. The platform stores only registered public keys and
+verifies uploaded signatures before allowing deployment:
+
+1. Register active **ML-DSA-87** and **RSA-4096** public keys under **Project Settings -> Signing
+   Keys**.
+2. Upload and verify artifacts for all direct-delivery targets on a release.
+3. Create a release preparation for the target channel to generate candidate manifests.
+4. Download each candidate manifest and sign the exact bytes offline with both private keys.
+5. Submit both signatures for server-side verification, then deploy once required mirrors are ready.
 
 ```bash
+# Generate offline key pairs
 bun run signing-key:generate -- --scheme ml-dsa-87 --out-dir ./ml
 bun run signing-key:generate -- --scheme rsa-4096 --out-dir ./rsa
+
+# Sign a downloaded manifest
 bun run sign:manifest -- \
   --manifest ./manifest.json \
   --scheme ml-dsa-87 \
   --key ./ml/ml-dsa-87.private.pem \
   --out ./manifest.json.mldsa
+
 bun run sign:manifest -- \
   --manifest ./manifest.json \
   --scheme rsa-4096 \
@@ -140,62 +157,77 @@ bun run sign:manifest -- \
   --out ./manifest.json.rsa
 ```
 
-The signature context is fixed to `apiv3-manifest-v1`. RSA uses PSS with SHA-512 and a 64-byte salt.
-Never commit private keys.
+The ML-DSA-87 signing context is fixed to `apiv3-manifest-v1`; RSA-4096 uses RSA-PSS with SHA-512
+and a 64-byte salt. Never commit private keys to version control.
 
-## Auth and Authorization Model
+## Security & Access Control
 
-* GitHub OAuth uses PKCE S256 and requests the additional `read:org` scope.
-* Sign-in eligibility is checked in `databaseHooks.session.create.before`. When rejected, it throws
-  an `APIError`, redirecting the browser back to `/login` with the reason.
-* Eligibility sources: `BOOTSTRAP_OWNER_GITHUB_ID`, `LOGIN_ALLOWED_GITHUB_IDS`, and GitHub user,
-  organization, or team rules in `access_rules`.
-* `LOGIN_RULE_COMBINATOR=any|all` controls how rules are combined (default: `any`).
-* Explicit roles are stored in `organization_members`. Roles mapped from GitHub rules are stored in
-  `organization_role_grants`, and the effective role is the highest role across both.
-* Sessions expire after 30 minutes of inactivity or at an absolute lifetime of 12 hours. Production
-  cookies use the `__Secure-` prefix.
-* Accounts are not automatically merged by matching email;
-  `account.accountLinking.disableImplicitLinking` is enabled.
-* All admin write requests validate `Origin` or `Sec-Fetch-Site`.
+- **Authentication**: GitHub OAuth with PKCE S256; implicit email-based account linking is disabled.
+- **Sign-in Eligibility**: Enforced in Better Auth `databaseHooks.session.create.before` against
+  `BOOTSTRAP_OWNER_GITHUB_ID`, `LOGIN_ALLOWED_GITHUB_IDS`, and organization `access_rules`
+  (combinator configurable via `LOGIN_RULE_COMBINATOR=any|all`).
+- **Role Resolution**: Effective role is the highest privilege across explicit
+  `organization_members` assignments and dynamic `organization_role_grants` synced from GitHub
+  rules.
+- **Session & Transport Hardening**: 30-minute idle timeout, 12-hour absolute lifetime, `__Secure-`
+  cookies in production, strict security headers (HSTS, `X-Frame-Options: DENY`,
+  `frame-ancestors 'none'`), and `Origin` / `Sec-Fetch-Site` CSRF validation on all admin write
+  routes.
+- **Credential Protection**: Mirror credentials are encrypted at rest with AES-256-GCM
+  (`MIRROR_CREDENTIAL_KEY`); lobby service tokens are shown once on creation and stored hashed.
 
-## Directory Structure
+## Commands
 
-```text
-src/
-  app/                      Pages and thin Route Handlers
-  components/               Primer admin shell and shared components
-  infrastructure/           env, db, auth, HTTP, storage, and Redis adapters
-  modules/                  access, organizations, projects, announcements, lobby, mirrors, releases, jobs, audit
-  server/                   Hono public/admin apps and OpenAPI setup
-  proxy.ts                  Sign-in cookie routing only
-worker/                     BullMQ dispatcher and job processors
-scripts/                    bootstrap, migrations, storage init, OpenAPI export
-tests/                      Unit and integration tests
-drizzle/                    SQL migrations
-openapi/                    Exported OpenAPI specs
-
-```
+| Command                                          | Description                                               |
+|--------------------------------------------------|-----------------------------------------------------------|
+| `bun run dev`                                    | Start the Next.js development server                      |
+| `bun run build` / `start`                        | Build and run the production Next.js server               |
+| `bun run worker`                                 | Start the BullMQ background worker in development         |
+| `bun run worker:build` / `worker:start`          | Bundle and run the production worker                      |
+| `bun run typecheck`                              | Run TypeScript type checking (`tsc --noEmit`)             |
+| `bun run lint`                                   | Run ESLint across the repository                          |
+| `bun run test`                                   | Run Vitest unit and integration tests                     |
+| `bun run e2e`                                    | Run Playwright end-to-end tests                           |
+| `bun run db:generate` / `db:migrate`             | Generate or apply Drizzle SQL migrations                  |
+| `bun run db:reset-test`                          | Reset and migrate the test database (`TEST_DATABASE_URL`) |
+| `bun run storage:init`                           | Initialize S3 buckets and CORS rules                      |
+| `bun run bootstrap:owner`                        | Create an organization and assign its initial owner       |
+| `bun run openapi:export`                         | Export `openapi/public.json` and `openapi/admin.json`     |
+| `bun run openapi:check` / `openapi:compat`       | Validate exported specs and check backward compatibility  |
+| `bun run verify:consistency`                     | Verify database and object storage consistency            |
+| `bun run signing-key:generate` / `sign:manifest` | Offline key generation and manifest signing utilities     |
+| `bun run infra:up` / `infra:down` / `infra:logs` | Manage local Podman infrastructure services               |
 
 ## Testing
 
-Integration tests run against a real PostgreSQL instance. `bun run test` resets the database pointed
-to by `TEST_DATABASE_URL` and applies migrations. End-to-end tests start Next.js and the worker
-through Playwright. Release uploads, signing, manifests, and deployments additionally need Redis,
-SeaweedFS/MinIO, `S3_PUBLIC_BASE_URL`, and `BSDIFF_PATH`/`BSPATCH_PATH`. Tests skip the S3-backed
-publishing integration test when `S3_ENDPOINT` is not configured.
-
 ```bash
+# Unit and integration tests (resets TEST_DATABASE_URL and applies migrations)
 bun run test
 
+# End-to-end browser tests (starts Next.js + worker via Playwright)
+bun run e2e
 ```
 
-## Current Scope
+S3-backed publishing and release artifact tests additionally require Redis, SeaweedFS/MinIO,
+`S3_PUBLIC_BASE_URL`, and `bsdiff`/`bspatch`. Integration tests automatically skip S3-dependent
+publishing suites when `S3_ENDPOINT` is unset.
 
-P4 covers organizations, projects, targets, channels, announcements, lobby status, mirrors, release
-artifacts, presigned multipart uploads, verification and promotion, persistent jobs with SSE,
-external and generated bsdiff patches, FTP/HTTP mirror sync, signing-key management, manifest
-generation and signing, deployments, withdrawal, pause manifests, renewal, release notes, and an
-optional unsigned APIv2 compatibility projection.
+## Repository Layout
 
-P5 covers load testing, production diagnostics, backup drills, and final launch hardening.
+```text
+src/
+  app/                      Next.js App Router pages and thin route handlers
+  components/               GitHub Primer admin shell, navigation, dialogs, and shared UI
+  infrastructure/           Environment, DB, Better Auth, HTTP, i18n, storage, and Redis adapters
+  modules/                  Domain modules (access, organizations, projects, announcements,
+                            lobby, mirrors, releases, publishing, jobs, audit)
+  server/                   Hono public/admin applications and OpenAPI composition
+  proxy.ts                  Edge/proxy cookie routing
+worker/                     BullMQ job dispatcher, processors, and metrics endpoint
+scripts/                    Operational, migration, OpenAPI, signing, and seed CLIs
+infra/                      PostgreSQL role hardening and Prometheus/Grafana observability assets
+docs/runbooks/              Production operational runbooks
+drizzle/                    Drizzle SQL migrations
+openapi/                    Committed OpenAPI 3.1 specifications
+tests/                      Vitest unit/integration and Playwright E2E suites
+```

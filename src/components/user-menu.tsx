@@ -2,8 +2,9 @@
 
 import { useFlash } from "@/components/admin/flash";
 import { authClient } from "@/infrastructure/auth/client";
-import { BookIcon, SignOutIcon } from "@primer/octicons-react";
+import { SignOutIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Avatar } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -16,6 +17,7 @@ export function UserMenu(
 ) {
     const router = useRouter();
     const { showFlash } = useFlash();
+    const t = useTranslations("Nav");
     const [pending, setPending] = useState(false);
 
     async function signOut() {
@@ -26,13 +28,13 @@ export function UserMenu(
         try {
             const { error } = await authClient.signOut();
             if (error) {
-                showFlash(error.message ?? "退出登录失败", "danger");
+                showFlash(error.message ?? t("signOutFailed"), "danger");
                 return;
             }
             router.push("/login");
             router.refresh();
         } catch {
-            showFlash("退出登录失败，请稍后重试", "danger");
+            showFlash(t("signOutRetry"), "danger");
         } finally {
             setPending(false);
         }
@@ -52,7 +54,7 @@ export function UserMenu(
     return (
         <ActionMenu>
             <ActionMenu.Button
-                aria-label="用户菜单"
+                aria-label={t("userMenu")}
                 className="admin-user-menu"
                 variant="invisible"
                 leadingVisual={avatar}
@@ -65,13 +67,6 @@ export function UserMenu(
                     <span className="gh-user-menu-email">{user.email}</span>
                 </div>
                 <ActionList style={{ minWidth: 220 }}>
-                    <ActionList.LinkItem href="/admin/docs" target="_blank" rel="noreferrer">
-                        <ActionList.LeadingVisual>
-                            <BookIcon/>
-                        </ActionList.LeadingVisual>
-                        API 文档
-                    </ActionList.LinkItem>
-                    <ActionList.Divider/>
                     <ActionList.Item
                         variant="danger"
                         disabled={pending}
@@ -82,7 +77,7 @@ export function UserMenu(
                         <ActionList.LeadingVisual>
                             <SignOutIcon/>
                         </ActionList.LeadingVisual>
-                        退出登录
+                        {t("signOut")}
                     </ActionList.Item>
                 </ActionList>
             </ActionMenu.Overlay>

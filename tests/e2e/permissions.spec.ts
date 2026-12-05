@@ -94,7 +94,7 @@ test(
         await expect(page.getByRole("button", { name: "删除草稿" })).toBeVisible();
 
         await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings`);
-        await expect(page.locator("input[type=\"checkbox\"]").first()).toBeEnabled();
+        await expect(page.locator("input[type=\"checkbox\"]").nth(1)).toBeEnabled();
 
         await page.goto(
             `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
@@ -106,7 +106,7 @@ test(
         await expect(page.getByRole("button", { name: "添加成员" })).toHaveCount(0);
 
         await page.goto(`/admin/organizations/${ORG_ID}/settings`);
-        await expect(page.getByText("当前角色只能查看组织设置")).toBeVisible();
+        await expect(page.getByText("当前角色仅支持查看组织设置")).toBeVisible();
         await expect(page.getByRole("button", { name: "保存设置" })).toHaveCount(0);
     },
 );

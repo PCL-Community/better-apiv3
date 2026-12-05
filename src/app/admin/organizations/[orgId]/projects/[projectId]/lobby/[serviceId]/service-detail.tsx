@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { LabeledToggle } from "@/components/admin/labeled-toggle";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
@@ -12,16 +13,9 @@ import type { CredentialDto, LobbyServiceDto } from "@/modules/lobby/schemas";
 import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, IconButton, Label, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-
-const STATUS_LABELS: Record<string, string> = {
-    operational: "正常",
-    degraded: "降级",
-    maintenance: "维护中",
-    unavailable: "不可用",
-    unknown: "未知 / 暂无有效观测",
-};
 
 type PublicServiceStatus = {
     status: string;
@@ -49,6 +43,10 @@ export function ServiceDetail(
         canManageCredentials: boolean;
     },
 ) {
+    const t = useTranslations("Lobby");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -58,6 +56,14 @@ export function ServiceDetail(
     const [togglePending, setTogglePending] = useState(false);
     const [maintenanceValue, setMaintenanceValue] = useState(service.maintenance);
     const [error, setError] = useState<string | null>(null);
+
+    const statusLabels: Record<string, string> = {
+        operational: t("statusOperational"),
+        degraded: t("statusDegraded"),
+        maintenance: t("statusMaintenance"),
+        unavailable: t("statusUnavailable"),
+        unknown: t("statusUnknownDetail"),
+    };
 
     async function toggleMaintenance() {
         if (togglePending) {
@@ -74,13 +80,11 @@ export function ServiceDetail(
                     body: JSON.stringify({ maintenance: next }),
                 },
             );
-            showFlash("维护状态已更新", "success");
+            showFlash(t("maintenanceUpdatedFlash"), "success");
             router.refresh();
         } catch (submitError) {
             setMaintenanceValue(service.maintenance);
-            showFlash(submitError instanceof Error
-                ? submitError.message
-                : "更新失败", "danger");
+            showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
         } finally {
             setTogglePending(false);
         }
@@ -99,12 +103,10 @@ export function ServiceDetail(
             );
             setIssuedToken(created.token);
             setCreateOpen(false);
-            showFlash("凭证已创建，token 只显示一次", "success");
+            showFlash(t("credentialCreatedFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "创建凭证失败");
+            setError(localizeApiError(submitError, tApiErrors, t("credentialCreateFailed")));
         } finally {
             setPending(false);
         }
@@ -121,13 +123,11 @@ export function ServiceDetail(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}/credentials/${revokeTarget.id}`,
                 { method: "DELETE" },
             );
-            showFlash("凭证已撤销", "success");
+            showFlash(t("credentialRevokedFlash"), "success");
             setRevokeTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "撤销凭证失败");
+            setError(localizeApiError(submitError, tApiErrors, t("credentialRevokeFailed")));
         } finally {
             setPending(false);
         }
@@ -136,7 +136,7 @@ export function ServiceDetail(
     const columns: Column<CredentialDto>[] = [
         {
             id: "tokenPrefix",
-            header: "前缀",
+            header: t("colTokenPrefix"),
             rowHeader: true,
             renderCell: (credential) => (
                 <code style={{ fontSize: 12 }}>{credential.tokenPrefix}…</code>
@@ -144,39 +144,39 @@ export function ServiceDetail(
         },
         {
             id: "createdAt",
-            header: "创建时间",
+            header: t("colCreatedAt"),
             renderCell: (credential) => (
-                <Text size="small">{formatDateTime(credential.createdAt)}</Text>
+                <Text size="small">{formatDateTime(credential.createdAt, locale)}</Text>
             ),
         },
         {
             id: "expiresAt",
-            header: "过期时间",
+            header: t("colExpiresAt"),
             renderCell: (credential) => (
                 <Text size="small">{credential.expiresAt
-                    ? formatDateTime(credential.expiresAt)
-                    : "长期"}</Text>
+                    ? formatDateTime(credential.expiresAt, locale)
+                    : t("neverExpires")}</Text>
             ),
         },
         {
             id: "lastUsedAt",
-            header: "最后使用",
+            header: t("colLastUsedAt"),
             renderCell: (credential) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(credential.lastUsedAt)}
+                    {formatDateTime(credential.lastUsedAt, locale)}
                 </Text>
             ),
         },
         {
             id: "status",
-            header: "状态",
+            header: t("colStatus"),
             renderCell: (credential) => (
                 <Label variant={credential.revokedAt
                     ? "danger"
                     : "success"}>
                     {credential.revokedAt
-                        ? "已撤销"
-                        : "有效"}
+                        ? t("statusRevoked")
+                        : t("statusActive")}
                 </Label>
             ),
         },
@@ -191,8 +191,8 @@ export function ServiceDetail(
                     ? null
                     : (
                         <IconButton
-                            aria-label="撤销凭证"
-                            title="撤销凭证"
+                            aria-label={t("revokeCredentialAriaLabel")}
+                            title={t("revokeCredentialAriaLabel")}
                             icon={TrashIcon}
                             variant="invisible"
                             onClick={() => {
@@ -210,7 +210,7 @@ export function ServiceDetail(
                 ? (
                     <Banner
                         variant="warning"
-                        title="新凭证只显示一次"
+                        title={t("tokenShownOnceTitle")}
                         description={
                             <span style={{
                                 display: "inline-flex",
@@ -224,13 +224,13 @@ export function ServiceDetail(
                   leadingVisual={CopyIcon}
                   onClick={async () => {
                       if (await copyText(issuedToken)) {
-                          showFlash("凭证已复制", "success");
+                          showFlash(t("tokenCopiedFlash"), "success");
                       } else {
-                          showFlash("复制失败，请允许剪贴板权限后重试", "danger");
+                          showFlash(tCommon("copyFailed"), "danger");
                       }
                   }}
               >
-                复制
+                {t("copyButton")}
               </Button>
             </span>
                         }
@@ -242,7 +242,7 @@ export function ServiceDetail(
             <div className="overview-split">
                 <section className="gh-box">
                     <div className="gh-box-header">
-                        <span className="gh-box-title">当前状态</span>
+                        <span className="gh-box-title">{t("currentStatus")}</span>
                         <Label
                             variant={
                                 status?.status === "operational"
@@ -255,13 +255,15 @@ export function ServiceDetail(
                                             : "secondary"
                             }
                         >
-                            {STATUS_LABELS[status?.status ?? "unknown"] ?? "未知"}
+                            {statusLabels[status?.status ?? "unknown"] ?? t("statusUnknown")}
                         </Label>
                     </div>
                     <div className="gh-box-body">
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            观测 {formatDateTime(status?.observedAt)} ·
-                            有效至 {formatDateTime(status?.validUntil)}
+                            {t("observedAndValidUntil", {
+                                observedAt: formatDateTime(status?.observedAt, locale),
+                                validUntil: formatDateTime(status?.validUntil, locale),
+                            })}
                         </Text>
                         {status?.reason
                             ? <Text size="small">{status.reason}</Text>
@@ -271,15 +273,15 @@ export function ServiceDetail(
 
                 <section className="gh-box">
                     <div className="gh-box-header">
-                        <span className="gh-box-title">维护状态</span>
+                        <span className="gh-box-title">{t("maintenanceStatus")}</span>
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            过期阈值 {service.staleAfterSeconds}s
+                            {t("staleThresholdValue", { seconds: service.staleAfterSeconds })}
                         </Text>
                     </div>
                     <div className="gh-box-body">
                         <LabeledToggle
                             id="service-maintenance"
-                            label="维护状态"
+                            label={t("maintenanceStatus")}
                             checked={maintenanceValue}
                             disabled={!canManage}
                             pending={togglePending}
@@ -294,7 +296,7 @@ export function ServiceDetail(
             {canManageCredentials
                 ? (
                     <AdminDataTable
-                        title="服务凭证"
+                        title={t("credentialsTitle")}
                         data={credentials}
                         columns={columns}
                         actions={
@@ -306,26 +308,26 @@ export function ServiceDetail(
                                     setCreateOpen(true);
                                 }}
                             >
-                                创建凭证
+                                {t("createCredential")}
                             </Button>
                         }
-                        emptyTitle="还没有凭证"
-                        emptyDescription="创建凭证后，把 token 配置到大厅服务端。"
+                        emptyTitle={t("noCredentialsTitle")}
+                        emptyDescription={t("noCredentialsDesc")}
                     />
                 )
                 : (
                     <Banner
                         variant="info"
-                        title="没有查看凭证的权限"
+                        title={t("noCredentialsPermission")}
                     />
                 )}
 
             {createOpen
                 ? (
                     <FormDialog
-                        title="创建服务凭证"
-                        subtitle="签发独立令牌，供大厅服务端持续上报健康状态与心跳。"
-                        confirmLabel="创建"
+                        title={t("createCredentialDialogTitle")}
+                        subtitle={t("createCredentialDialogSubtitle")}
+                        confirmLabel={tCommon("create")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -343,26 +345,31 @@ export function ServiceDetail(
                                 : null}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">目标服务</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("targetServiceLabel")}</span>
                                     <span className="gh-dialog-kv-value">
                                         {service.name} (<code
                                         className="gh-code">{service.slug}</code>)
                                     </span>
                                 </div>
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">授权范围</span>
+                                    <span className="gh-dialog-kv-label">{t("scopeLabel")}</span>
                                     <span className="gh-dialog-kv-value">
-                                        <code className="gh-code">heartbeat</code> · 仅允许上报服务心跳
+                                        {t.rich("scopeHeartbeatDesc", {
+                                            code: (chunks) => <code
+                                                className="gh-code">{chunks}</code>,
+                                        })}
                                     </span>
                                 </div>
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">安全提示</span>
                                     <span
-                                        className="gh-dialog-kv-value">明文 Token 仅在创建后展示一次</span>
+                                        className="gh-dialog-kv-label">{t("securityNoticeLabel")}</span>
+                                    <span
+                                        className="gh-dialog-kv-value">{t("tokenOnceNotice")}</span>
                                 </div>
                             </div>
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                请在凭证生成后立即复制并写入服务端环境变量；若不慎泄露，可随时撤销并重新签发。
+                                {t("createCredentialHint")}
                             </Text>
                         </div>
                     </FormDialog>
@@ -372,8 +379,8 @@ export function ServiceDetail(
             {revokeTarget
                 ? (
                     <ConfirmDialog
-                        title="撤销服务凭证"
-                        confirmLabel="撤销"
+                        title={t("revokeCredentialDialogTitle")}
+                        confirmLabel={t("revokeConfirm")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -390,21 +397,22 @@ export function ServiceDetail(
                             : null}
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">凭证前缀</span>
+                                <span className="gh-dialog-kv-label">{t("tokenPrefixLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{revokeTarget.tokenPrefix}…</code>
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">最后使用</span>
+                                <span className="gh-dialog-kv-label">{t("colLastUsedAt")}</span>
                                 <span className="gh-dialog-kv-value">
-                                    {formatDateTime(revokeTarget.lastUsedAt)}
+                                    {formatDateTime(revokeTarget.lastUsedAt, locale)}
                                 </span>
                             </div>
                         </div>
                         <Text>
-                            撤销后该凭证将立即失效，继续使用此 Token 上报的心跳请求会返回{" "}
-                            <code className="gh-code">401</code>。
+                            {t.rich("revokeCredentialConfirmDesc", {
+                                code: (chunks) => <code className="gh-code">{chunks}</code>,
+                            })}
                         </Text>
                     </ConfirmDialog>
                 )

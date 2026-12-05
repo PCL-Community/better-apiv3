@@ -1,6 +1,7 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import { CheckIcon, GlobeIcon, NoteIcon } from "@primer/octicons-react";
@@ -14,6 +15,7 @@ import {
     SegmentedControl,
     Text,
 } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 type Note = {
@@ -49,6 +51,8 @@ export function ReleaseNotesEditor(
         onCoverageChange?: (coverage: ReleaseNotesCoverage) => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tApiErrors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const initialLocale = supportedLocales.includes(defaultLocale)
         ? defaultLocale
@@ -132,9 +136,7 @@ export function ReleaseNotesEditor(
             setPreviewHtml(result.html);
             setMode("preview");
         } catch (previewError) {
-            setError(previewError instanceof Error
-                ? previewError.message
-                : "加载 Markdown 预览失败");
+            setError(localizeApiError(previewError, tApiErrors, t("notesPreviewFailed")));
         } finally {
             setPreviewing(false);
         }
@@ -157,11 +159,9 @@ export function ReleaseNotesEditor(
             setDrafts((current) => (
                 { ...current, [locale]: value }
             ));
-            showFlash("发布说明已保存", "success");
+            showFlash(t("notesSavedFlash"), "success");
         } catch (saveError) {
-            setError(saveError instanceof Error
-                ? saveError.message
-                : "保存失败");
+            setError(localizeApiError(saveError, tApiErrors, t("notesSaveFailed")));
         } finally {
             setPending(false);
         }
@@ -181,33 +181,36 @@ export function ReleaseNotesEditor(
             <div className="gh-box-header">
                 <span className="gh-box-title">
                     <NoteIcon size={16}/>
-                    <span>更新日志</span>
+                    <span>{t("notesTitle")}</span>
                     <CounterLabel>
                         {filledCount}/{localeItems.length}
                     </CounterLabel>
                     {isDirty
-                        ? <Label variant="attention">未保存</Label>
+                        ? <Label variant="attention">{t("notesUnsaved")}</Label>
                         : savedValue.trim()
-                            ? <Label variant="success">已保存</Label>
-                            : <Label variant="secondary">待填写</Label>}
+                            ? <Label variant="success">{t("notesSaved")}</Label>
+                            : <Label variant="secondary">{t("notesPending")}</Label>}
                 </span>
                 <ActionMenu>
                     <ActionMenu.Button
                         size="small"
                         leadingVisual={GlobeIcon}
                         disabled={pending}
-                        aria-label="切换更新日志语言"
+                        aria-label={t("notesSwitchLocaleAriaLabel")}
                     >
                         {currentLocaleItem?.label ?? locale}
                         {locale === defaultLocale
-                            ? "（默认）"
+                            ? t("notesDefaultTag")
                             : ""}
                     </ActionMenu.Button>
                     <ActionMenu.Overlay width="medium" maxHeight="large">
                         <ActionList selectionVariant="single">
                             <ActionList.Group>
                                 <ActionList.GroupHeading>
-                                    选择语言（已填写 {filledCount}/{localeItems.length}）
+                                    {t("notesSelectLocaleHeading", {
+                                        filled: filledCount,
+                                        total: localeItems.length,
+                                    })}
                                 </ActionList.GroupHeading>
                                 {localeItems.map((item) => {
                                     const selected = item.code === locale;
@@ -229,7 +232,7 @@ export function ReleaseNotesEditor(
                                             <span>
                                                 {item.label}
                                                 {item.code === defaultLocale
-                                                    ? " · 默认"
+                                                    ? t("notesDefaultDot")
                                                     : ""}
                                             </span>
                                             <ActionList.Description variant="block">
@@ -237,7 +240,8 @@ export function ReleaseNotesEditor(
                                             </ActionList.Description>
                                             <ActionList.TrailingVisual>
                                                 {itemDirty
-                                                    ? <Label variant="attention">未保存</Label>
+                                                    ? <Label
+                                                        variant="attention">{t("notesUnsaved")}</Label>
                                                     : hasNote
                                                         ? <CheckIcon size={14}
                                                                      fill="var(--fgColor-success)"/>
@@ -246,7 +250,7 @@ export function ReleaseNotesEditor(
                                                                 color: "var(--fgColor-muted)",
                                                                 fontSize: 11,
                                                             }}>
-                                                                待填写
+                                                                {t("notesPending")}
                                                             </Text>
                                                         )}
                                             </ActionList.TrailingVisual>
@@ -260,12 +264,12 @@ export function ReleaseNotesEditor(
             </div>
 
             <div className="gh-composer-toolbar">
-                <SegmentedControl aria-label="更新日志编辑模式" size="small">
+                <SegmentedControl aria-label={t("notesModeAriaLabel")} size="small">
                     <SegmentedControl.Button
                         selected={mode === "write"}
                         onClick={() => setMode("write")}
                     >
-                        编写
+                        {t("modeWrite")}
                     </SegmentedControl.Button>
                     <SegmentedControl.Button
                         selected={mode === "preview"}
@@ -274,12 +278,15 @@ export function ReleaseNotesEditor(
                         }}
                     >
                         {previewing
-                            ? "预览中…"
-                            : "预览"}
+                            ? t("modePreviewing")
+                            : t("modePreview")}
                     </SegmentedControl.Button>
                 </SegmentedControl>
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    面向客户端更新弹窗 · {currentLocaleItem?.label ?? locale}（{locale}）
+                    {t("notesClientHint", {
+                        label: currentLocaleItem?.label ?? locale,
+                        code: locale,
+                    })}
                 </Text>
             </div>
 
@@ -297,7 +304,7 @@ export function ReleaseNotesEditor(
                         <textarea
                             className="gh-md-textarea"
                             rows={8}
-                            aria-label="发布说明内容"
+                            aria-label={t("notesTextareaAriaLabel")}
                             value={value}
                             disabled={!canManage || pending}
                             onChange={(event) => {
@@ -306,7 +313,7 @@ export function ReleaseNotesEditor(
                                     { ...current, [locale]: nextValue }
                                 ));
                             }}
-                            placeholder="使用 Markdown 编写面向用户的更新内容，例如新功能、问题修复与兼容性说明…"
+                            placeholder={t("notesTextareaPlaceholder")}
                         />
                     )
                     : previewHtml
@@ -321,7 +328,7 @@ export function ReleaseNotesEditor(
                                 className="gh-md-preview-pane"
                                 style={{ color: "var(--fgColor-muted)", fontSize: 13 }}
                             >
-                                当前语言暂无内容可预览。
+                                {t("notesPreviewEmpty")}
                             </div>
                         )}
             </div>
@@ -329,8 +336,8 @@ export function ReleaseNotesEditor(
             <div className="gh-box-footer">
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
                     {isDirty
-                        ? `有未保存更改（切换语言将保留本地草稿） · ${value.length} 字符`
-                        : `支持 Markdown，未配置语言自动回退默认语言 · ${value.length} 字符`}
+                        ? t("notesFooterDirty", { count: value.length })
+                        : t("notesFooterClean", { count: value.length })}
                 </Text>
                 {canManage
                     ? (
@@ -343,7 +350,7 @@ export function ReleaseNotesEditor(
                                         onClick={discardCurrent}
                                         disabled={pending}
                                     >
-                                        放弃更改
+                                        {t("notesDiscardButton")}
                                     </Button>
                                 )
                                 : null}
@@ -354,7 +361,7 @@ export function ReleaseNotesEditor(
                                 disabled={pending || !isDirty}
                                 loading={pending}
                             >
-                                保存发布说明
+                                {t("notesSaveButton")}
                             </Button>
                         </div>
                     )

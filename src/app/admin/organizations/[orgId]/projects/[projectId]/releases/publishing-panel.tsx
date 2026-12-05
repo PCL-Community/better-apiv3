@@ -3,6 +3,7 @@
 import { EmptyState } from "@/components/admin/empty-state";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
@@ -26,6 +27,7 @@ import {
     Select,
     Text,
 } from "@primer/react";
+import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 
 type Preparation = {
@@ -73,23 +75,6 @@ export type PublishingSummary = {
     awaitingSignatureCount: number;
 };
 
-const PREPARATION_LABELS: Record<Preparation["state"], string> = {
-    processing: "准备中",
-    awaiting_signature: "等待签名",
-    ready: "可部署",
-    failed: "失败",
-    stale: "已过期",
-    deployed: "已部署",
-};
-
-const PUBLICATION_LABELS: Record<Publication["state"], string> = {
-    draft: "草稿",
-    awaiting_signature: "等待签名",
-    verified: "已验证",
-    rejected: "已拒绝",
-    superseded: "已被替代",
-};
-
 export function PublishingPanel(
     {
         organizationId,
@@ -111,6 +96,10 @@ export function PublishingPanel(
         onSummaryChange?: (summary: PublishingSummary) => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const { showFlash } = useFlash();
     const [preparations, setPreparations] = useState<Preparation[]>([]);
     const [publications, setPublications] = useState<Record<string, Publication[]>>({});
@@ -119,6 +108,23 @@ export function PublishingPanel(
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [signing, setSigning] = useState<Publication | null>(null);
+
+    const preparationLabels: Record<Preparation["state"], string> = {
+        processing: t("prepStateProcessing"),
+        awaiting_signature: t("prepStateAwaitingSignature"),
+        ready: t("prepStateReady"),
+        failed: t("prepStateFailed"),
+        stale: t("prepStateStale"),
+        deployed: t("prepStateDeployed"),
+    };
+
+    const publicationLabels: Record<Publication["state"], string> = {
+        draft: t("pubStateDraft"),
+        awaiting_signature: t("pubStateAwaitingSignature"),
+        verified: t("pubStateVerified"),
+        rejected: t("pubStateRejected"),
+        superseded: t("pubStateSuperseded"),
+    };
 
     const base = `/api/v3/organizations/${organizationId}/projects/${projectId}`;
 
@@ -152,12 +158,10 @@ export function PublishingPanel(
             setPublications(next);
             setLoaded(true);
         } catch (loadError) {
-            setError(loadError instanceof Error
-                ? loadError.message
-                : "加载发布状态失败");
+            setError(localizeApiError(loadError, tApiErrors, t("loadPublishingFailed")));
             setLoaded(true);
         }
-    }, [base, releaseId]);
+    }, [base, releaseId, t, tApiErrors]);
 
     useEffect(() => {
         const timer = window.setTimeout(() => {
@@ -187,12 +191,10 @@ export function PublishingPanel(
                 method: "POST",
                 body: JSON.stringify({ channelId }),
             });
-            showFlash("发布准备已创建", "success");
+            showFlash(t("preparedFlash"), "success");
             await load();
         } catch (prepareError) {
-            setError(prepareError instanceof Error
-                ? prepareError.message
-                : "创建发布准备失败");
+            setError(localizeApiError(prepareError, tApiErrors, t("prepareFailed")));
         } finally {
             setBusy(false);
         }
@@ -208,12 +210,10 @@ export function PublishingPanel(
             await apiFetch(`${base}/publications/${publication.id}/renewals`, {
                 method: "POST",
             });
-            showFlash("续签清单已创建，请提交签名", "success");
+            showFlash(t("renewedFlash"), "success");
             await load();
         } catch (renewError) {
-            setError(renewError instanceof Error
-                ? renewError.message
-                : "创建续签失败");
+            setError(localizeApiError(renewError, tApiErrors, t("renewFailed")));
         } finally {
             setBusy(false);
         }
@@ -230,12 +230,10 @@ export function PublishingPanel(
                 method: "POST",
                 body: JSON.stringify({ releaseId, preparationId: preparation.id }),
             });
-            showFlash("部署已创建", "success");
+            showFlash(t("deployedFlash"), "success");
             await load();
         } catch (deployError) {
-            setError(deployError instanceof Error
-                ? deployError.message
-                : "部署失败");
+            setError(localizeApiError(deployError, tApiErrors, t("deployFailed")));
         } finally {
             setBusy(false);
         }
@@ -253,7 +251,7 @@ export function PublishingPanel(
             <div className="gh-box-header">
                 <span className="gh-box-title">
                     <RocketIcon size={16}/>
-                    <span>渠道发布与部署</span>
+                    <span>{t("publishingTitle")}</span>
                     <CounterLabel>{preparations.length}</CounterLabel>
                 </span>
                 <Button
@@ -263,7 +261,7 @@ export function PublishingPanel(
                     onClick={() => void load()}
                     disabled={busy}
                 >
-                    刷新状态
+                    {t("refreshStatus")}
                 </Button>
             </div>
 
@@ -277,12 +275,12 @@ export function PublishingPanel(
                             gap: 8,
                         }}>
                             <Text size="small" weight="semibold">
-                                目标频道
+                                {t("targetChannelLabel")}
                             </Text>
                             {channels.length > 0
                                 ? (
                                     <Select
-                                        aria-label="发布频道"
+                                        aria-label={t("channelSelectAriaLabel")}
                                         size="small"
                                         value={channelId}
                                         onChange={(event) => setChannelId(event.target.value)}
@@ -296,7 +294,7 @@ export function PublishingPanel(
                                 )
                                 : (
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        项目尚未创建发布频道
+                                        {t("noChannelsHint")}
                                     </Text>
                                 )}
                         </div>
@@ -308,7 +306,7 @@ export function PublishingPanel(
                             loading={busy}
                             disabled={!channelId || missingTargets.length > 0}
                         >
-                            准备发布
+                            {t("prepareButton")}
                         </Button>
                     </div>
                 )
@@ -328,13 +326,16 @@ export function PublishingPanel(
                             ? (
                                 <Banner
                                     variant="warning"
-                                    title={`尚有 ${missingTargets.length} 个直接分发目标缺少已验证产物`}
+                                    title={t("missingTargetsTitle", {
+                                        count: missingTargets.length,
+                                    })}
                                     description={
                                         <span>
-                                            完成以下目标上传并通过校验后即可准备发布：
-                                            {missingTargets
-                                                .map((target) => ` ${target.platform}/${target.arch}/${target.packageFormat}`)
-                                                .join("、")}
+                                            {t("missingTargetsDesc", {
+                                                targets: missingTargets
+                                                    .map((target) => `${target.platform}/${target.arch}/${target.packageFormat}`)
+                                                    .join(t("listSeparator")),
+                                            })}
                                         </span>
                                     }
                                 />
@@ -350,8 +351,8 @@ export function PublishingPanel(
                         <EmptyState
                             variant="plain"
                             icon={RocketIcon}
-                            title="尚未创建发布准备"
-                            description="所有直接分发目标产物校验通过后，选择目标频道并点击“准备发布”以生成待签清单。"
+                            title={t("preparationsEmptyTitle")}
+                            description={t("preparationsEmptyDesc")}
                         />
                     </div>
                 )
@@ -383,12 +384,19 @@ export function PublishingPanel(
                                                             : "attention"
                                                 }
                                             >
-                                                {PREPARATION_LABELS[preparation.state]}
+                                                {preparationLabels[preparation.state]}
                                             </Label>
                                             <Text size="small"
                                                   style={{ color: "var(--fgColor-muted)" }}>
-                                                #{preparation.deploymentSequence} · {preparation.readyCount}/{preparation.targetCount} 已验签
-                                                · {formatDateTime(preparation.createdAt)}
+                                                {t("prepMeta", {
+                                                    sequence: preparation.deploymentSequence,
+                                                    ready: preparation.readyCount,
+                                                    total: preparation.targetCount,
+                                                    createdAt: formatDateTime(
+                                                        preparation.createdAt,
+                                                        locale,
+                                                    ),
+                                                })}
                                             </Text>
                                         </div>
                                         {canManage && preparation.state === "ready"
@@ -400,7 +408,7 @@ export function PublishingPanel(
                                                     onClick={() => void deploy(preparation)}
                                                     loading={busy}
                                                 >
-                                                    部署
+                                                    {t("deployButton")}
                                                 </Button>
                                             )
                                             : null}
@@ -411,7 +419,9 @@ export function PublishingPanel(
                                                  style={{ paddingTop: 12, paddingBottom: 12 }}>
                                                 <Banner
                                                     variant="critical"
-                                                    title={`准备失败（${preparation.errorCode}）`}
+                                                    title={t("prepFailedTitle", {
+                                                        code: preparation.errorCode,
+                                                    })}
                                                     description={preparation.errorMessage
                                                                  ?? undefined}
                                                 />
@@ -451,8 +461,9 @@ export function PublishingPanel(
                                                                     )}…{publication.sha256.slice(-8)}
                                                                 </code>
                                                                 <IconButton
-                                                                    aria-label="复制清单 SHA-256"
-                                                                    title="复制完整 SHA-256"
+                                                                    aria-label={t(
+                                                                        "copyManifestShaAriaLabel")}
+                                                                    title={t("copyFullShaTitle")}
                                                                     icon={CopyIcon}
                                                                     size="small"
                                                                     variant="invisible"
@@ -460,12 +471,12 @@ export function PublishingPanel(
                                                                         if (await copyText(
                                                                             publication.sha256)) {
                                                                             showFlash(
-                                                                                "清单 SHA-256 已复制",
+                                                                                t("manifestShaCopiedFlash"),
                                                                                 "success",
                                                                             );
                                                                         } else {
                                                                             showFlash(
-                                                                                "复制失败，请允许剪贴板权限后重试",
+                                                                                tCommon("copyFailed"),
                                                                                 "danger",
                                                                             );
                                                                         }
@@ -475,8 +486,12 @@ export function PublishingPanel(
                                                                     color: "var(--fgColor-muted)",
                                                                     fontSize: 11,
                                                                 }}>
-                                                                    有效期至 {formatDateTime(
-                                                                    publication.expiresAt)}
+                                                                    {t("expiresAt", {
+                                                                        time: formatDateTime(
+                                                                            publication.expiresAt,
+                                                                            locale,
+                                                                        ),
+                                                                    })}
                                                                 </Text>
                                                             </span>
                                                         </div>
@@ -498,7 +513,7 @@ export function PublishingPanel(
                                                                             : "secondary"
                                                                 }
                                                             >
-                                                                {PUBLICATION_LABELS[publication.state]}
+                                                                {publicationLabels[publication.state]}
                                                             </Label>
                                                             <Button
                                                                 as="a"
@@ -507,7 +522,7 @@ export function PublishingPanel(
                                                                 size="small"
                                                                 leadingVisual={DownloadIcon}
                                                             >
-                                                                清单
+                                                                {t("manifestButton")}
                                                             </Button>
                                                             {canManage && publication.state
                                                              === "awaiting_signature"
@@ -519,7 +534,7 @@ export function PublishingPanel(
                                                                         onClick={() => setSigning(
                                                                             publication)}
                                                                     >
-                                                                        提交签名
+                                                                        {t("submitSignatureButton")}
                                                                     </Button>
                                                                 )
                                                                 : null}
@@ -532,7 +547,7 @@ export function PublishingPanel(
                                                                         onClick={() => void renew(
                                                                             publication)}
                                                                     >
-                                                                        续签
+                                                                        {t("renewButton")}
                                                                     </Button>
                                                                 )
                                                                 : null}
@@ -581,6 +596,9 @@ function SignatureDialog(
         onSaved: () => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const required = publication.signaturePolicy.required ?? [];
     const [files, setFiles] = useState<Record<string, File | null>>({});
@@ -595,7 +613,7 @@ function SignatureDialog(
             for (const requirement of required) {
                 const file = files[`${requirement.scheme}:${requirement.keyId}`];
                 if (!file) {
-                    throw new Error(`缺少 ${requirement.scheme} 签名文件`);
+                    throw new Error(t("missingSignatureFile", { scheme: requirement.scheme }));
                 }
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 let binary = "";
@@ -612,12 +630,10 @@ function SignatureDialog(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/publications/${publication.id}/signatures`,
                 { method: "POST", body: JSON.stringify({ signatures }) },
             );
-            showFlash("清单签名已验证", "success");
+            showFlash(t("signatureVerifiedFlash"), "success");
             onSaved();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "提交签名失败");
+            setError(localizeApiError(submitError, tApiErrors, t("signatureSubmitFailed")));
         } finally {
             setPending(false);
         }
@@ -625,14 +641,14 @@ function SignatureDialog(
 
     return (
         <Dialog
-            title="提交清单签名"
-            subtitle="上传与清单 SHA-256 对应的离线签名文件，服务端将使用已登记公钥进行验签。"
+            title={t("signatureDialogTitle")}
+            subtitle={t("signatureDialogSubtitle")}
             width="large"
             onClose={onClose}
             footerButtons={[
-                { content: "取消", onClick: onClose, disabled: pending },
+                { content: tCommon("cancel"), onClick: onClose, disabled: pending },
                 {
-                    content: "验证并保存",
+                    content: t("verifyAndSaveButton"),
                     buttonType: "primary",
                     onClick: () => void submit(),
                     disabled: pending || required.length === 0,
@@ -646,7 +662,7 @@ function SignatureDialog(
                     : null}
                 <div className="gh-dialog-summary">
                     <div className="gh-dialog-kv">
-                        <span className="gh-dialog-kv-label">清单 SHA-256</span>
+                        <span className="gh-dialog-kv-label">{t("manifestShaLabel")}</span>
                         <span className="gh-dialog-kv-value">
                             <code className="gh-code">{publication.sha256}</code>
                         </span>
@@ -673,8 +689,10 @@ function SignatureDialog(
                                 file={files[key] ?? null}
                                 accept=".mldsa,.rsa,.sig,application/octet-stream"
                                 disabled={pending}
-                                placeholder={`选择 ${requirement.scheme} 签名文件`}
-                                hint="支持 .mldsa / .rsa / .sig 二进制签名文件"
+                                placeholder={t("signatureDropzonePlaceholder", {
+                                    scheme: requirement.scheme,
+                                })}
+                                hint={t("signatureDropzoneHint")}
                                 onChange={(file) => {
                                     setFiles((current) => (
                                         { ...current, [key]: file }

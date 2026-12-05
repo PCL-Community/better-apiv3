@@ -6,12 +6,19 @@ import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject, listProjectChannels } from "@/modules/projects/service";
 import { listChannelDeployments } from "@/modules/publishing/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { ChannelDeploymentsView } from "./channel-deployments-view";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "频道发布" };
+
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Channels");
+    return {
+        title: t("detailMetaTitle"),
+    };
+}
 
 export default async function ChannelDeploymentsPage(
     {
@@ -25,7 +32,12 @@ export default async function ChannelDeploymentsPage(
     },
 ) {
     const { orgId, projectId, channelId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Channels"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
     let organization;
     let role;
     let project;
@@ -57,15 +69,15 @@ export default async function ChannelDeploymentsPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
                 {
-                    label: "频道",
+                    label: t("title"),
                     href: `/admin/organizations/${orgId}/projects/${projectId}/channels`,
                 },
                 { label: channel.name },

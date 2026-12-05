@@ -1,27 +1,12 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import type { JobResponse } from "@/modules/jobs/schemas";
 import { Button, Label, Text } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-
-const STATE_LABELS: Record<string, string> = {
-    queued: "排队中",
-    running: "执行中",
-    succeeded: "已完成",
-    failed: "失败",
-    cancelled: "已取消",
-};
-
-const STAGE_LABELS: Record<string, string> = {
-    reading_format: "检查格式",
-    hashing: "计算哈希",
-    promoting: "转正",
-    downloading: "下载",
-    applying_patch: "应用补丁",
-    done: "完成",
-};
 
 export function JobProgress(
     {
@@ -38,11 +23,30 @@ export function JobProgress(
         onTerminal?: (job: JobResponse) => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tApiErrors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const [job, setJob] = useState(initialJob);
     const [pending, setPending] = useState(false);
     const terminalRef = useRef(false);
     const basePath = `/api/v3/organizations/${organizationId}/projects/${projectId}/jobs/${initialJob.id}`;
+
+    const stateLabels: Record<string, string> = {
+        queued: t("jobStateQueued"),
+        running: t("jobStateRunning"),
+        succeeded: t("jobStateSucceeded"),
+        failed: t("jobStateFailed"),
+        cancelled: t("jobStateCancelled"),
+    };
+
+    const stageLabels: Record<string, string> = {
+        reading_format: t("jobStageReadingFormat"),
+        hashing: t("jobStageHashing"),
+        promoting: t("jobStagePromoting"),
+        downloading: t("jobStageDownloading"),
+        applying_patch: t("jobStageApplyingPatch"),
+        done: t("jobStageDone"),
+    };
 
     useEffect(() => {
         if (terminalRef.current) {
@@ -97,13 +101,14 @@ export function JobProgress(
         try {
             const next = await apiFetch<JobResponse>(`${basePath}/${action}`, { method: "POST" });
             setJob(next);
-            showFlash(action === "cancellations"
-                ? "已请求取消"
-                : "任务已重新排队", "success");
+            showFlash(
+                action === "cancellations"
+                    ? t("jobCancelRequestedFlash")
+                    : t("jobRequeuedFlash"),
+                "success",
+            );
         } catch (error) {
-            showFlash(error instanceof Error
-                ? error.message
-                : "操作失败", "danger");
+            showFlash(localizeApiError(error, tApiErrors, t("jobActionFailed")), "danger");
         } finally {
             setPending(false);
         }
@@ -132,10 +137,10 @@ export function JobProgress(
                                     : "attention"
                     }
                 >
-                    {STATE_LABELS[job.state] ?? job.state}
+                    {stateLabels[job.state] ?? job.state}
                 </Label>
                 <Text size="small">
-                    {STAGE_LABELS[job.stage ?? ""] ?? job.stage ?? "等待执行"}
+                    {stageLabels[job.stage ?? ""] ?? job.stage ?? t("jobStageWaiting")}
                 </Text>
                 {job.progress !== null
                     ? (
@@ -185,7 +190,7 @@ export function JobProgress(
                             loading={pending}
                             onClick={() => void act("cancellations")}
                         >
-                            取消任务
+                            {t("jobCancelButton")}
                         </Button>
                     </div>
                 )
@@ -201,7 +206,7 @@ export function JobProgress(
                             loading={pending}
                             onClick={() => void act("retries")}
                         >
-                            重试任务
+                            {t("jobRetryButton")}
                         </Button>
                     </div>
                 )

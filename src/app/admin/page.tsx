@@ -7,33 +7,38 @@ import { getEnv } from "@/infrastructure/env";
 import { listOrganizations } from "@/modules/organizations/service";
 
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "组织",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Orgs");
+    return { title: t("title") };
+}
 
 const bootstrapOwnerGithubId = getEnv().BOOTSTRAP_OWNER_GITHUB_ID ?? "<github-id>";
-const bootstrapCommand = `bun run bootstrap:owner \
-  --github-id ${bootstrapOwnerGithubId} \
-  --org-slug <slug> \
-  --org-name "<组织名称>"`;
 
 export default async function AdminHomePage() {
-    const session = await requireServerSession();
+    const [session, t] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Orgs"),
+    ]);
     const organizations = await listOrganizations(session.user.id);
+    const bootstrapCommand = `bun run bootstrap:owner \
+  --github-id ${bootstrapOwnerGithubId} \
+  --org-slug <slug> \
+  --org-name "<${t("bootstrapOrgNamePlaceholder")}>"`;
 
     return (
         <AdminPage
-            breadcrumbs={[{ label: "组织" }]}
-            title="组织"
+            breadcrumbs={[{ label: t("title") }]}
+            title={t("title")}
         >
             {organizations.length === 0
                 ? (
                     <EmptyState
-                        title="还没有可访问的组织"
-                        description="首个 Owner 需要通过受控命令初始化，而不是由第一个登录的人自动获得权限。"
+                        title={t("emptyTitle")}
+                        description={t("emptyDesc")}
                     >
           <pre
               style={{

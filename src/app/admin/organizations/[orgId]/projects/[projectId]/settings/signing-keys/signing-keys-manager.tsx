@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
@@ -21,6 +22,7 @@ import {
     Textarea,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -48,6 +50,10 @@ export function SigningKeysManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("SigningKeys");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [open, setOpen] = useState(false);
@@ -61,29 +67,29 @@ export function SigningKeysManager(
     const columns: Column<SigningKeyDto>[] = [
         {
             id: "scheme",
-            header: "方案",
+            header: t("colScheme"),
             rowHeader: true,
             renderCell: (key) => <Label variant="accent">{key.scheme}</Label>,
         },
         {
             id: "keyId",
-            header: "Key ID",
+            header: t("colKeyId"),
             renderCell: (key) => (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <code className="gh-code" title={key.keyId}>
                         {formatKeyId(key.keyId)}
                     </code>
                     <IconButton
-                        aria-label={`复制 Key ID ${key.keyId}`}
-                        title="复制完整 Key ID"
+                        aria-label={t("copyKeyIdAriaLabel", { keyId: key.keyId })}
+                        title={t("copyKeyIdTitle")}
                         icon={CopyIcon}
                         size="small"
                         variant="invisible"
                         onClick={async () => {
                             if (await copyText(key.keyId)) {
-                                showFlash("Key ID 已复制", "success");
+                                showFlash(t("keyIdCopiedFlash"), "success");
                             } else {
-                                showFlash("复制失败，请允许剪贴板权限后重试", "danger");
+                                showFlash(tCommon("copyFailed"), "danger");
                             }
                         }}
                     />
@@ -92,7 +98,7 @@ export function SigningKeysManager(
         },
         {
             id: "state",
-            header: "状态",
+            header: t("colState"),
             renderCell: (key) => (
                 <Label variant={key.state === "active"
                     ? "success"
@@ -100,19 +106,19 @@ export function SigningKeysManager(
                         ? "danger"
                         : "secondary"}>
                     {key.state === "active"
-                        ? "启用"
+                        ? t("stateActive")
                         : key.state === "revoked"
-                            ? "已撤销"
-                            : "已停用"}
+                            ? t("stateRevoked")
+                            : t("stateRetired")}
                 </Label>
             ),
         },
         {
             id: "createdAt",
-            header: "登记时间",
+            header: t("colCreatedAt"),
             renderCell: (key) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(key.createdAt)}
+                    {formatDateTime(key.createdAt, locale)}
                 </Text>
             ),
         },
@@ -130,7 +136,7 @@ export function SigningKeysManager(
                                 variant="invisible"
                                 onClick={() => setStateChange({ key, targetState: "retired" })}
                             >
-                                停用
+                                {t("retireAction")}
                             </Button>
                         )
                         : null}
@@ -141,7 +147,7 @@ export function SigningKeysManager(
                                 variant="danger"
                                 onClick={() => setStateChange({ key, targetState: "revoked" })}
                             >
-                                撤销
+                                {t("revokeAction")}
                             </Button>
                         )
                         : null}
@@ -162,16 +168,14 @@ export function SigningKeysManager(
             );
             showFlash(
                 stateChange.targetState === "revoked"
-                    ? "签名密钥已撤销"
-                    : "签名密钥已停用",
+                    ? t("revokedFlash")
+                    : t("retiredFlash"),
                 "success",
             );
             setStateChange(null);
             router.refresh();
         } catch (updateError) {
-            showFlash(updateError instanceof Error
-                ? updateError.message
-                : "更新失败", "danger");
+            showFlash(localizeApiError(updateError, tApiErrors, t("updateFailed")), "danger");
         } finally {
             setStatePending(false);
         }
@@ -191,14 +195,12 @@ export function SigningKeysManager(
                     body: JSON.stringify({ scheme, publicKey }),
                 },
             );
-            showFlash("签名公钥已登记", "success");
+            showFlash(t("registeredFlash"), "success");
             setOpen(false);
             setPublicKey("");
             router.refresh();
         } catch (createError) {
-            setError(createError instanceof Error
-                ? createError.message
-                : "登记失败");
+            setError(localizeApiError(createError, tApiErrors, t("registerFailed")));
         } finally {
             setPending(false);
         }
@@ -218,26 +220,26 @@ export function SigningKeysManager(
                                     setOpen(true);
                                 }}
                             >
-                                登记公钥
+                                {t("registerButton")}
                             </Button>
                         )
                         : null
                 }
             />
             <AdminDataTable
-                ariaLabel="签名密钥列表"
+                ariaLabel={t("listAriaLabel")}
                 data={initialKeys}
                 columns={columns}
                 getRowId={(key) => key.id}
-                emptyTitle="还没有签名公钥"
-                emptyDescription="准备发布前需要为 ML-DSA-87 和 RSA-4096 各登记一把已启用的公钥。"
+                emptyTitle={t("emptyTitle")}
+                emptyDescription={t("emptyDesc")}
             />
             {open
                 ? (
                     <FormDialog
-                        title="登记签名公钥"
-                        subtitle="仅提交 PEM 格式的公开密钥；私钥应始终保留在 CI 或离线签名环境中。"
-                        confirmLabel="登记"
+                        title={t("registerDialogTitle")}
+                        subtitle={t("registerDialogSubtitle")}
+                        confirmLabel={t("registerConfirm")}
                         width="xlarge"
                         pending={pending}
                         confirmDisabled={!publicKey.trim()}
@@ -255,9 +257,9 @@ export function SigningKeysManager(
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
                             <FormControl disabled={pending}>
-                                <FormControl.Label>签名方案</FormControl.Label>
+                                <FormControl.Label>{t("schemeLabel")}</FormControl.Label>
                                 <SegmentedControl
-                                    aria-label="签名方案"
+                                    aria-label={t("schemeLabel")}
                                     fullWidth
                                     onChange={(index) => {
                                         if (!pending) {
@@ -276,12 +278,12 @@ export function SigningKeysManager(
                                 </SegmentedControl>
                                 <FormControl.Caption>
                                     {scheme === "ml-dsa-87"
-                                        ? "NIST 后量子数字签名算法，作为发布清单的主签名方案。"
-                                        : "传统高强度签名算法，用于与 ML-DSA-87 组成双签兼容校验。"}
+                                        ? t("mldsaCaption")
+                                        : t("rsaCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>公钥（SPKI PEM）</FormControl.Label>
+                                <FormControl.Label>{t("publicKeyLabel")}</FormControl.Label>
                                 <Textarea
                                     block
                                     rows={8}
@@ -301,7 +303,7 @@ export function SigningKeysManager(
                                         gap: 4,
                                     }}>
                                         <KeyIcon size={12}/>
-                                        <span>系统会自动计算 SPKI SHA-256 指纹作为 Key ID。</span>
+                                        <span>{t("fingerprintCaption")}</span>
                                     </span>
                                 </FormControl.Caption>
                             </FormControl>
@@ -314,11 +316,11 @@ export function SigningKeysManager(
                 ? (
                     <ConfirmDialog
                         title={stateChange.targetState === "revoked"
-                            ? "撤销签名公钥"
-                            : "停用签名公钥"}
+                            ? t("revokeDialogTitle")
+                            : t("retireDialogTitle")}
                         confirmLabel={stateChange.targetState === "revoked"
-                            ? "确认撤销"
-                            : "确认停用"}
+                            ? t("revokeConfirm")
+                            : t("retireConfirm")}
                         confirmButtonType={stateChange.targetState === "revoked"
                             ? "danger"
                             : "primary"}
@@ -332,13 +334,13 @@ export function SigningKeysManager(
                     >
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">签名方案</span>
+                                <span className="gh-dialog-kv-label">{t("schemeLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <Label variant="accent">{stateChange.key.scheme}</Label>
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">Key ID</span>
+                                <span className="gh-dialog-kv-label">{t("colKeyId")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{stateChange.key.keyId}</code>
                                 </span>
@@ -346,8 +348,8 @@ export function SigningKeysManager(
                         </div>
                         <Text>
                             {stateChange.targetState === "revoked"
-                                ? "撤销操作不可逆。撤销后该公钥将无法再用于验证任何新签名或续签。"
-                                : "停用后该公钥将不再用于新的发布准备，但不会破坏历史已验证签名。"}
+                                ? t("revokeDesc")
+                                : t("retireDesc")}
                         </Text>
                     </ConfirmDialog>
                 )

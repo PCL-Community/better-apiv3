@@ -1,9 +1,23 @@
-const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-});
+import { DEFAULT_UI_LOCALE } from "@/i18n/config";
 
-export function formatDateTime(value: string | Date | null | undefined): string {
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getDateTimeFormatter(locale: string): Intl.DateTimeFormat {
+    let formatter = formatterCache.get(locale);
+    if (!formatter) {
+        formatter = new Intl.DateTimeFormat(locale, {
+            dateStyle: "medium",
+            timeStyle: "short",
+        });
+        formatterCache.set(locale, formatter);
+    }
+    return formatter;
+}
+
+export function formatDateTime(
+    value: string | Date | null | undefined,
+    locale: string = DEFAULT_UI_LOCALE,
+): string {
     if (!value) {
         return "—";
     }
@@ -12,5 +26,5 @@ export function formatDateTime(value: string | Date | null | undefined): string 
         : new Date(value);
     return Number.isNaN(date.getTime())
         ? "—"
-        : dateTimeFormatter.format(date);
+        : getDateTimeFormatter(locale).format(date);
 }

@@ -13,35 +13,47 @@ import {
     ThreeBarsIcon,
 } from "@primer/octicons-react";
 import { Button, Dialog, NavList } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+type ProjectNavKey =
+    | "overview"
+    | "targets"
+    | "channels"
+    | "releases"
+    | "mirrors"
+    | "announcements"
+    | "lobby"
+    | "projectSettings"
+    | "signingKeys";
+
 type NavItem = {
     slug: string;
-    label: string;
+    key: ProjectNavKey;
     icon: React.ComponentType;
     nested: boolean;
 };
 
 const overviewItems: NavItem[] = [
-    { slug: "", label: "概览", icon: HomeIcon, nested: false },
+    { slug: "", key: "overview", icon: HomeIcon, nested: false },
 ];
 
 const deliveryItems: NavItem[] = [
-    { slug: "targets", label: "目标", icon: TagIcon, nested: false },
-    { slug: "channels", label: "频道", icon: GitBranchIcon, nested: true },
-    { slug: "releases", label: "版本", icon: PackageIcon, nested: true },
-    { slug: "mirrors", label: "镜像", icon: DatabaseIcon, nested: false },
+    { slug: "targets", key: "targets", icon: TagIcon, nested: false },
+    { slug: "channels", key: "channels", icon: GitBranchIcon, nested: true },
+    { slug: "releases", key: "releases", icon: PackageIcon, nested: true },
+    { slug: "mirrors", key: "mirrors", icon: DatabaseIcon, nested: false },
 ];
 
 const operationsItems: NavItem[] = [
-    { slug: "announcements", label: "公告", icon: MegaphoneIcon, nested: true },
-    { slug: "lobby", label: "大厅", icon: BroadcastIcon, nested: true },
+    { slug: "announcements", key: "announcements", icon: MegaphoneIcon, nested: true },
+    { slug: "lobby", key: "lobby", icon: BroadcastIcon, nested: true },
 ];
 
 const settingsItems: NavItem[] = [
-    { slug: "settings", label: "项目设置", icon: GearIcon, nested: false },
-    { slug: "settings/signing-keys", label: "签名密钥", icon: KeyIcon, nested: true },
+    { slug: "settings", key: "projectSettings", icon: GearIcon, nested: false },
+    { slug: "settings/signing-keys", key: "signingKeys", icon: KeyIcon, nested: true },
 ];
 
 export function ProjectNavList(
@@ -56,6 +68,7 @@ export function ProjectNavList(
     },
 ) {
     const pathname = usePathname();
+    const t = useTranslations("Nav");
     const base = `/admin/organizations/${organizationId}/projects/${projectId}`;
 
     function renderGroup(items: NavItem[]) {
@@ -82,14 +95,14 @@ export function ProjectNavList(
                     <NavList.LeadingVisual>
                         <Icon/>
                     </NavList.LeadingVisual>
-                    {item.label}
+                    {t(item.key)}
                 </NavList.Item>
             );
         });
     }
 
     return (
-        <NavList aria-label="项目导航">
+        <NavList aria-label={t("projectNav")}>
             {renderGroup(overviewItems)}
             <NavList.Divider/>
             {renderGroup(deliveryItems)}
@@ -124,6 +137,7 @@ export function ProjectMobileNav(
         projectId: string;
     },
 ) {
+    const t = useTranslations("Nav");
     const [open, setOpen] = useState(false);
 
     return (
@@ -135,12 +149,12 @@ export function ProjectMobileNav(
                     leadingVisual={ThreeBarsIcon}
                     onClick={() => setOpen(true)}
                 >
-                    项目导航
+                    {t("projectNav")}
                 </Button>
             </div>
             {open
                 ? (
-                    <Dialog title="项目导航" width="small" onClose={() => setOpen(false)}>
+                    <Dialog title={t("projectNav")} width="small" onClose={() => setOpen(false)}>
                         <ProjectNavList
                             organizationId={organizationId}
                             projectId={projectId}

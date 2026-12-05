@@ -3,15 +3,17 @@ import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganization } from "@/modules/organizations/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { OrganizationSettingsForm } from "./organization-settings-form";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "组织设置",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("OrgSettings");
+    return { title: t("title") };
+}
 
 export default async function OrganizationSettingsPage(
     {
@@ -21,7 +23,11 @@ export default async function OrganizationSettingsPage(
     },
 ) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs] = await Promise.all([
+        requireServerSession(),
+        getTranslations("OrgSettings"),
+        getTranslations("Orgs"),
+    ]);
 
     let organization;
     try {
@@ -36,11 +42,11 @@ export default async function OrganizationSettingsPage(
     return (
         <AdminPage
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "设置" },
+                { label: t("breadcrumb") },
             ]}
-            title="组织设置"
+            title={t("title")}
         >
             <OrganizationSettingsForm
                 organization={organization}

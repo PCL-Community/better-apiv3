@@ -1,6 +1,7 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
@@ -17,6 +18,7 @@ import {
     Text,
     TextInput,
 } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -39,6 +41,9 @@ export function ProjectSettingsForm(
         canManageLocales: boolean;
     },
 ) {
+    const t = useTranslations("ProjectSettings");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const [name, setName] = useState(project.name);
@@ -92,12 +97,10 @@ export function ProjectSettingsForm(
                         `/api/v3/organizations/${project.organizationId}/projects/${project.id}`,
                         { method: "PATCH", body: JSON.stringify(body) },
                     );
-                    showFlash("项目设置已更新", "success");
+                    showFlash(t("updatedFlash"), "success");
                     router.refresh();
                 } catch (submitError) {
-                    setError(submitError instanceof Error
-                        ? submitError.message
-                        : "更新失败");
+                    setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
                 } finally {
                     setPending(false);
                 }
@@ -107,67 +110,67 @@ export function ProjectSettingsForm(
                 ? <Banner variant="critical" title={error}/>
                 : null}
             {!canManage
-                ? <Banner variant="info" title="当前角色仅支持查看项目设置，无法修改"/>
+                ? <Banner variant="info" title={t("readOnlyBanner")}/>
                 : null}
 
             <section className="gh-box">
                 <div className="gh-box-header">
                     <span className="gh-box-title">
                         <GearIcon size={16}/>
-                        <span>基本信息</span>
+                        <span>{t("basicInfo")}</span>
                     </span>
                     {nameDirty
-                        ? <Label variant="attention">已修改</Label>
+                        ? <Label variant="attention">{t("modifiedBadge")}</Label>
                         : null}
                 </div>
                 <div className="gh-box-body">
                     <FormControl disabled={!canManage || pending}>
-                        <FormControl.Label>项目名称</FormControl.Label>
+                        <FormControl.Label>{t("nameLabel")}</FormControl.Label>
                         <TextInput
                             block
                             value={name}
                             maxLength={100}
-                            placeholder="例如 PCL 社区版"
+                            placeholder={t("namePlaceholder")}
                             onChange={(event) => setName(event.target.value)}
                         />
                         <FormControl.Caption>
-                            展示在管理后台、侧边栏与公开元数据中（最多 100 字）。
+                            {t("nameCaption")}
                         </FormControl.Caption>
                     </FormControl>
 
                     <div className="gh-dialog-summary">
                         <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">项目标识（slug）</span>
+                            <span className="gh-dialog-kv-label">{t("slugLabel")}</span>
                             <span
                                 className="gh-dialog-kv-value"
                                 style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                             >
                                 <code className="gh-code">{project.slug}</code>
                                 <IconButton
-                                    aria-label="复制项目 slug"
-                                    title="复制 slug"
+                                    aria-label={t("copySlugAriaLabel")}
+                                    title={t("copySlugTitle")}
                                     icon={CopyIcon}
                                     size="small"
                                     variant="invisible"
                                     onClick={async () => {
                                         if (await copyText(project.slug)) {
-                                            showFlash("slug 已复制", "success");
+                                            showFlash(t("slugCopiedFlash"), "success");
                                         } else {
-                                            showFlash("复制失败，请允许剪贴板权限后重试", "danger");
+                                            showFlash(tCommon("copyFailed"), "danger");
                                         }
                                     }}
                                 />
                             </span>
                         </div>
                         <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">项目 ID</span>
+                            <span className="gh-dialog-kv-label">{t("projectIdLabel")}</span>
                             <span className="gh-dialog-kv-value">
                                 <code className="gh-code">{project.id}</code>
                             </span>
                         </div>
                     </div>
                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        项目标识（slug）创建后固定，以保障已有客户端更新与公告接口路径稳定。
+                        {t("slugImmutableHint")}
                     </Text>
                 </div>
             </section>
@@ -176,15 +179,18 @@ export function ProjectSettingsForm(
                 <div className="gh-box-header">
                     <span className="gh-box-title">
                         <GlobeIcon size={16}/>
-                        <span>多语言配置</span>
+                        <span>{t("localesSectionTitle")}</span>
                     </span>
                     {localesDirty
-                        ? <Label variant="attention">已修改</Label>
-                        : <Label variant="secondary">{supportedLocales.length} 种语言</Label>}
+                        ? <Label variant="attention">{t("modifiedBadge")}</Label>
+                        : <Label variant="secondary">{t(
+                            "localeCount",
+                            { count: supportedLocales.length },
+                        )}</Label>}
                 </div>
                 <div className="gh-box-body">
                     <FormControl disabled={!canManageLocales || pending}>
-                        <FormControl.Label>默认语言</FormControl.Label>
+                        <FormControl.Label>{t("defaultLocaleLabel")}</FormControl.Label>
                         <Select
                             block
                             value={defaultLocale}
@@ -205,12 +211,12 @@ export function ProjectSettingsForm(
                             ))}
                         </Select>
                         <FormControl.Caption>
-                            公告或版本发布说明缺失对应译文时，客户端将自动回退至默认语言。
+                            {t("defaultLocaleCaption")}
                         </FormControl.Caption>
                     </FormControl>
 
                     <FormControl disabled={!canManageLocales || pending}>
-                        <FormControl.Label>支持的语言</FormControl.Label>
+                        <FormControl.Label>{t("supportedLocalesLabel")}</FormControl.Label>
                         <div className="gh-dialog-choice-grid">
                             {SUPPORTED_LOCALES.map((locale) => {
                                 const checked = supportedLocales.includes(locale.code);
@@ -236,7 +242,7 @@ export function ProjectSettingsForm(
                                             {locale.label}
                                             <span className="gh-dialog-choice-meta">
                                                 {locale.code}{locked
-                                                ? " · 默认"
+                                                ? ` · ${t("defaultTag")}`
                                                 : ""}
                                             </span>
                                         </span>
@@ -245,7 +251,7 @@ export function ProjectSettingsForm(
                             })}
                         </div>
                         <FormControl.Caption>
-                            若某种语言下仍存在公告译文，请先删除对应译文后再取消勾选。
+                            {t("supportedLocalesCaption")}
                         </FormControl.Caption>
                     </FormControl>
                 </div>
@@ -256,9 +262,9 @@ export function ProjectSettingsForm(
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
                                 {canManageLocales
                                     ? isDirty
-                                        ? "存在未保存的设置变更。"
-                                        : "当前所有设置均为最新状态。"
-                                    : "仅维护者和所有者可更改项目支持的语言范围。"}
+                                        ? t("unsavedFooterHint")
+                                        : t("upToDateFooterHint")
+                                    : t("localesPermissionHint")}
                             </Text>
                             <Button
                                 type="submit"
@@ -267,7 +273,7 @@ export function ProjectSettingsForm(
                                 disabled={pending || !trimmedName || !isDirty}
                                 loading={pending}
                             >
-                                保存设置
+                                {t("saveButton")}
                             </Button>
                         </div>
                     )

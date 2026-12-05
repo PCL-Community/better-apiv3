@@ -1,6 +1,11 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+
 export default function AdminLoading() {
+    const t = useTranslations("Common");
     return (
-        <div className="admin-content" aria-busy="true" aria-label="正在加载">
+        <div className="admin-content" aria-busy="true" aria-label={t("loadingAriaLabel")}>
             <div className="admin-skeleton">
                 <div className="admin-skeleton-line admin-skeleton-breadcrumb"/>
                 <div className="admin-skeleton-line admin-skeleton-title"/>

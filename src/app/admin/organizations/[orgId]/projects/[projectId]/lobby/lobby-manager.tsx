@@ -7,6 +7,7 @@ import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { LabeledToggle } from "@/components/admin/labeled-toggle";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import type { LobbyServiceDto } from "@/modules/lobby/schemas";
 import { KeyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
@@ -21,6 +22,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -39,6 +41,9 @@ export function LobbyManager(
         canManageCredentials: boolean;
     },
 ) {
+    const t = useTranslations("Lobby");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -71,15 +76,13 @@ export function LobbyManager(
                     }),
                 },
             );
-            showFlash("大厅服务已创建", "success");
+            showFlash(t("serviceCreatedFlash"), "success");
             setCreateOpen(false);
             setSlug("");
             setName("");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "创建服务失败");
+            setError(localizeApiError(submitError, tApiErrors, t("serviceCreateFailed")));
         } finally {
             setPending(false);
         }
@@ -106,7 +109,7 @@ export function LobbyManager(
                     body: JSON.stringify({ maintenance: next }),
                 },
             );
-            showFlash("维护状态已更新", "success");
+            showFlash(t("maintenanceUpdatedFlash"), "success");
             router.refresh();
         } catch (submitError) {
             setToggleValues((current) => {
@@ -114,9 +117,7 @@ export function LobbyManager(
                 delete nextValues[service.id];
                 return nextValues;
             });
-            showFlash(submitError instanceof Error
-                ? submitError.message
-                : "更新失败", "danger");
+            showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
         } finally {
             setPendingToggles((current) => {
                 const nextPending = { ...current };
@@ -137,13 +138,11 @@ export function LobbyManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${deleteTarget.id}`,
                 { method: "DELETE" },
             );
-            showFlash("大厅服务已删除", "success");
+            showFlash(t("serviceDeletedFlash"), "success");
             setDeleteTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "删除服务失败");
+            setError(localizeApiError(submitError, tApiErrors, t("serviceDeleteFailed")));
         } finally {
             setPending(false);
         }
@@ -152,7 +151,7 @@ export function LobbyManager(
     const columns: Column<LobbyServiceDto>[] = [
         {
             id: "name",
-            header: "服务",
+            header: t("colService"),
             rowHeader: true,
             renderCell: (service) => (
                 <Link
@@ -164,24 +163,24 @@ export function LobbyManager(
         },
         {
             id: "slug",
-            header: "slug",
+            header: t("colSlug"),
             renderCell: (service) => <code style={{ fontSize: 12 }}>{service.slug}</code>,
         },
         {
             id: "critical",
-            header: "关键",
+            header: t("colCritical"),
             renderCell: (service) =>
                 service.critical
-                    ? <Label variant="attention">关键</Label>
-                    : <Label>普通</Label>,
+                    ? <Label variant="attention">{t("criticalLabel")}</Label>
+                    : <Label>{t("normalLabel")}</Label>,
         },
         {
             id: "maintenance",
-            header: "维护",
+            header: t("colMaintenance"),
             renderCell: (service) => (
                 <LabeledToggle
                     id={`service-maintenance-${service.id}`}
-                    label={`维护 ${service.name}`}
+                    label={t("maintenanceToggleLabel", { name: service.name })}
                     checked={toggleValues[service.id] ?? service.maintenance}
                     disabled={!canManage}
                     pending={pendingToggles[service.id]}
@@ -193,7 +192,7 @@ export function LobbyManager(
         },
         {
             id: "staleAfterSeconds",
-            header: "过期阈值",
+            header: t("colStaleThreshold"),
             renderCell: (service) => `${service.staleAfterSeconds}s`,
         },
     ];
@@ -205,8 +204,8 @@ export function LobbyManager(
             renderCell: (service) => (
                 <span style={{ display: "inline-flex", gap: 4 }}>
           <IconButton
-              aria-label="管理凭证"
-              title="管理凭证"
+              aria-label={t("manageCredentialsAriaLabel")}
+              title={t("manageCredentialsAriaLabel")}
               icon={KeyIcon}
               variant="invisible"
               disabled={!canManageCredentials}
@@ -217,8 +216,8 @@ export function LobbyManager(
               }}
           />
           <IconButton
-              aria-label="删除服务"
-              title="删除服务"
+              aria-label={t("deleteServiceAriaLabel")}
+              title={t("deleteServiceAriaLabel")}
               icon={TrashIcon}
               variant="invisible"
               onClick={() => {
@@ -246,27 +245,27 @@ export function LobbyManager(
                                         setCreateOpen(true);
                                     }}
                                 >
-                                    添加服务
+                                    {t("addService")}
                                 </Button>
                             )
                             : null
                     }
                 />
                 <AdminDataTable
-                    ariaLabel="大厅服务列表"
+                    ariaLabel={t("listAriaLabel")}
                     data={services}
                     columns={columns}
-                    emptyTitle="还没有大厅服务"
-                    emptyDescription="先创建一个服务，再生成凭证交给服务端上报心跳。"
+                    emptyTitle={t("emptyTitle")}
+                    emptyDescription={t("emptyDesc")}
                 />
             </div>
 
             {createOpen
                 ? (
                     <FormDialog
-                        title="添加大厅服务"
-                        subtitle="登记后端服务节点后，可签发心跳凭证用于公开状态页监控。"
-                        confirmLabel="添加服务"
+                        title={t("createDialogTitle")}
+                        subtitle={t("createDialogSubtitle")}
+                        confirmLabel={t("addService")}
                         pending={pending}
                         confirmDisabled={!slug.trim() || !name.trim()}
                         onCancel={() => {
@@ -289,7 +288,7 @@ export function LobbyManager(
                                 : null}
                             <div className="dialog-grid-2">
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>服务标识（slug）</FormControl.Label>
+                                    <FormControl.Label>{t("slugLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={slug}
@@ -297,24 +296,24 @@ export function LobbyManager(
                                         onChange={(event) => setSlug(event.target.value.toLowerCase())}
                                     />
                                     <FormControl.Caption>
-                                        用于心跳接口路径，仅小写字母、数字和连字符。
+                                        {t("slugCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>显示名称</FormControl.Label>
+                                    <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={name}
-                                        placeholder="认证服务"
+                                        placeholder={t("displayNamePlaceholder")}
                                         onChange={(event) => setName(event.target.value)}
                                     />
                                     <FormControl.Caption>
-                                        展示在管理后台与状态页中。
+                                        {t("displayNameCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                             </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>离线判定阈值（秒）</FormControl.Label>
+                                <FormControl.Label>{t("staleThresholdSecondsLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     type="number"
@@ -323,14 +322,13 @@ export function LobbyManager(
                                     onChange={(event) => setStaleAfterSeconds(Number(event.target.value))}
                                 />
                                 <FormControl.Caption>
-                                    超过该时长未收到有效心跳时，服务状态将被判定为不可用（推荐 60–180
-                                    秒）。
+                                    {t("staleThresholdCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                             <div className="gh-dialog-option-list">
                                 <DialogOptionRow
-                                    title="标记为关键服务"
-                                    description="关键服务异常或超时离线时，会将整体大厅状态标记为降级或不可用。"
+                                    title={t("criticalOptionTitle")}
+                                    description={t("criticalOptionDesc")}
                                     checked={critical}
                                     disabled={pending}
                                     onChange={setCritical}
@@ -344,8 +342,8 @@ export function LobbyManager(
             {deleteTarget
                 ? (
                     <ConfirmDialog
-                        title="删除大厅服务"
-                        confirmLabel="删除"
+                        title={t("deleteServiceTitle")}
+                        confirmLabel={tCommon("delete")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -362,18 +360,18 @@ export function LobbyManager(
                             : null}
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">服务名称</span>
+                                <span className="gh-dialog-kv-label">{t("serviceNameLabel")}</span>
                                 <span className="gh-dialog-kv-value">{deleteTarget.name}</span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">服务标识</span>
+                                <span className="gh-dialog-kv-label">{t("serviceSlugLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{deleteTarget.slug}</code>
                                 </span>
                             </div>
                         </div>
                         <Text>
-                            删除该服务会同时吊销并清除其关联的所有心跳凭证，此操作不可恢复。
+                            {t("deleteServiceConfirmDesc")}
                         </Text>
                     </ConfirmDialog>
                 )

@@ -8,13 +8,8 @@ import type { AnnouncementDto } from "@/modules/announcements/schemas";
 import { SearchIcon } from "@primer/octicons-react";
 import { Label, Link, SegmentedControl, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-
-const STATE_LABELS: Record<string, string> = {
-    draft: "草稿",
-    published: "已发布",
-    archived: "已归档",
-};
 
 export function AnnouncementManager(
     {
@@ -33,8 +28,16 @@ export function AnnouncementManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Announcements");
+    const locale = useLocale();
     const [state, setState] = useState<"all" | "draft" | "published" | "archived">("all");
     const [query, setQuery] = useState("");
+
+    const stateLabels: Record<string, string> = {
+        draft: t("stateDraft"),
+        published: t("statePublished"),
+        archived: t("stateArchived"),
+    };
 
     const filtered = announcements.filter((announcement) => {
         if (state !== "all" && announcement.state !== state) {
@@ -52,7 +55,7 @@ export function AnnouncementManager(
     const columns: Column<AnnouncementDto>[] = [
         {
             id: "title",
-            header: "标题",
+            header: t("colTitle"),
             rowHeader: true,
             renderCell: (announcement) => {
                 const title = announcement.translations.find(
@@ -63,9 +66,9 @@ export function AnnouncementManager(
                         href={`/admin/organizations/${organizationId}/projects/${projectId}/announcements/${announcement.id}`}
                     >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              {title ?? "缺少默认语言内容"}
+              {title ?? t("missingDefaultContent")}
                 {!title
-                    ? <Label variant="attention">缺少默认语言</Label>
+                    ? <Label variant="attention">{t("missingDefaultBadge")}</Label>
                     : null}
             </span>
                     </Link>
@@ -74,7 +77,7 @@ export function AnnouncementManager(
         },
         {
             id: "state",
-            header: "状态",
+            header: t("colState"),
             renderCell: (announcement) => (
                 <Label
                     variant={
@@ -85,13 +88,13 @@ export function AnnouncementManager(
                                 : "attention"
                     }
                 >
-                    {STATE_LABELS[announcement.state] ?? announcement.state}
+                    {stateLabels[announcement.state] ?? announcement.state}
                 </Label>
             ),
         },
         {
             id: "coverage",
-            header: "翻译覆盖",
+            header: t("colCoverage"),
             renderCell: (announcement) => (
                 <Text size="small">
                     {announcement.translations.length} / {supportedLocaleCount}
@@ -100,19 +103,19 @@ export function AnnouncementManager(
         },
         {
             id: "pinned",
-            header: "置顶",
+            header: t("colPinned"),
             renderCell: (announcement) => (
                 announcement.pinned
-                    ? "是"
-                    : "否"
+                    ? t("yes")
+                    : t("no")
             ),
         },
         {
             id: "updatedAt",
-            header: "更新时间",
+            header: t("colUpdatedAt"),
             renderCell: (announcement) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(announcement.updatedAt)}
+                    {formatDateTime(announcement.updatedAt, locale)}
                 </Text>
             ),
         },
@@ -123,33 +126,33 @@ export function AnnouncementManager(
             <ListToolbar
                 filters={
                     <>
-                        <SegmentedControl aria-label="公告状态">
+                        <SegmentedControl aria-label={t("stateFilterAriaLabel")}>
                             <SegmentedControl.Button selected={state === "all"}
                                                      onClick={() => setState("all")}>
-                                全部
+                                {t("stateAll")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button selected={state === "draft"}
                                                      onClick={() => setState("draft")}>
-                                草稿
+                                {t("stateDraft")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button
                                 selected={state === "published"}
                                 onClick={() => setState("published")}
                             >
-                                已发布
+                                {t("statePublished")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button
                                 selected={state === "archived"}
                                 onClick={() => setState("archived")}
                             >
-                                已归档
+                                {t("stateArchived")}
                             </SegmentedControl.Button>
                         </SegmentedControl>
                         <div style={{ flex: 1, minWidth: 220 }}>
                             <TextInput
                                 block
                                 leadingVisual={SearchIcon}
-                                placeholder="搜索标题"
+                                placeholder={t("searchPlaceholder")}
                                 value={query}
                                 onChange={(event) => setQuery(event.target.value)}
                             />
@@ -167,16 +170,16 @@ export function AnnouncementManager(
             />
 
             <AdminDataTable
-                ariaLabel="公告列表"
+                ariaLabel={t("listAriaLabel")}
                 data={filtered}
                 columns={columns}
                 emptyTitle={announcements.length === 0
-                    ? "还没有公告"
-                    : "没有匹配的公告"}
+                    ? t("emptyTitle")
+                    : t("emptyFilteredTitle")}
                 emptyDescription={
                     announcements.length === 0
-                        ? "创建一条公告，先写默认语言，再补其他语言。"
-                        : "调整状态筛选或搜索关键词。"
+                        ? t("emptyDesc")
+                        : t("emptyFilteredDesc")
                 }
             />
         </div>

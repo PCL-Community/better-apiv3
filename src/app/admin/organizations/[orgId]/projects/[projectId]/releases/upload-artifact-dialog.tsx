@@ -2,12 +2,14 @@
 
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { detectArtifactFormat } from "@/infrastructure/storage/formats";
 import { apiFetch } from "@/lib/api";
 import type { JobResponse } from "@/modules/jobs/schemas";
 import type { TargetDto } from "@/modules/projects/schemas";
 import type { ReleaseDetailDto } from "@/modules/releases/schemas";
 import { Banner, Dialog, FormControl, Select, Text } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -15,15 +17,6 @@ import { JobProgress } from "./job-progress";
 import { sha256File, uploadSessionFile, type UploadSessionResponse } from "./upload-session";
 
 type Stage = "idle" | "hashing" | "creating" | "uploading" | "verifying" | "done";
-
-const STAGE_LABELS: Record<Stage, string> = {
-    idle: "等待上传",
-    hashing: "计算文件 SHA-256",
-    creating: "创建上传会话",
-    uploading: "上传文件分片",
-    verifying: "等待服务端校验",
-    done: "上传与校验完成",
-};
 
 export function UploadArtifactDialog(
     {
@@ -42,6 +35,9 @@ export function UploadArtifactDialog(
         onClose: () => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const directTargets = targets.filter((target) => target.delivery === "direct");
@@ -60,9 +56,18 @@ export function UploadArtifactDialog(
     const [error, setError] = useState<string | null>(null);
     const [job, setJob] = useState<JobResponse | null>(null);
 
+    const stageLabels: Record<Stage, string> = {
+        idle: t("uploadStageIdle"),
+        hashing: t("uploadArtifactStageHashing"),
+        creating: t("uploadArtifactStageCreating"),
+        uploading: t("uploadArtifactStageUploading"),
+        verifying: t("uploadArtifactStageVerifying"),
+        done: t("uploadArtifactStageDone"),
+    };
+
     async function upload() {
         if (!file || !targetId) {
-            setError("请选择目标和文件");
+            setError(t("uploadArtifactMissingInput"));
             return;
         }
         setError(null);
@@ -73,7 +78,7 @@ export function UploadArtifactDialog(
             const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
             const format = detectArtifactFormat(file.name, head);
             if (!format) {
-                throw new Error("无法识别文件格式");
+                throw new Error(t("uploadArtifactUnknownFormat"));
             }
 
             setStage("creating");
@@ -82,7 +87,7 @@ export function UploadArtifactDialog(
                 (artifact) => artifact.targetId === targetId,
             );
             if (existing && existing.state !== "pending_upload" && existing.state !== "rejected") {
-                throw new Error("该目标已有已验证产物，不能覆盖");
+                throw new Error(t("uploadArtifactAlreadyVerified"));
             }
             const declaration = {
                 targetId,
@@ -104,7 +109,7 @@ export function UploadArtifactDialog(
                 (item) => item.targetId === targetId,
             );
             if (!artifact) {
-                throw new Error("服务端没有返回产物记录");
+                throw new Error(t("uploadArtifactMissingRecord"));
             }
 
             const uploadSession = await apiFetch<UploadSessionResponse>(
@@ -123,15 +128,18 @@ export function UploadArtifactDialog(
                 session: uploadSession,
                 file,
                 onProgress: setProgress,
+                errors: {
+                    missingPresignedPartUrl: t("uploadMissingPresignedPartUrl"),
+                    partUploadFailed: (partNumber) => t("uploadPartFailed", { partNumber }),
+                    missingStorageEtag: t("uploadMissingEtag"),
+                },
             });
             setJob(completedJob);
             setStage("verifying");
-            showFlash("上传完成，服务端正在校验", "success");
+            showFlash(t("uploadArtifactCompletedFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "上传失败");
+            setError(localizeApiError(submitError, tApiErrors, t("uploadFailed")));
             setStage("idle");
         }
     }
@@ -140,8 +148,8 @@ export function UploadArtifactDialog(
 
     return (
         <Dialog
-            title="上传产物"
-            subtitle="浏览器会先计算文件校验和，再分片直传至对象存储并触发服务端校验。"
+            title={t("uploadArtifactButton")}
+            subtitle={t("uploadArtifactSubtitle")}
             width="large"
             onClose={() => {
                 if (!busy) {
@@ -152,7 +160,7 @@ export function UploadArtifactDialog(
                 job
                     ? [
                         {
-                            content: "关闭",
+                            content: tCommon("close"),
                             buttonType: "primary",
                             onClick: onClose,
                             disabled: busy,
@@ -160,12 +168,12 @@ export function UploadArtifactDialog(
                     ]
                     : [
                         {
-                            content: "关闭",
+                            content: tCommon("close"),
                             onClick: onClose,
                             disabled: busy,
                         },
                         {
-                            content: "开始上传",
+                            content: t("startUploadButton"),
                             buttonType: "primary",
                             loading: busy,
                             disabled: busy || !file || !targetId,
@@ -179,7 +187,7 @@ export function UploadArtifactDialog(
                     ? <Banner variant="critical" title={error}/>
                     : null}
                 <FormControl disabled={busy || Boolean(job)}>
-                    <FormControl.Label>目标</FormControl.Label>
+                    <FormControl.Label>{t("targetLabel")}</FormControl.Label>
                     <Select
                         block
                         value={targetId}
@@ -195,16 +203,16 @@ export function UploadArtifactDialog(
                         ))}
                     </Select>
                     <FormControl.Caption>
-                        仅显示采用直接分发模式的构建目标。
+                        {t("directTargetsOnlyCaption")}
                     </FormControl.Caption>
                 </FormControl>
                 <FormControl disabled={busy || Boolean(job)}>
-                    <FormControl.Label>产物文件</FormControl.Label>
+                    <FormControl.Label>{t("artifactFileLabel")}</FormControl.Label>
                     <FileDropzone
                         file={file}
                         disabled={busy || Boolean(job)}
-                        placeholder="点击选择产物文件，或拖拽到此处"
-                        hint="系统会自动检测安装包格式并计算 SHA-256"
+                        placeholder={t("artifactDropzonePlaceholder")}
+                        hint={t("artifactDropzoneHint")}
                         onChange={setFile}
                     />
                 </FormControl>
@@ -212,7 +220,7 @@ export function UploadArtifactDialog(
                     ? (
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{STAGE_LABELS[stage]}</span>
+                                <span className="gh-dialog-kv-label">{stageLabels[stage]}</span>
                                 <span className="gh-dialog-kv-value">{progress}%</span>
                             </div>
                             <div
@@ -256,7 +264,7 @@ export function UploadArtifactDialog(
                     )
                     : (
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            上传过程中请勿关闭当前页面；校验通过后产物状态将更新为已验证。
+                            {t("uploadArtifactWaitHint")}
                         </Text>
                     )}
             </div>

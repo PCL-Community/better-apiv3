@@ -1,7 +1,13 @@
 import { StopIcon } from "@primer/octicons-react";
 import { Heading, LinkButton, Text } from "@primer/react";
+import { getTranslations } from "next-intl/server";
 
-export default function NotFoundPage() {
+export default async function NotFoundPage() {
+    const [t, tCommon] = await Promise.all([
+        getTranslations("Errors"),
+        getTranslations("Common"),
+    ]);
+
     return (
         <main className="gh-status-shell">
             <div className="gh-status-card">
@@ -10,14 +16,14 @@ export default function NotFoundPage() {
                 </span>
                 <code className="gh-code">404</code>
                 <Heading as="h1" variant="medium">
-                    页面不存在
+                    {t("notFoundTitle")}
                 </Heading>
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    资源可能已被删除，或者你没有访问权限。
+                    {t("notFoundDesc")}
                 </Text>
                 <div style={{ marginTop: 4 }}>
                     <LinkButton href="/admin" variant="primary">
-                        返回后台
+                        {tCommon("backToAdmin")}
                     </LinkButton>
                 </div>
             </div>

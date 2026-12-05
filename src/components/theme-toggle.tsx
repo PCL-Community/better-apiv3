@@ -1,32 +1,34 @@
 "use client";
 
-import { GlobeIcon, MoonIcon, SunIcon } from "@primer/octicons-react";
+import { DeviceDesktopIcon, MoonIcon, SunIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import { useTheme } from "@primer/react/next";
+import { useTranslations } from "next-intl";
 
 export function ThemeToggle() {
     const { colorMode, setColorMode } = useTheme();
+    const t = useTranslations("Nav");
 
     const nextMode = colorMode === "day"
         ? "night"
         : colorMode === "night"
             ? "auto"
             : "day";
-    const label = colorMode === "day"
-        ? "浅色"
+    const modeLabel = colorMode === "day"
+        ? t("themeDay")
         : colorMode === "night"
-            ? "深色"
-            : "跟随系统";
+            ? t("themeNight")
+            : t("themeAuto");
     const icon = colorMode === "day"
         ? SunIcon
         : colorMode === "night"
             ? MoonIcon
-            : GlobeIcon;
+            : DeviceDesktopIcon;
 
     return (
         <IconButton
-            aria-label={`切换主题，当前${label}`}
-            title={`主题：${label}`}
+            aria-label={t("themeAriaLabel", { mode: modeLabel })}
+            title={t("themeTitle", { mode: modeLabel })}
             icon={icon}
             variant="invisible"
             onClick={() => {

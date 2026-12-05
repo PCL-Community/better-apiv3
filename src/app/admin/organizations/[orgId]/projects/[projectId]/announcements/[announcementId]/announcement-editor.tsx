@@ -3,8 +3,9 @@
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
-import { apiFetch } from "@/lib/api";
+import { ApiClientError, apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AnnouncementAction, AnnouncementDetailDto } from "@/modules/announcements/schemas";
 import {
@@ -33,6 +34,7 @@ import {
     Text,
     TextInput,
 } from "@primer/react";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -116,6 +118,10 @@ export function AnnouncementEditor(
         canDeleteDraft: boolean;
     },
 ) {
+    const t = useTranslations("Announcements");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const uiLocale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const initialTranslation = initialAnnouncement.translations.find(
@@ -183,10 +189,10 @@ export function AnnouncementEditor(
         SUPPORTED_LOCALES.find((item) => item.code === locale)?.label ?? locale;
     const stateLabel =
         detail.state === "published"
-            ? "已发布"
+            ? t("statePublished")
             : detail.state === "archived"
-                ? "已归档"
-                : "草稿";
+                ? t("stateArchived")
+                : t("stateDraft");
 
     useEffect(() => {
         dirtyRef.current = dirty;
@@ -360,14 +366,20 @@ export function AnnouncementEditor(
         setPreviewHtml(null);
     }
 
-    function friendlyError(error: unknown, fallback: string): string {
-        const message = error instanceof Error
-            ? error.message
-            : fallback;
-        if (/ROW_VERSION|row version|版本冲突|已被(其他)?人修改/i.test(message)) {
-            return "公告已被其他人修改，请刷新页面后重新编辑。";
+    function friendlyError(submitError: unknown, fallback: string): string {
+        if (
+            submitError instanceof ApiClientError &&
+            submitError.code === "ROW_VERSION_CONFLICT"
+        ) {
+            return t("rowVersionConflict");
         }
-        return message;
+        if (
+            submitError instanceof Error &&
+            /ROW_VERSION|row version/i.test(submitError.message)
+        ) {
+            return t("rowVersionConflict");
+        }
+        return localizeApiError(submitError, tApiErrors, fallback);
     }
 
     async function saveAll(): Promise<AnnouncementDetailDto | null> {
@@ -378,11 +390,13 @@ export function AnnouncementEditor(
             return detail;
         }
         if (metaDirty && invalidChannels.length > 0) {
-            setError(`频道不存在：${invalidChannels.join(", ")}`);
+            setError(t("invalidChannelsError", { channels: invalidChannels.join(", ") }));
             return null;
         }
         if (metaDirty && invalidPlatforms.length > 0) {
-            setError(`平台必须是 ${platformScopeValues.join("、")}`);
+            setError(t("invalidPlatformsError", {
+                platforms: platformScopeValues.join(t("listSeparator")),
+            }));
             return null;
         }
         setPending(true);
@@ -424,11 +438,11 @@ export function AnnouncementEditor(
             savedRef.current = true;
             applyMetadata(current);
             applyTranslation(current);
-            showFlash("公告已保存", "success");
+            showFlash(t("savedFlash"), "success");
             router.refresh();
             return current;
         } catch (submitError) {
-            setError(friendlyError(submitError, "保存失败"));
+            setError(friendlyError(submitError, t("saveFailed")));
             return null;
         } finally {
             setPending(false);
@@ -450,11 +464,11 @@ export function AnnouncementEditor(
         }
         const translation = current.translations.find((item) => item.locale === defaultLocale);
         if (!translation?.title.trim() || !translation.bodyMarkdown.trim()) {
-            setError("默认语言的标题和正文必须填写后才能发布。");
+            setError(t("publishMissingDefaultError"));
             return;
         }
         if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
-            setError("结束时间必须晚于开始时间。");
+            setError(t("publishInvalidWindowError"));
             return;
         }
         setPublishRowVersion(current.rowVersion);
@@ -482,12 +496,15 @@ export function AnnouncementEditor(
             setArchiveOpen(false);
             setPublishRowVersion(null);
             setPublishDetail(null);
-            showFlash(action === "publish"
-                ? "公告已发布"
-                : "公告已归档", "success");
+            showFlash(
+                action === "publish"
+                    ? t("publishedFlash")
+                    : t("archivedFlash"),
+                "success",
+            );
             router.refresh();
         } catch (submitError) {
-            setError(friendlyError(submitError, "操作失败"));
+            setError(friendlyError(submitError, t("actionFailed")));
         } finally {
             setPending(false);
         }
@@ -510,9 +527,7 @@ export function AnnouncementEditor(
             );
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "删除失败");
+            setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {
             setPending(false);
         }
@@ -562,12 +577,10 @@ export function AnnouncementEditor(
                 { method: "POST", body: JSON.stringify({}) },
             );
             applyTranslation(updated);
-            showFlash("已从默认语言复制，标记为待审阅", "success");
+            showFlash(t("copiedFromDefaultFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "复制失败");
+            setError(localizeApiError(submitError, tApiErrors, t("copyFailed")));
         } finally {
             setPending(false);
         }
@@ -584,9 +597,7 @@ export function AnnouncementEditor(
             setPreviewHtml(result.html);
             setPreviewMode("preview");
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "预览失败");
+            setError(localizeApiError(submitError, tApiErrors, t("previewFailed")));
         } finally {
             setPending(false);
         }
@@ -630,16 +641,18 @@ export function AnnouncementEditor(
                         {stateLabel}
                     </Label>
                     {dirty
-                        ? <Label variant="attention">未保存的修改</Label>
+                        ? <Label variant="attention">{t("unsavedChanges")}</Label>
                         : (
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                所有更改已保存
+                                {t("allChangesSaved")}
                             </Text>
                         )}
                     {detail.publishedAt
                         ? (
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                · 发布于 {formatDateTime(detail.publishedAt)}
+                                {t("publishedAt", {
+                                    time: formatDateTime(detail.publishedAt, uiLocale),
+                                })}
                             </Text>
                         )
                         : null}
@@ -655,7 +668,7 @@ export function AnnouncementEditor(
                                 loading={pending}
                                 disabled={!dirty}
                             >
-                                保存
+                                {t("saveButton")}
                             </Button>
                         )
                         : null}
@@ -669,7 +682,7 @@ export function AnnouncementEditor(
                                 }}
                                 disabled={pending || !canAttemptPublish}
                             >
-                                发布
+                                {t("publishButton")}
                             </Button>
                         )
                         : null}
@@ -686,12 +699,13 @@ export function AnnouncementEditor(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <NoteIcon size={16}/>
-                                <span>公告内容</span>
+                                <span>{t("contentTitle")}</span>
                                 {activeLocale === defaultLocale
-                                    ? <Label variant="accent">源语言</Label>
+                                    ? <Label variant="accent">{t("sourceLocaleBadge")}</Label>
                                     : activeTranslation
-                                        ? <Label variant="success">已翻译</Label>
-                                        : <Label variant="danger">缺失译文</Label>}
+                                        ? <Label variant="success">{t("translatedBadge")}</Label>
+                                        : <Label
+                                            variant="danger">{t("missingTranslationBadge")}</Label>}
                             </span>
                             {activeLocale !== defaultLocale && canEdit
                                 ? (
@@ -703,7 +717,7 @@ export function AnnouncementEditor(
                                         }}
                                         loading={pending}
                                     >
-                                        从默认语言复制
+                                        {t("copyFromDefaultButton")}
                                     </Button>
                                 )
                                 : null}
@@ -711,7 +725,7 @@ export function AnnouncementEditor(
 
                         <div className="gh-box-body">
                             <FormControl disabled={pending}>
-                                <FormControl.Label>语言</FormControl.Label>
+                                <FormControl.Label>{t("languageLabel")}</FormControl.Label>
                                 <Select
                                     block
                                     value={activeLocale}
@@ -721,10 +735,10 @@ export function AnnouncementEditor(
                                         <Select.Option key={locale} value={locale}>
                                             {localeLabel(locale)} ({locale})
                                             {locale === defaultLocale
-                                                ? " · 源语言"
+                                                ? t("optionSourceSuffix")
                                                 : ""}
                                             {!availableLocales.has(locale)
-                                                ? " · 缺失"
+                                                ? t("optionMissingSuffix")
                                                 : ""}
                                         </Select.Option>
                                     ))}
@@ -737,17 +751,17 @@ export function AnnouncementEditor(
                                         ? (
                                             <Banner
                                                 variant="info"
-                                                title="请先完善默认语言内容"
-                                                description="填写默认语言的标题与正文后即可保存并发布此公告。"
+                                                title={t("bannerFillDefaultTitle")}
+                                                description={t("bannerFillDefaultDesc")}
                                             />
                                         )
                                         : (
                                             <Banner
                                                 variant="warning"
-                                                title="当前语言尚未翻译，客户端将回退展示默认语言"
+                                                title={t("bannerUntranslatedTitle")}
                                                 description={
                                                     canEdit
-                                                        ? "可直接填写译文，或点击右上角“从默认语言复制”快速起草。"
+                                                        ? t("bannerUntranslatedDesc")
                                                         : undefined
                                                 }
                                             />
@@ -757,38 +771,39 @@ export function AnnouncementEditor(
                                     ? (
                                         <Banner
                                             variant="warning"
-                                            title="默认语言已更新，当前译文可能已过时"
-                                            description="核对并保存当前语言译文后，将同步更新源版本号。"
+                                            title={t("bannerStaleTitle")}
+                                            description={t("bannerStaleDesc")}
                                         />
                                     )
                                     : null}
 
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>标题</FormControl.Label>
+                                <FormControl.Label>{t("titleLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     value={title}
                                     maxLength={120}
-                                    placeholder="输入清晰简明的公告标题…"
+                                    placeholder={t("titlePlaceholder")}
                                     onChange={(event) => {
                                         setTitle(event.target.value);
                                         setTranslationDirty(true);
                                     }}
                                 />
                                 <FormControl.Caption>
-                                    已输入 {title.length} / 120 字
+                                    {t("titleCountCaption", { count: title.length })}
                                 </FormControl.Caption>
                             </FormControl>
 
                             <div className="gh-md-composer">
                                 <div className="gh-md-composer-header">
-                                    <Text size="small" weight="semibold">正文</Text>
-                                    <SegmentedControl aria-label="正文模式" size="small">
+                                    <Text size="small" weight="semibold">{t("bodyLabel")}</Text>
+                                    <SegmentedControl aria-label={t("bodyModeAriaLabel")}
+                                                      size="small">
                                         <SegmentedControl.Button
                                             selected={previewMode === "write"}
                                             onClick={() => setPreviewMode("write")}
                                         >
-                                            编写
+                                            {t("modeWrite")}
                                         </SegmentedControl.Button>
                                         <SegmentedControl.Button
                                             selected={previewMode === "preview"}
@@ -797,7 +812,7 @@ export function AnnouncementEditor(
                                             }}
                                             disabled={pending || !bodyMarkdown.trim()}
                                         >
-                                            预览
+                                            {t("modePreview")}
                                         </SegmentedControl.Button>
                                     </SegmentedControl>
                                 </div>
@@ -807,8 +822,8 @@ export function AnnouncementEditor(
                                             <textarea
                                                 className="gh-md-textarea"
                                                 rows={14}
-                                                aria-label="正文"
-                                                placeholder="支持 Markdown 语法，例如标题、粗体、列表与链接…"
+                                                aria-label={t("bodyLabel")}
+                                                placeholder={t("bodyPlaceholder")}
                                                 value={bodyMarkdown}
                                                 onChange={(event) => {
                                                     setBodyMarkdown(event.target.value);
@@ -836,19 +851,20 @@ export function AnnouncementEditor(
                                                         minHeight: 280,
                                                     }}
                                                 >
-                                                    <Text size="small">暂无可预览的正文内容</Text>
+                                                    <Text
+                                                        size="small">{t("bodyPreviewEmpty")}</Text>
                                                 </div>
                                             )}
                                 </div>
                                 <div className="gh-md-composer-footer">
-                                    <span>支持 GitHub 风格 Markdown，原始 HTML 会被安全过滤</span>
-                                    <span>{bodyMarkdown.length} 字符</span>
+                                    <span>{t("bodyFooterHint")}</span>
+                                    <span>{t("charCount", { count: bodyMarkdown.length })}</span>
                                 </div>
                             </div>
 
                             <FormControl disabled={!canEdit || pending}>
                                 <FormControl.Label>
-                                    操作按钮（{actions.length} / 3）
+                                    {t("actionsLabel", { count: actions.length })}
                                 </FormControl.Label>
                                 <div style={{ display: "grid", gap: 8, width: "100%" }}>
                                     {actions.map((action, index) => (
@@ -856,7 +872,7 @@ export function AnnouncementEditor(
                                             <TextInput
                                                 block
                                                 value={action.label}
-                                                placeholder="按钮文案，如 查看详情"
+                                                placeholder={t("actionLabelPlaceholder")}
                                                 onChange={(event) => {
                                                     const next = [...actions];
                                                     next[index] =
@@ -885,8 +901,8 @@ export function AnnouncementEditor(
                                                 }}
                                             />
                                             <IconButton
-                                                aria-label="删除按钮"
-                                                title="删除按钮"
+                                                aria-label={t("deleteActionAriaLabel")}
+                                                title={t("deleteActionAriaLabel")}
                                                 icon={TrashIcon}
                                                 variant="invisible"
                                                 onClick={() => {
@@ -911,19 +927,19 @@ export function AnnouncementEditor(
                                             }}
                                             disabled={!canEdit || pending || actions.length >= 3}
                                         >
-                                            添加操作按钮
+                                            {t("addActionButton")}
                                         </Button>
                                     </div>
                                 </div>
                                 <FormControl.Caption>
-                                    最多附带 3 个外链操作按钮，将展示在客户端公告底部。
+                                    {t("actionsCaption")}
                                 </FormControl.Caption>
                             </FormControl>
 
                             <div className="gh-dialog-option-list">
                                 <DialogOptionRow
-                                    title="标记当前译文已审阅"
-                                    description="确认此语言内容核对无误后勾选；从默认语言复制的内容默认标记为待审阅。"
+                                    title={t("reviewedTitle")}
+                                    description={t("reviewedDesc")}
                                     checked={reviewed}
                                     disabled={!canEdit || pending}
                                     onChange={(checked) => {
@@ -941,28 +957,28 @@ export function AnnouncementEditor(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <CheckCircleIcon size={16}/>
-                                <span>发布前检查</span>
+                                <span>{t("checklistTitle")}</span>
                             </span>
                         </div>
                         <div className="gh-box-body" style={{ gap: 10 }}>
                             <div className="gh-checklist">
                                 <ChecklistItem ok={Boolean(defaultTranslation)}>
-                                    默认语言翻译已创建
+                                    {t("checklistDefaultCreated")}
                                 </ChecklistItem>
                                 <ChecklistItem ok={Boolean(checklistTitle.trim())}>
-                                    默认语言标题已填写
+                                    {t("checklistDefaultTitle")}
                                 </ChecklistItem>
                                 <ChecklistItem ok={Boolean(checklistBody.trim())}>
-                                    默认语言正文已填写
+                                    {t("checklistDefaultBody")}
                                 </ChecklistItem>
                                 <ChecklistItem ok={!timeInvalid}>
-                                    展示时间窗口有效
+                                    {t("checklistWindowValid")}
                                 </ChecklistItem>
                             </div>
                             {dirty
                                 ? (
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        存在未保存修改，点击“发布”时会自动先保存。
+                                        {t("checklistAutoSaveHint")}
                                     </Text>
                                 )
                                 : null}
@@ -973,7 +989,7 @@ export function AnnouncementEditor(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <ClockIcon size={16}/>
-                                <span>展示时间</span>
+                                <span>{t("scheduleTitle")}</span>
                             </span>
                             {(
                                  startsAt || endsAt
@@ -989,14 +1005,14 @@ export function AnnouncementEditor(
                                             setMetaDirty(true);
                                         }}
                                     >
-                                        清空
+                                        {t("clearScheduleButton")}
                                     </Button>
                                 )
                                 : null}
                         </div>
                         <div className="gh-box-body" style={{ gap: 12 }}>
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>开始时间</FormControl.Label>
+                                <FormControl.Label>{t("startsAtLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     type="datetime-local"
@@ -1006,10 +1022,10 @@ export function AnnouncementEditor(
                                         setMetaDirty(true);
                                     }}
                                 />
-                                <FormControl.Caption>留空表示发布后立即生效。</FormControl.Caption>
+                                <FormControl.Caption>{t("startsAtCaption")}</FormControl.Caption>
                             </FormControl>
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>结束时间</FormControl.Label>
+                                <FormControl.Label>{t("endsAtLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     type="datetime-local"
@@ -1022,11 +1038,11 @@ export function AnnouncementEditor(
                                 {timeInvalid
                                     ? (
                                         <FormControl.Validation variant="error">
-                                            结束时间必须晚于开始时间
+                                            {t("endsAtInvalid")}
                                         </FormControl.Validation>
                                     )
                                     : (
-                                        <FormControl.Caption>留空表示长期展示。</FormControl.Caption>
+                                        <FormControl.Caption>{t("endsAtCaption")}</FormControl.Caption>
                                     )}
                             </FormControl>
                         </div>
@@ -1036,12 +1052,12 @@ export function AnnouncementEditor(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <SlidersIcon size={16}/>
-                                <span>受众与置顶</span>
+                                <span>{t("audienceTitle")}</span>
                             </span>
                         </div>
                         <div className="gh-box-body" style={{ gap: 14 }}>
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>频道范围</FormControl.Label>
+                                <FormControl.Label>{t("channelScopeLabel")}</FormControl.Label>
                                 {availableChannels.length > 0
                                     ? (
                                         <div className="gh-chip-group">
@@ -1078,26 +1094,30 @@ export function AnnouncementEditor(
                                     : (
                                         <Text size="small"
                                               style={{ color: "var(--fgColor-muted)" }}>
-                                            该项目暂无可选频道。
+                                            {t("noChannelsAvailable")}
                                         </Text>
                                     )}
                                 {invalidChannels.length > 0
                                     ? (
                                         <FormControl.Validation variant="error">
-                                            频道不存在：{invalidChannels.join(", ")}
+                                            {t("invalidChannelsError", {
+                                                channels: invalidChannels.join(", "),
+                                            })}
                                         </FormControl.Validation>
                                     )
                                     : (
                                         <FormControl.Caption>
                                             {channelScope.length === 0
-                                                ? "未选择时对所有频道生效。"
-                                                : `仅对 ${channelScope.join("、")} 频道生效。`}
+                                                ? t("channelScopeAllCaption")
+                                                : t("channelScopeSelectedCaption", {
+                                                    channels: channelScope.join(t("listSeparator")),
+                                                })}
                                         </FormControl.Caption>
                                     )}
                             </FormControl>
 
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>平台范围</FormControl.Label>
+                                <FormControl.Label>{t("platformScopeLabel")}</FormControl.Label>
                                 <div className="gh-chip-group">
                                     {platformScopeValues.map((platform) => {
                                         const selected = selectedPlatformSet.has(platform);
@@ -1128,24 +1148,32 @@ export function AnnouncementEditor(
                                 {invalidPlatforms.length > 0
                                     ? (
                                         <FormControl.Validation variant="error">
-                                            平台必须是 {platformScopeValues.join("、")}
+                                            {t("invalidPlatformsError", {
+                                                platforms: platformScopeValues.join(
+                                                    t("listSeparator"),
+                                                ),
+                                            })}
                                         </FormControl.Validation>
                                     )
                                     : (
                                         <FormControl.Caption>
                                             {selectedPlatformSet.size === 0
-                                                ? "未选择时对所有操作系统生效。"
-                                                : `仅对 ${Array.from(selectedPlatformSet).join("、")} 生效。`}
+                                                ? t("platformScopeAllCaption")
+                                                : t("platformScopeSelectedCaption", {
+                                                    platforms: Array.from(selectedPlatformSet).join(
+                                                        t("listSeparator"),
+                                                    ),
+                                                })}
                                         </FormControl.Caption>
                                     )}
                             </FormControl>
 
                             <FormControl disabled={!canEdit || pending}>
-                                <FormControl.Label>安装包范围</FormControl.Label>
+                                <FormControl.Label>{t("packageScopeLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     value={scopePackages}
-                                    placeholder="留空表示不限制，例如 portable, deb"
+                                    placeholder={t("packageScopePlaceholder")}
                                     onChange={(event) => {
                                         setScopePackages(event.target.value);
                                         setMetaDirty(true);
@@ -1182,8 +1210,8 @@ export function AnnouncementEditor(
 
                             <div className="gh-dialog-option-list">
                                 <DialogOptionRow
-                                    title="置顶公告"
-                                    description="在客户端公告列表顶部优先展示。"
+                                    title={t("pinnedTitle")}
+                                    description={t("pinnedDesc")}
                                     checked={pinned}
                                     disabled={!canEdit || pending}
                                     onChange={(checked) => {
@@ -1199,7 +1227,7 @@ export function AnnouncementEditor(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <GlobeIcon size={16}/>
-                                <span>翻译覆盖</span>
+                                <span>{t("coverageTitle")}</span>
                             </span>
                             <Label variant="secondary">
                                 {detail.translations.length} / {supportedLocales.length}
@@ -1227,16 +1255,19 @@ export function AnnouncementEditor(
                                         >
                                             {localeLabel(locale)}
                                             {locale === defaultLocale
-                                                ? "（源）"
+                                                ? t("sourceTagShort")
                                                 : ""}
                                         </Button>
                                         {!translation
-                                            ? <Label variant="danger">缺失</Label>
+                                            ? <Label variant="danger">{t("coverageMissing")}</Label>
                                             : translation.sourceVersion < detail.sourceVersion
-                                                ? <Label variant="attention">陈旧</Label>
+                                                ? <Label
+                                                    variant="attention">{t("coverageStale")}</Label>
                                                 : translation.reviewedAt === null
-                                                    ? <Label variant="attention">待审阅</Label>
-                                                    : <Label variant="success">完成</Label>}
+                                                    ? <Label variant="attention">{t(
+                                                        "coverageUnreviewed")}</Label>
+                                                    : <Label
+                                                        variant="success">{t("coverageComplete")}</Label>}
                                     </div>
                                 );
                             })}
@@ -1253,7 +1284,7 @@ export function AnnouncementEditor(
                                 <div className="gh-box-header">
                                     <span className="gh-box-title">
                                         <AlertIcon size={16}/>
-                                        <span>危险区</span>
+                                        <span>{t("dangerZoneTitle")}</span>
                                     </span>
                                 </div>
                                 <div className="gh-box-list">
@@ -1262,12 +1293,12 @@ export function AnnouncementEditor(
                                             <div className="gh-danger-row">
                                                 <div className="gh-danger-copy">
                                                     <Text size="small"
-                                                          weight="semibold">归档此公告</Text>
+                                                          weight="semibold">{t("archiveRowTitle")}</Text>
                                                     <Text size="small"
                                                           style={{ color: "var(--fgColor-muted)" }}>
                                                         {dirty
-                                                            ? "请先保存更改后再归档。"
-                                                            : "归档后公开接口不再返回此公告。"}
+                                                            ? t("archiveRowDirtyDesc")
+                                                            : t("archiveRowDesc")}
                                                     </Text>
                                                 </div>
                                                 <Button
@@ -1280,7 +1311,7 @@ export function AnnouncementEditor(
                                                     disabled={pending || dirty || detail.state
                                                               === "archived"}
                                                 >
-                                                    归档公告
+                                                    {t("archiveButton")}
                                                 </Button>
                                             </div>
                                         )
@@ -1290,10 +1321,10 @@ export function AnnouncementEditor(
                                             <div className="gh-danger-row">
                                                 <div className="gh-danger-copy">
                                                     <Text size="small"
-                                                          weight="semibold">删除公告草稿</Text>
+                                                          weight="semibold">{t("deleteDraftRowTitle")}</Text>
                                                     <Text size="small"
                                                           style={{ color: "var(--fgColor-muted)" }}>
-                                                        永久删除草稿及其所有语言翻译。
+                                                        {t("deleteDraftRowDesc")}
                                                     </Text>
                                                 </div>
                                                 <Button
@@ -1305,7 +1336,7 @@ export function AnnouncementEditor(
                                                     }}
                                                     disabled={pending}
                                                 >
-                                                    删除草稿
+                                                    {t("deleteDraftButton")}
                                                 </Button>
                                             </div>
                                         )
@@ -1320,8 +1351,8 @@ export function AnnouncementEditor(
             {pendingLocale
                 ? (
                     <Dialog
-                        title="切换语言"
-                        subtitle="当前语言存在尚未保存的更改。"
+                        title={t("switchLocaleDialogTitle")}
+                        subtitle={t("switchLocaleDialogSubtitle")}
                         width="medium"
                         onClose={() => {
                             if (!pending) {
@@ -1330,18 +1361,18 @@ export function AnnouncementEditor(
                         }}
                         footerButtons={[
                             {
-                                content: "继续编辑",
+                                content: t("continueEditingButton"),
                                 onClick: () => setPendingLocale(null),
                                 disabled: pending,
                             },
                             {
-                                content: "放弃修改",
+                                content: t("discardChangesButton"),
                                 buttonType: "danger",
                                 onClick: discardAndSwitchLocale,
                                 disabled: pending,
                             },
                             {
-                                content: "保存并切换",
+                                content: t("saveAndSwitchButton"),
                                 buttonType: "primary",
                                 onClick: () => {
                                     void saveAndSwitchLocale();
@@ -1354,7 +1385,8 @@ export function AnnouncementEditor(
                         <div className="gh-dialog-confirm-body">
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">目标语言</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("targetLocaleLabel")}</span>
                                     <span className="gh-dialog-kv-value">
                                         {localeLabel(pendingLocale)} (<code
                                         className="gh-code">{pendingLocale}</code>)
@@ -1362,7 +1394,7 @@ export function AnnouncementEditor(
                                 </div>
                             </div>
                             <Text>
-                                切换前可以选择保存当前修改，或直接放弃未保存内容。
+                                {t("switchLocaleBody")}
                             </Text>
                         </div>
                     </Dialog>
@@ -1372,8 +1404,8 @@ export function AnnouncementEditor(
             {pendingNavigation
                 ? (
                     <Dialog
-                        title="未保存的修改"
-                        subtitle="离开当前编辑页将丢失尚未保存的内容。"
+                        title={t("unsavedNavDialogTitle")}
+                        subtitle={t("unsavedNavDialogSubtitle")}
                         width="medium"
                         onClose={() => {
                             if (!pending) {
@@ -1382,18 +1414,18 @@ export function AnnouncementEditor(
                         }}
                         footerButtons={[
                             {
-                                content: "继续编辑",
+                                content: t("continueEditingButton"),
                                 onClick: () => setPendingNavigation(null),
                                 disabled: pending,
                             },
                             {
-                                content: "放弃并离开",
+                                content: t("discardAndLeaveButton"),
                                 buttonType: "danger",
                                 onClick: discardAndNavigate,
                                 disabled: pending,
                             },
                             {
-                                content: "保存并离开",
+                                content: t("saveAndLeaveButton"),
                                 buttonType: "primary",
                                 onClick: () => {
                                     void saveAndNavigate();
@@ -1405,7 +1437,7 @@ export function AnnouncementEditor(
                     >
                         <div className="gh-dialog-confirm-body">
                             <Text>
-                                离开此页面前，需要先保存当前公告的修改吗？
+                                {t("unsavedNavBody")}
                             </Text>
                         </div>
                     </Dialog>
@@ -1415,8 +1447,8 @@ export function AnnouncementEditor(
             {publishOpen
                 ? (
                     <ConfirmDialog
-                        title="发布公告"
-                        confirmLabel="发布"
+                        title={t("publishDialogTitle")}
+                        confirmLabel={t("publishButton")}
                         confirmButtonType="primary"
                         pending={pending}
                         onCancel={() => {
@@ -1431,42 +1463,51 @@ export function AnnouncementEditor(
                     >
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">公告标题</span>
+                                <span
+                                    className="gh-dialog-kv-label">{t("publishSummaryTitleLabel")}</span>
                                 <span className="gh-dialog-kv-value">
-                                    {publishTranslation?.title ?? "缺少默认语言内容"}
+                                    {publishTranslation?.title ?? t("missingDefaultContent")}
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">语言覆盖</span>
+                                <span className="gh-dialog-kv-label">{t(
+                                    "publishSummaryCoverageLabel")}</span>
                                 <span className="gh-dialog-kv-value">
-                                    {(
-                                        publishDetail ?? detail
-                                    ).translations.length} / {supportedLocales.length} 种
-                                    （默认 {localeLabel(defaultLocale)}）
+                                    {t("publishSummaryCoverageValue", {
+                                        filled: (
+                                            publishDetail ?? detail
+                                        ).translations.length,
+                                        total: supportedLocales.length,
+                                        defaultLocale: localeLabel(defaultLocale),
+                                    })}
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">生效范围</span>
+                                <span
+                                    className="gh-dialog-kv-label">{t("publishSummaryScopeLabel")}</span>
                                 <span className="gh-dialog-kv-value">
-                                    频道 {scopeChannels || "不限"} · 平台 {scopePlatforms
-                                                                           || "不限"} · 安装包 {scopePackages
-                                                                                                || "不限"}
+                                    {t("publishSummaryScopeValue", {
+                                        channels: scopeChannels || t("scopeUnlimited"),
+                                        platforms: scopePlatforms || t("scopeUnlimited"),
+                                        packages: scopePackages || t("scopeUnlimited"),
+                                    })}
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">展示时间</span>
+                                <span className="gh-dialog-kv-label">{t(
+                                    "publishSummaryScheduleLabel")}</span>
                                 <span className="gh-dialog-kv-value">
-                                    {startsAt || "立即"} → {endsAt || "长期有效"}
+                                    {startsAt || t("scheduleImmediate")} → {endsAt || t(
+                                    "scheduleIndefinite")}
                                 </span>
                             </div>
                         </div>
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            发布后公开接口最多 60 秒内生效
                             {(
                                  publishDetail ?? detail
                              ).translations.length < supportedLocales.length
-                                ? "；尚未翻译的语言将自动回退到默认语言展示。"
-                                : "。"}
+                                ? t("publishHintFallback")
+                                : t("publishHintFull")}
                         </Text>
                     </ConfirmDialog>
                 )
@@ -1475,8 +1516,8 @@ export function AnnouncementEditor(
             {archiveOpen
                 ? (
                     <ConfirmDialog
-                        title="归档公告"
-                        confirmLabel="归档"
+                        title={t("archiveDialogTitle")}
+                        confirmLabel={t("archiveConfirmButton")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -1488,7 +1529,7 @@ export function AnnouncementEditor(
                         }}
                     >
                         <Text>
-                            归档后公开接口将不再向客户端返回此公告；归档记录仍会保留在后台供查阅。
+                            {t("archiveDialogDesc")}
                         </Text>
                     </ConfirmDialog>
                 )
@@ -1497,8 +1538,8 @@ export function AnnouncementEditor(
             {deleteOpen
                 ? (
                     <ConfirmDialog
-                        title="删除公告草稿"
-                        confirmLabel="删除"
+                        title={t("deleteDialogTitle")}
+                        confirmLabel={tCommon("delete")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -1510,7 +1551,7 @@ export function AnnouncementEditor(
                         }}
                     >
                         <Text>
-                            确定永久删除此公告草稿及其所有语言翻译吗？删除后无法恢复。
+                            {t("deleteDialogDesc")}
                         </Text>
                     </ConfirmDialog>
                 )

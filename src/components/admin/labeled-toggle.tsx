@@ -1,6 +1,7 @@
 "use client";
 
 import { ToggleSwitch } from "@primer/react";
+import { useTranslations } from "next-intl";
 
 export function LabeledToggle(
     {
@@ -19,6 +20,7 @@ export function LabeledToggle(
         onChange: (checked: boolean) => void;
     },
 ) {
+    const t = useTranslations("Common");
     return (
         <>
       <span id={id} style={{ display: "none" }}>
@@ -29,8 +31,8 @@ export function LabeledToggle(
                 checked={checked}
                 disabled={disabled || pending}
                 aria-busy={pending || undefined}
-                buttonLabelOn="开"
-                buttonLabelOff="关"
+                buttonLabelOn={t("toggleOn")}
+                buttonLabelOff={t("toggleOff")}
                 onChange={onChange}
             />
         </>

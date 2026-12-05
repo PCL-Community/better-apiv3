@@ -6,15 +6,19 @@ import { getProjectAnnouncement } from "@/modules/announcements/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject, listProjectChannels } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { AnnouncementEditor } from "./announcement-editor";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "公告编辑器",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Announcements");
+    return {
+        title: t("editorTitle"),
+    };
+}
 
 export default async function AnnouncementPage(
     {
@@ -25,11 +29,15 @@ export default async function AnnouncementPage(
         searchParams: Promise<{ created?: string }>;
     },
 ) {
-    const [{ orgId, projectId, announcementId }, query] = await Promise.all([
-        params,
-        searchParams,
-    ]);
-    const session = await requireServerSession();
+    const [{ orgId, projectId, announcementId }, query, session, t, tOrgs, tProjects] =
+        await Promise.all([
+            params,
+            searchParams,
+            requireServerSession(),
+            getTranslations("Announcements"),
+            getTranslations("Orgs"),
+            getTranslations("Projects"),
+        ]);
 
     let organization;
     let role;
@@ -64,20 +72,20 @@ export default async function AnnouncementPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
                 {
-                    label: "公告",
+                    label: t("title"),
                     href: `/admin/organizations/${orgId}/projects/${projectId}/announcements`,
                 },
-                { label: defaultTitle ?? "未命名公告" },
+                { label: defaultTitle ?? t("untitled") },
             ]}
-            title="公告编辑器"
+            title={t("editorTitle")}
         >
             <AnnouncementEditor
                 organizationId={orgId}

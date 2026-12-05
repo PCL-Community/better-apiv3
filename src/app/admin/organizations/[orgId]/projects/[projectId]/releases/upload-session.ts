@@ -40,14 +40,21 @@ export async function sha256File(
     return hasher.digest("hex");
 }
 
+export type UploadSessionErrorMessages = {
+    missingPresignedPartUrl: string;
+    partUploadFailed: (partNumber: number) => string;
+    missingStorageEtag: string;
+};
+
 export async function uploadSessionFile(input: {
     organizationId: string;
     projectId: string;
     session: UploadSessionResponse;
     file: File;
     onProgress: (percent: number) => void;
+    errors?: UploadSessionErrorMessages;
 }): Promise<JobResponse> {
-    const { organizationId, projectId, session, file, onProgress } = input;
+    const { organizationId, projectId, session, file, onProgress, errors } = input;
     if (session.upload.mode === "server") {
         const response = await fetch(
             `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/content`,
@@ -81,7 +88,9 @@ export async function uploadSessionFile(input: {
                 }
                 const part = session.upload.parts[index];
                 if (!part) {
-                    throw new Error("缺少分片预签名地址");
+                    throw new Error(
+                        errors?.missingPresignedPartUrl ?? "Missing presigned upload URL for part",
+                    );
                 }
                 const start = index * partSize;
                 const end = Math.min(file.size, start + partSize);
@@ -92,11 +101,17 @@ export async function uploadSessionFile(input: {
                     body: chunk,
                 });
                 if (!response.ok) {
-                    throw new Error(`分片 ${part.partNumber} 上传失败`);
+                    throw new Error(
+                        errors?.partUploadFailed(part.partNumber) ??
+                        `Failed to upload part ${part.partNumber}`,
+                    );
                 }
                 const etag = response.headers.get("etag");
                 if (!etag) {
-                    throw new Error("对象存储没有返回 ETag，请检查 CORS ExposeHeaders");
+                    throw new Error(
+                        errors?.missingStorageEtag ??
+                        "Object storage did not return an ETag; check CORS ExposeHeaders",
+                    );
                 }
                 parts.push({ partNumber: part.partNumber, etag });
                 uploadedBytes += chunk.size;

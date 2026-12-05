@@ -4,13 +4,15 @@ import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganization, listMembers } from "@/modules/organizations/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "成员",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Members");
+    return { title: t("title") };
+}
 
 export default async function MembersPage(
     {
@@ -20,7 +22,11 @@ export default async function MembersPage(
     },
 ) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Members"),
+        getTranslations("Orgs"),
+    ]);
 
     let organization;
     try {
@@ -37,11 +43,11 @@ export default async function MembersPage(
     return (
         <AdminPage
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "成员" },
+                { label: t("title") },
             ]}
-            title="成员"
+            title={t("title")}
         >
             <MembersManager
                 organizationId={orgId}

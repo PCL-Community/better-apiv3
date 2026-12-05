@@ -3,6 +3,7 @@
 import { EmptyState } from "@/components/admin/empty-state";
 import type { Column, UniqueRow } from "@primer/react/experimental";
 import { DataTable, Table } from "@primer/react/experimental";
+import { useTranslations } from "next-intl";
 import { useId } from "react";
 
 export function AdminDataTable<T extends UniqueRow>(
@@ -26,6 +27,7 @@ export function AdminDataTable<T extends UniqueRow>(
         emptyDescription?: string;
     },
 ) {
+    const t = useTranslations("Common");
     const titleId = useId();
 
     return (
@@ -58,7 +60,7 @@ export function AdminDataTable<T extends UniqueRow>(
                                 {...(
                                     title
                                         ? { "aria-labelledby": titleId }
-                                        : { "aria-label": ariaLabel ?? "数据列表" }
+                                        : { "aria-label": ariaLabel ?? t("dataTable") }
                                 )}
                                 data={data}
                                 columns={columns}

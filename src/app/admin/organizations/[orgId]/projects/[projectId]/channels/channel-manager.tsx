@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ChannelDto } from "@/modules/projects/schemas";
@@ -20,6 +21,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -36,6 +38,9 @@ export function ChannelManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Channels");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -61,15 +66,13 @@ export function ChannelManager(
                     body: JSON.stringify({ slug: slug.trim(), name: name.trim() }),
                 },
             );
-            showFlash("频道已创建", "success");
+            showFlash(t("createdFlash"), "success");
             setCreateOpen(false);
             setSlug("");
             setName("");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "创建频道失败");
+            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {
             setPending(false);
         }
@@ -89,13 +92,11 @@ export function ChannelManager(
                     body: JSON.stringify({ name: editName.trim() }),
                 },
             );
-            showFlash("频道已更新", "success");
+            showFlash(t("updatedFlash"), "success");
             setEditChannel(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "更新频道失败");
+            setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
         } finally {
             setPending(false);
         }
@@ -112,13 +113,11 @@ export function ChannelManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/channels/${deleteChannel.id}`,
                 { method: "DELETE" },
             );
-            showFlash("频道已删除", "success");
+            showFlash(t("deletedFlash"), "success");
             setDeleteChannel(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "删除频道失败");
+            setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {
             setPending(false);
         }
@@ -127,7 +126,7 @@ export function ChannelManager(
     const columns: Column<ChannelDto>[] = [
         {
             id: "slug",
-            header: "slug",
+            header: t("colSlug"),
             rowHeader: true,
             renderCell: (channel) => (
                 <Link
@@ -139,12 +138,12 @@ export function ChannelManager(
         },
         {
             id: "name",
-            header: "名称",
+            header: t("colName"),
             renderCell: (channel) => channel.name,
         },
         {
             id: "signature",
-            header: "必需签名",
+            header: t("colSignature"),
             renderCell: () => (
                 <span style={{ display: "inline-flex", gap: 6 }}>
                     <Label variant="accent">ML-DSA-87</Label>
@@ -154,24 +153,24 @@ export function ChannelManager(
         },
         {
             id: "deployment",
-            header: "部署",
+            header: t("colDeployment"),
             renderCell: (channel) =>
                 channel.currentDeploymentId
                     ? (
-                        <Label variant="success">已部署</Label>
+                        <Label variant="success">{t("deployed")}</Label>
                     )
                     : (
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            未部署
+                            {t("notDeployed")}
                         </Text>
                     ),
         },
         {
             id: "updatedAt",
-            header: "更新时间",
+            header: t("colUpdatedAt"),
             renderCell: (channel) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(channel.updatedAt)}
+                    {formatDateTime(channel.updatedAt, locale)}
                 </Text>
             ),
         },
@@ -184,8 +183,8 @@ export function ChannelManager(
             renderCell: (channel) => (
                 <span style={{ display: "inline-flex", gap: 4 }}>
           <IconButton
-              aria-label="修改频道"
-              title="修改频道"
+              aria-label={t("editAriaLabel")}
+              title={t("editAriaLabel")}
               icon={PencilIcon}
               variant="invisible"
               onClick={() => {
@@ -195,8 +194,8 @@ export function ChannelManager(
               }}
           />
           <IconButton
-              aria-label="删除频道"
-              title="删除频道"
+              aria-label={t("deleteAriaLabel")}
+              title={t("deleteAriaLabel")}
               icon={TrashIcon}
               variant="invisible"
               disabled={channels.length <= 1 || Boolean(channel.currentDeploymentId)}
@@ -225,27 +224,27 @@ export function ChannelManager(
                                         setCreateOpen(true);
                                     }}
                                 >
-                                    新建频道
+                                    {t("newChannel")}
                                 </Button>
                             )
                             : null
                     }
                 />
                 <AdminDataTable
-                    ariaLabel="频道列表"
+                    ariaLabel={t("listAriaLabel")}
                     data={channels}
                     columns={columns}
-                    emptyTitle="还没有频道"
-                    emptyDescription="项目至少需要一个频道。"
+                    emptyTitle={t("emptyTitle")}
+                    emptyDescription={t("emptyDesc")}
                 />
             </div>
 
             {createOpen
                 ? (
                     <FormDialog
-                        title="新建频道"
-                        subtitle="用于区分不同发布轨道（如稳定版、测试版），创建后标识符不可更改。"
-                        confirmLabel="创建频道"
+                        title={t("newChannel")}
+                        subtitle={t("createSubtitle")}
+                        confirmLabel={t("createConfirm")}
                         pending={pending}
                         confirmDisabled={!slug.trim() || !name.trim()}
                         onCancel={() => {
@@ -266,7 +265,7 @@ export function ChannelManager(
                                 : null}
                             <div className="dialog-grid-2">
                                 <FormControl disabled={pending} required>
-                                    <FormControl.Label>频道标识（slug）</FormControl.Label>
+                                    <FormControl.Label>{t("slugLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={slug}
@@ -274,31 +273,31 @@ export function ChannelManager(
                                         onChange={(event) => setSlug(event.target.value.toLowerCase())}
                                     />
                                     <FormControl.Caption>
-                                        仅支持小写字母、数字和连字符。
+                                        {t("slugCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                                 <FormControl disabled={pending} required>
-                                    <FormControl.Label>显示名称</FormControl.Label>
+                                    <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={name}
-                                        placeholder="测试版"
+                                        placeholder={t("displayNamePlaceholder")}
                                         onChange={(event) => setName(event.target.value)}
                                     />
                                     <FormControl.Caption>
-                                        展示在管理后台与频道列表中。
+                                        {t("displayNameCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                             </div>
                             <div className="gh-dialog-preset-row">
                                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    常用预设：
+                                    {t("presetsLabel")}
                                 </Text>
                                 {[
-                                    { slug: "stable", name: "稳定版" },
-                                    { slug: "beta", name: "测试版" },
-                                    { slug: "nightly", name: "每日构建" },
-                                    { slug: "canary", name: "预览版" },
+                                    { slug: "stable", name: t("presetStable") },
+                                    { slug: "beta", name: t("presetBeta") },
+                                    { slug: "nightly", name: t("presetNightly") },
+                                    { slug: "canary", name: t("presetCanary") },
                                 ].map((preset) => (
                                     <button
                                         key={preset.slug}
@@ -321,7 +320,8 @@ export function ChannelManager(
                                 ? (
                                     <div className="gh-dialog-summary">
                                         <div className="gh-dialog-kv">
-                                            <span className="gh-dialog-kv-label">公开清单路径</span>
+                                            <span className="gh-dialog-kv-label">{t(
+                                                "publicManifestPath")}</span>
                                             <span className="gh-dialog-kv-value">
                                                 <code className="gh-code">
                                                     updates/{slug.trim()}
@@ -329,7 +329,8 @@ export function ChannelManager(
                                             </span>
                                         </div>
                                         <div className="gh-dialog-kv">
-                                            <span className="gh-dialog-kv-label">默认签名要求</span>
+                                            <span className="gh-dialog-kv-label">{t(
+                                                "defaultSignatureReq")}</span>
                                             <span className="gh-dialog-kv-value">
                                                 ML-DSA-87 + RSA-4096
                                             </span>
@@ -345,9 +346,9 @@ export function ChannelManager(
             {editChannel
                 ? (
                     <FormDialog
-                        title="修改频道"
-                        subtitle="更新频道的显示名称，不会影响已有的公开接口路径。"
-                        confirmLabel="保存修改"
+                        title={t("editTitle")}
+                        subtitle={t("editSubtitle")}
+                        confirmLabel={t("saveChanges")}
                         pending={pending}
                         confirmDisabled={!editName.trim()}
                         onCancel={() => {
@@ -366,14 +367,15 @@ export function ChannelManager(
                                 : null}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">频道标识（不可修改）</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("slugImmutableLabel")}</span>
                                     <span className="gh-dialog-kv-value">
                                         <code className="gh-code">{editChannel.slug}</code>
                                     </span>
                                 </div>
                             </div>
                             <FormControl disabled={pending} required>
-                                <FormControl.Label>显示名称</FormControl.Label>
+                                <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     value={editName}
@@ -388,8 +390,8 @@ export function ChannelManager(
             {deleteChannel
                 ? (
                     <ConfirmDialog
-                        title="删除频道"
-                        confirmLabel="删除频道"
+                        title={t("deleteTitle")}
+                        confirmLabel={t("deleteTitle")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -404,15 +406,15 @@ export function ChannelManager(
                             ? <Banner variant="critical" title={error}/>
                             : null}
                         <Text>
-                            确认删除此频道？已存在部署记录的频道，以及项目中最后一个频道均不可删除。
+                            {t("deleteConfirmDesc")}
                         </Text>
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">频道名称</span>
+                                <span className="gh-dialog-kv-label">{t("channelNameLabel")}</span>
                                 <span className="gh-dialog-kv-value">{deleteChannel.name}</span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">频道标识</span>
+                                <span className="gh-dialog-kv-label">{t("channelSlugLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{deleteChannel.slug}</code>
                                 </span>

@@ -4,13 +4,15 @@ import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganization, listAccessRules } from "@/modules/organizations/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "登录规则",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("AccessRules");
+    return { title: t("title") };
+}
 
 export default async function AccessRulesPage(
     {
@@ -20,7 +22,11 @@ export default async function AccessRulesPage(
     },
 ) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs] = await Promise.all([
+        requireServerSession(),
+        getTranslations("AccessRules"),
+        getTranslations("Orgs"),
+    ]);
 
     let organization;
     try {
@@ -37,11 +43,11 @@ export default async function AccessRulesPage(
     return (
         <AdminPage
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "登录规则" },
+                { label: t("title") },
             ]}
-            title="登录规则"
+            title={t("title")}
         >
             <AccessRulesManager
                 organizationId={orgId}

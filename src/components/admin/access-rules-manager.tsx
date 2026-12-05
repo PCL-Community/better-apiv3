@@ -6,14 +6,10 @@ import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import {
-    ORG_ROLE_DESCRIPTIONS,
-    ORG_ROLE_LABELS,
-    type OrgRole,
-    orgRoleValues,
-} from "@/modules/access/roles";
+import { type OrgRole, orgRoleValues } from "@/modules/access/roles";
 import type { AccessRuleDto } from "@/modules/organizations/schemas";
 import { PlusIcon, SearchIcon, TrashIcon } from "@primer/octicons-react";
 import {
@@ -27,13 +23,16 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const kindLabels: Record<AccessRuleDto["kind"], string> = {
-    github_user: "GitHub 用户",
-    github_org: "GitHub 组织",
-    github_team: "GitHub Team",
+type RuleKindKey = "kindGithubUser" | "kindGithubOrg" | "kindGithubTeam";
+
+const kindLabelKeys: Record<AccessRuleDto["kind"], RuleKindKey> = {
+    github_user: "kindGithubUser",
+    github_org: "kindGithubOrg",
+    github_team: "kindGithubTeam",
 };
 
 function ruleTarget(rule: AccessRuleDto): string {
@@ -57,6 +56,11 @@ export function AccessRulesManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("AccessRules");
+    const tRoles = useTranslations("Roles");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
@@ -70,6 +74,8 @@ export function AccessRulesManager(
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState("");
     const [kindFilter, setKindFilter] = useState<"all" | AccessRuleDto["kind"]>("all");
+
+    const roleDescriptionKey = (value: OrgRole) => `${value}Description` as const;
 
     const targetValid =
         kind === "github_user"
@@ -101,7 +107,7 @@ export function AccessRulesManager(
                         : undefined,
                 }),
             });
-            showFlash("登录规则已添加", "success");
+            showFlash(t("createdFlash"), "success");
             setCreateOpen(false);
             setGithubUserId("");
             setGithubOrgSlug("");
@@ -109,9 +115,7 @@ export function AccessRulesManager(
             setRole("viewer");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "添加规则失败");
+            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {
             setPending(false);
         }
@@ -128,13 +132,11 @@ export function AccessRulesManager(
                 `/api/v3/organizations/${organizationId}/access-rules/${deleteTarget.id}`,
                 { method: "DELETE" },
             );
-            showFlash("登录规则已删除", "success");
+            showFlash(t("deletedFlash"), "success");
             setDeleteTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "删除规则失败");
+            setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {
             setPending(false);
         }
@@ -151,26 +153,26 @@ export function AccessRulesManager(
     const columns: Column<AccessRuleDto>[] = [
         {
             id: "kind",
-            header: "类型",
-            renderCell: (rule) => kindLabels[rule.kind],
+            header: t("colKind"),
+            renderCell: (rule) => t(kindLabelKeys[rule.kind]),
         },
         {
             id: "target",
-            header: "目标",
+            header: t("colTarget"),
             rowHeader: true,
             renderCell: (rule) => <code style={{ fontSize: 12 }}>{ruleTarget(rule)}</code>,
         },
         {
             id: "role",
-            header: "映射角色",
+            header: t("colRole"),
             renderCell: (rule) => <RoleBadge role={rule.role}/>,
         },
         {
             id: "createdAt",
-            header: "创建时间",
+            header: t("colCreatedAt"),
             renderCell: (rule) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(rule.createdAt)}
+                    {formatDateTime(rule.createdAt, locale)}
                 </Text>
             ),
         },
@@ -182,8 +184,8 @@ export function AccessRulesManager(
             header: "",
             renderCell: (rule) => (
                 <IconButton
-                    aria-label="删除登录规则"
-                    title="删除登录规则"
+                    aria-label={t("deleteAriaLabel")}
+                    title={t("deleteAriaLabel")}
                     icon={TrashIcon}
                     variant="invisible"
                     onClick={() => {
@@ -202,23 +204,23 @@ export function AccessRulesManager(
                     <>
                         <TextInput
                             className="filter-bar-search"
-                            aria-label="搜索登录规则"
+                            aria-label={t("searchAriaLabel")}
                             leadingVisual={SearchIcon}
-                            placeholder="搜索用户 ID、组织或 Team"
+                            placeholder={t("searchPlaceholder")}
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                         />
                         <Select
-                            aria-label="按规则类型筛选"
+                            aria-label={t("filterKindAriaLabel")}
                             value={kindFilter}
                             onChange={(event) =>
                                 setKindFilter(event.target.value as "all" | AccessRuleDto["kind"])
                             }
                         >
-                            <Select.Option value="all">全部类型</Select.Option>
-                            <Select.Option value="github_user">GitHub 用户</Select.Option>
-                            <Select.Option value="github_org">GitHub 组织</Select.Option>
-                            <Select.Option value="github_team">GitHub Team</Select.Option>
+                            <Select.Option value="all">{t("allKinds")}</Select.Option>
+                            <Select.Option value="github_user">{t("kindGithubUser")}</Select.Option>
+                            <Select.Option value="github_org">{t("kindGithubOrg")}</Select.Option>
+                            <Select.Option value="github_team">{t("kindGithubTeam")}</Select.Option>
                         </Select>
                         <Button
                             variant="invisible"
@@ -227,7 +229,7 @@ export function AccessRulesManager(
                                 setKindFilter("all");
                             }}
                         >
-                            清除筛选
+                            {t("clearFilters")}
                         </Button>
                     </>
                 }
@@ -242,32 +244,32 @@ export function AccessRulesManager(
                                     setCreateOpen(true);
                                 }}
                             >
-                                新建规则
+                                {t("newRule")}
                             </Button>
                         )
                         : null
                 }
             />
             <AdminDataTable
-                ariaLabel="登录规则列表"
+                ariaLabel={t("listAriaLabel")}
                 data={filteredRules}
                 columns={columns}
                 emptyTitle={rules.length === 0
-                    ? "还没有登录规则"
-                    : "没有匹配的登录规则"}
+                    ? t("emptyTitle")
+                    : t("emptyFilteredTitle")}
                 emptyDescription={
                     rules.length === 0
-                        ? "除 Owner 白名单外，其他用户需要匹配至少一条规则才能登录。"
-                        : "调整搜索或类型筛选。"
+                        ? t("emptyDesc")
+                        : t("emptyFilteredDesc")
                 }
             />
 
             {createOpen
                 ? (
                     <FormDialog
-                        title="新建登录规则"
-                        subtitle="自动匹配 GitHub 身份并授予对应组织角色；若匹配多条规则，取最高权限角色。"
-                        confirmLabel="创建规则"
+                        title={t("createTitle")}
+                        subtitle={t("createSubtitle")}
+                        confirmLabel={t("createConfirm")}
                         pending={pending}
                         confirmDisabled={!targetValid}
                         width="xlarge"
@@ -291,9 +293,9 @@ export function AccessRulesManager(
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
                             <FormControl disabled={pending}>
-                                <FormControl.Label>匹配类型</FormControl.Label>
+                                <FormControl.Label>{t("matchKindLabel")}</FormControl.Label>
                                 <SegmentedControl
-                                    aria-label="规则类型"
+                                    aria-label={t("kindAriaLabel")}
                                     fullWidth
                                     onChange={(index) => {
                                         if (pending) {
@@ -311,44 +313,44 @@ export function AccessRulesManager(
                                     }}
                                 >
                                     <SegmentedControl.Button selected={kind === "github_team"}>
-                                        GitHub Team
+                                        {t("kindGithubTeam")}
                                     </SegmentedControl.Button>
                                     <SegmentedControl.Button selected={kind === "github_org"}>
-                                        GitHub 组织
+                                        {t("kindGithubOrg")}
                                     </SegmentedControl.Button>
                                     <SegmentedControl.Button selected={kind === "github_user"}>
-                                        GitHub 用户
+                                        {t("kindGithubUser")}
                                     </SegmentedControl.Button>
                                 </SegmentedControl>
                                 <FormControl.Caption>
                                     {kind === "github_team"
-                                        ? "授予指定 GitHub 组织下某个 Team 的全部成员访问权限。"
+                                        ? t("kindTeamCaption")
                                         : kind === "github_org"
-                                            ? "授予加入指定 GitHub 组织的全部成员访问权限。"
-                                            : "按 GitHub 数字 ID 精确授权单个账号登录访问。"}
+                                            ? t("kindOrgCaption")
+                                            : t("kindUserCaption")}
                                 </FormControl.Caption>
                             </FormControl>
 
                             {kind === "github_user"
                                 ? (
                                     <FormControl disabled={pending}>
-                                        <FormControl.Label>GitHub 数字 ID</FormControl.Label>
+                                        <FormControl.Label>{t("githubIdLabel")}</FormControl.Label>
                                         <TextInput
                                             block
                                             inputMode="numeric"
-                                            placeholder="例如 12345678"
+                                            placeholder={t("githubIdPlaceholder")}
                                             value={githubUserId}
                                             onChange={(event) => setGithubUserId(event.target.value)}
                                         />
                                         <FormControl.Caption>
-                                            GitHub 账号的唯一数值 ID（非用户名）。
+                                            {t("githubIdCaption")}
                                         </FormControl.Caption>
                                     </FormControl>
                                 )
                                 : kind === "github_org"
                                     ? (
                                         <FormControl disabled={pending}>
-                                            <FormControl.Label>组织 slug</FormControl.Label>
+                                            <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
                                             <TextInput
                                                 block
                                                 placeholder="acme"
@@ -356,16 +358,17 @@ export function AccessRulesManager(
                                                 onChange={(event) => setGithubOrgSlug(event.target.value)}
                                             />
                                             <FormControl.Caption>
-                                                GitHub 组织 URL 中的短名，如 <code
-                                                className="gh-code">github.com/acme</code> 中的 <code
-                                                className="gh-code">acme</code>。
+                                                {t.rich("orgSlugCaptionExample", {
+                                                    code: (chunks) => <code
+                                                        className="gh-code">{chunks}</code>,
+                                                })}
                                             </FormControl.Caption>
                                         </FormControl>
                                     )
                                     : (
                                         <div className="dialog-grid-2">
                                             <FormControl disabled={pending}>
-                                                <FormControl.Label>组织 slug</FormControl.Label>
+                                                <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
                                                 <TextInput
                                                     block
                                                     placeholder="acme"
@@ -373,11 +376,11 @@ export function AccessRulesManager(
                                                     onChange={(event) => setGithubOrgSlug(event.target.value)}
                                                 />
                                                 <FormControl.Caption>
-                                                    所属 GitHub 组织名称。
+                                                    {t("orgSlugCaptionTeam")}
                                                 </FormControl.Caption>
                                             </FormControl>
                                             <FormControl disabled={pending}>
-                                                <FormControl.Label>Team slug</FormControl.Label>
+                                                <FormControl.Label>{t("teamSlugLabel")}</FormControl.Label>
                                                 <TextInput
                                                     block
                                                     placeholder="release"
@@ -385,14 +388,14 @@ export function AccessRulesManager(
                                                     onChange={(event) => setGithubTeamSlug(event.target.value)}
                                                 />
                                                 <FormControl.Caption>
-                                                    Team 页面 URL 中的短名。
+                                                    {t("teamSlugCaption")}
                                                 </FormControl.Caption>
                                             </FormControl>
                                         </div>
                                     )}
 
                             <FormControl disabled={pending}>
-                                <FormControl.Label>映射角色</FormControl.Label>
+                                <FormControl.Label>{t("colRole")}</FormControl.Label>
                                 <Select
                                     block
                                     value={role}
@@ -400,12 +403,12 @@ export function AccessRulesManager(
                                 >
                                     {orgRoleValues.map((value) => (
                                         <Select.Option key={value} value={value}>
-                                            {ORG_ROLE_LABELS[value]}
+                                            {tRoles(value)}
                                         </Select.Option>
                                     ))}
                                 </Select>
                                 <FormControl.Caption>
-                                    {ORG_ROLE_DESCRIPTIONS[role]}
+                                    {tRoles(roleDescriptionKey(role))}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>
@@ -416,8 +419,8 @@ export function AccessRulesManager(
             {deleteTarget
                 ? (
                     <ConfirmDialog
-                        title="删除登录规则"
-                        confirmLabel="删除"
+                        title={t("deleteTitle")}
+                        confirmLabel={tCommon("delete")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -434,25 +437,25 @@ export function AccessRulesManager(
                             : null}
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">规则类型</span>
+                                <span className="gh-dialog-kv-label">{t("ruleKindLabel")}</span>
                                 <span
-                                    className="gh-dialog-kv-value">{kindLabels[deleteTarget.kind]}</span>
+                                    className="gh-dialog-kv-value">{t(kindLabelKeys[deleteTarget.kind])}</span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">匹配目标</span>
+                                <span className="gh-dialog-kv-label">{t("matchTargetLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{ruleTarget(deleteTarget)}</code>
                                 </span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">映射角色</span>
+                                <span className="gh-dialog-kv-label">{t("colRole")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <RoleBadge role={deleteTarget.role}/>
                                 </span>
                             </div>
                         </div>
                         <Text>
-                            删除后，仅通过此规则获得授权的用户下次登录时将不再自动获取对应角色。
+                            {t("deleteDesc")}
                         </Text>
                     </ConfirmDialog>
                 )

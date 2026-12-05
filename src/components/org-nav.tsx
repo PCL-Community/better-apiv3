@@ -9,19 +9,22 @@ import {
     ShieldLockIcon,
 } from "@primer/octicons-react";
 import { NavList } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import React from "react";
 
-const primaryItems = [
-    { slug: "", label: "概览", icon: HomeIcon },
-    { slug: "projects", label: "项目", icon: ProjectIcon },
+type OrgNavKey = "overview" | "projects" | "members" | "accessRules" | "audit" | "orgSettings";
+
+const primaryItems: Array<{ slug: string; key: OrgNavKey; icon: React.ComponentType }> = [
+    { slug: "", key: "overview", icon: HomeIcon },
+    { slug: "projects", key: "projects", icon: ProjectIcon },
 ];
 
-const governanceItems = [
-    { slug: "members", label: "成员", icon: PeopleIcon },
-    { slug: "access-rules", label: "登录规则", icon: ShieldLockIcon },
-    { slug: "audit", label: "审计日志", icon: HistoryIcon },
-    { slug: "settings", label: "组织设置", icon: GearIcon },
+const governanceItems: Array<{ slug: string; key: OrgNavKey; icon: React.ComponentType }> = [
+    { slug: "members", key: "members", icon: PeopleIcon },
+    { slug: "access-rules", key: "accessRules", icon: ShieldLockIcon },
+    { slug: "audit", key: "audit", icon: HistoryIcon },
+    { slug: "settings", key: "orgSettings", icon: GearIcon },
 ];
 
 export function OrgNav(
@@ -34,6 +37,7 @@ export function OrgNav(
     },
 ) {
     const pathname = usePathname();
+    const t = useTranslations("Nav");
     const base = `/admin/organizations/${organizationId}`;
 
     function renderItems(items: typeof primaryItems) {
@@ -61,14 +65,14 @@ export function OrgNav(
                     <NavList.LeadingVisual>
                         <Icon/>
                     </NavList.LeadingVisual>
-                    {item.label}
+                    {t(item.key)}
                 </NavList.Item>
             );
         });
     }
 
     return (
-        <NavList aria-label="组织导航">
+        <NavList aria-label={t("orgNav")}>
             {renderItems(primaryItems)}
             <NavList.Divider/>
             {renderItems(governanceItems)}

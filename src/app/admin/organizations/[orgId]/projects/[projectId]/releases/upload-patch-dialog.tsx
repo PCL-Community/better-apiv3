@@ -2,11 +2,13 @@
 
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import type { JobResponse } from "@/modules/jobs/schemas";
 import type { ReleaseDetailDto } from "@/modules/releases/schemas";
 import type { VerifiedArtifactCandidate } from "@/modules/releases/service";
 import { Banner, Dialog, FormControl, Select, Text } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -14,15 +16,6 @@ import { JobProgress } from "./job-progress";
 import { sha256File, uploadSessionFile, type UploadSessionResponse } from "./upload-session";
 
 type Stage = "idle" | "hashing" | "creating" | "uploading" | "verifying" | "done";
-
-const STAGE_LABELS: Record<Stage, string> = {
-    idle: "等待上传",
-    hashing: "计算补丁 SHA-256",
-    creating: "声明差分补丁",
-    uploading: "上传补丁分片",
-    verifying: "等待服务端验证",
-    done: "上传与验证完成",
-};
 
 export function UploadPatchDialog(
     {
@@ -39,6 +32,9 @@ export function UploadPatchDialog(
         onClose: () => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const targetArtifacts = release.artifacts.filter(
@@ -62,6 +58,15 @@ export function UploadPatchDialog(
     const [error, setError] = useState<string | null>(null);
     const [job, setJob] = useState<JobResponse | null>(null);
 
+    const stageLabels: Record<Stage, string> = {
+        idle: t("uploadStageIdle"),
+        hashing: t("uploadPatchStageHashing"),
+        creating: t("uploadPatchStageCreating"),
+        uploading: t("uploadPatchStageUploading"),
+        verifying: t("uploadPatchStageVerifying"),
+        done: t("uploadPatchStageDone"),
+    };
+
     const baseArtifact = candidates.find((artifact) => artifact.id === baseArtifactId);
     const expectedName =
         baseArtifact && targetArtifact?.verifiedSha256
@@ -81,7 +86,7 @@ export function UploadPatchDialog(
 
     async function upload() {
         if (!file || !baseArtifact || !targetArtifact || !expectedName) {
-            setError("请选择基线产物、目标产物和补丁文件");
+            setError(t("uploadPatchMissingInput"));
             return;
         }
         setError(null);
@@ -110,7 +115,7 @@ export function UploadPatchDialog(
                     item.targetArtifactId === targetArtifact.id,
             );
             if (!patch) {
-                throw new Error("服务端没有返回补丁记录");
+                throw new Error(t("uploadPatchMissingRecord"));
             }
             const session = await apiFetch<UploadSessionResponse>(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions`,
@@ -127,15 +132,18 @@ export function UploadPatchDialog(
                 session,
                 file,
                 onProgress: setProgress,
+                errors: {
+                    missingPresignedPartUrl: t("uploadMissingPresignedPartUrl"),
+                    partUploadFailed: (partNumber) => t("uploadPartFailed", { partNumber }),
+                    missingStorageEtag: t("uploadMissingEtag"),
+                },
             });
             setJob(completedJob);
             setStage("verifying");
-            showFlash("补丁已上传，服务端正在验证", "success");
+            showFlash(t("uploadPatchCompletedFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "上传补丁失败");
+            setError(localizeApiError(submitError, tApiErrors, t("uploadPatchFailed")));
             setStage("idle");
         }
     }
@@ -144,8 +152,8 @@ export function UploadPatchDialog(
 
     return (
         <Dialog
-            title="上传补丁"
-            subtitle="为已验证的历史基线产物与当前目标产物关联差分升级包。"
+            title={t("uploadPatchButton")}
+            subtitle={t("uploadPatchSubtitle")}
             width="xlarge"
             onClose={() => {
                 if (!busy) {
@@ -156,7 +164,7 @@ export function UploadPatchDialog(
                 job
                     ? [
                         {
-                            content: "关闭",
+                            content: tCommon("close"),
                             buttonType: "primary",
                             onClick: onClose,
                             disabled: busy,
@@ -164,12 +172,12 @@ export function UploadPatchDialog(
                     ]
                     : [
                         {
-                            content: "关闭",
+                            content: tCommon("close"),
                             onClick: onClose,
                             disabled: busy,
                         },
                         {
-                            content: "开始上传",
+                            content: t("startUploadButton"),
                             buttonType: "primary",
                             loading: busy,
                             disabled: busy || !file || !expectedName || candidates.length === 0,
@@ -183,7 +191,7 @@ export function UploadPatchDialog(
                     ? <Banner variant="critical" title={error}/>
                     : null}
                 <FormControl disabled={busy || Boolean(job)}>
-                    <FormControl.Label>目标产物</FormControl.Label>
+                    <FormControl.Label>{t("targetArtifactLabel")}</FormControl.Label>
                     <Select
                         block
                         value={targetArtifactId}
@@ -198,14 +206,14 @@ export function UploadPatchDialog(
                     </Select>
                 </FormControl>
                 <FormControl disabled={busy || Boolean(job) || candidates.length === 0}>
-                    <FormControl.Label>基线产物</FormControl.Label>
+                    <FormControl.Label>{t("baseArtifactLabel")}</FormControl.Label>
                     <Select
                         block
                         value={baseArtifactId}
                         onChange={(event) => setBaseArtifactId(event.target.value)}
                     >
                         {candidates.length === 0
-                            ? <Select.Option value="">暂无同目标历史基线产物</Select.Option>
+                            ? <Select.Option value="">{t("noBaseArtifactsOption")}</Select.Option>
                             : candidates.map((artifact) => (
                                 <Select.Option key={artifact.id} value={artifact.id}>
                                     {artifact.releaseVersion} · {artifact.fileName} ·{" "}
@@ -214,16 +222,16 @@ export function UploadPatchDialog(
                             ))}
                     </Select>
                     <FormControl.Caption>
-                        客户端将基于该历史版本产物应用此差分补丁升级到目标产物。
+                        {t("baseArtifactCaption")}
                     </FormControl.Caption>
                 </FormControl>
                 <FormControl disabled={busy || Boolean(job)}>
-                    <FormControl.Label>补丁文件</FormControl.Label>
+                    <FormControl.Label>{t("patchFileLabel")}</FormControl.Label>
                     <FileDropzone
                         file={file}
                         disabled={busy || Boolean(job)}
-                        placeholder="点击选择差分补丁文件，或拖拽到此处"
-                        hint="支持拖拽上传，服务端将自动按目标哈希规则归档"
+                        placeholder={t("patchDropzonePlaceholder")}
+                        hint={t("patchDropzoneHint")}
                         onChange={setFile}
                     />
                 </FormControl>
@@ -231,7 +239,8 @@ export function UploadPatchDialog(
                     ? (
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">保存文件名</span>
+                                <span
+                                    className="gh-dialog-kv-label">{t("patchSavedFileNameLabel")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <code className="gh-code">{expectedName}</code>
                                 </span>
@@ -243,7 +252,7 @@ export function UploadPatchDialog(
                     ? (
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{STAGE_LABELS[stage]}</span>
+                                <span className="gh-dialog-kv-label">{stageLabels[stage]}</span>
                                 <span className="gh-dialog-kv-value">{progress}%</span>
                             </div>
                             <div
@@ -287,7 +296,7 @@ export function UploadPatchDialog(
                     )
                     : (
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            服务端会在接收后自动应用基线还原测试，验证通过后方可纳入发布清单。
+                            {t("uploadPatchWaitHint")}
                         </Text>
                     )}
             </div>

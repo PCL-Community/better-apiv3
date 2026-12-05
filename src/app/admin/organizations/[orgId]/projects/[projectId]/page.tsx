@@ -23,13 +23,17 @@ import {
 } from "@primer/octicons-react";
 import { CounterLabel, Label, Link } from "@primer/react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "项目概览",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("ProjectOverview");
+    return {
+        title: t("title"),
+    };
+}
 
 export default async function ProjectOverviewPage(
     {
@@ -39,7 +43,12 @@ export default async function ProjectOverviewPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("ProjectOverview"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -73,9 +82,9 @@ export default async function ProjectOverviewPage(
     }
 
     const STATE_LABELS: Record<string, string> = {
-        draft: "草稿",
-        published: "已发布",
-        archived: "已归档",
+        draft: t("stateDraft"),
+        published: t("statePublished"),
+        archived: t("stateArchived"),
     };
 
     const published = announcements.filter((announcement) => announcement.state === "published");
@@ -86,9 +95,9 @@ export default async function ProjectOverviewPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 { label: project.name },
             ]}
             title={project.name}
@@ -105,31 +114,31 @@ export default async function ProjectOverviewPage(
             <div style={{ display: "grid", gap: 16 }}>
                 <div className="stat-grid">
                     <StatCard
-                        label="目标"
+                        label={t("statTargets")}
                         value={targets.length}
                         href={`${projectBase}/targets`}
                         icon={TagIcon}
                     />
                     <StatCard
-                        label="频道"
+                        label={t("statChannels")}
                         value={channels.length}
                         href={`${projectBase}/channels`}
                         icon={GitBranchIcon}
                     />
                     <StatCard
-                        label="已发布公告"
+                        label={t("statPublishedAnnouncements")}
                         value={published.length}
                         href={`${projectBase}/announcements`}
                         icon={MegaphoneIcon}
                     />
                     <StatCard
-                        label="大厅服务"
+                        label={t("statLobbyServices")}
                         value={services.length}
                         href={`${projectBase}/lobby`}
                         icon={BroadcastIcon}
                     />
                     <StatCard
-                        label="镜像"
+                        label={t("statMirrors")}
                         value={mirrors.length}
                         href={`${projectBase}/mirrors`}
                         icon={DatabaseIcon}
@@ -141,16 +150,16 @@ export default async function ProjectOverviewPage(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <GitBranchIcon size={16}/>
-                                <span>频道</span>
+                                <span>{t("channelsHeading")}</span>
                                 <CounterLabel>{channels.length}</CounterLabel>
                             </span>
                             <Link href={`${projectBase}/channels`} style={{ fontSize: 12 }}>
-                                管理频道
+                                {t("manageChannels")}
                             </Link>
                         </div>
                         {channels.length === 0
                             ? (
-                                <EmptyState variant="plain" title="还没有频道"/>
+                                <EmptyState variant="plain" title={t("noChannels")}/>
                             )
                             : (
                                 <div className="gh-box-list">
@@ -177,8 +186,8 @@ export default async function ProjectOverviewPage(
                                                 ? "success"
                                                 : "secondary"}>
                                                 {channel.currentDeploymentId
-                                                    ? "已部署"
-                                                    : "未部署"}
+                                                    ? t("deployed")
+                                                    : t("notDeployed")}
                                             </Label>
                                         </div>
                                     ))}
@@ -190,16 +199,16 @@ export default async function ProjectOverviewPage(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <MegaphoneIcon size={16}/>
-                                <span>最近公告</span>
+                                <span>{t("recentAnnouncements")}</span>
                                 <CounterLabel>{announcements.length}</CounterLabel>
                             </span>
                             <Link href={`${projectBase}/announcements`} style={{ fontSize: 12 }}>
-                                查看全部
+                                {t("viewAll")}
                             </Link>
                         </div>
                         {announcements.length === 0
                             ? (
-                                <EmptyState variant="plain" title="还没有公告"/>
+                                <EmptyState variant="plain" title={t("noAnnouncements")}/>
                             )
                             : (
                                 <div className="gh-box-list">
@@ -217,7 +226,7 @@ export default async function ProjectOverviewPage(
                                                     href={`${projectBase}/announcements/${announcement.id}`}
                                                     style={{ fontWeight: 500, minWidth: 0 }}
                                                 >
-                                                    {title ?? "缺少默认语言内容"}
+                                                    {title ?? t("missingDefaultContent")}
                                                 </Link>
                                                 <span style={{
                                                     display: "inline-flex",
@@ -226,7 +235,8 @@ export default async function ProjectOverviewPage(
                                                 }}>
                                                     {!title
                                                         ? <Label
-                                                            variant="attention">缺少默认语言</Label>
+                                                            variant="attention">{t(
+                                                            "missingDefaultBadge")}</Label>
                                                         : null}
                                                     <Label
                                                         variant={

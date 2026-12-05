@@ -512,6 +512,19 @@ body {
     justify-items: center;
     min-height: 100vh;
     padding: 24px 16px;
+    position: relative;
+}
+
+.gh-auth-topbar {
+    position: absolute;
+    right: 16px;
+    top: 16px;
+}
+
+@media (max-width: 520px) {
+    .admin-lang-label {
+        display: none;
+    }
 }
 
 .gh-auth-container {

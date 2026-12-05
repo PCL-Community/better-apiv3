@@ -6,12 +6,16 @@ import { formatDateTime } from "@/lib/format";
 import type { OrganizationDto } from "@/modules/organizations/schemas";
 import { Link, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 
 export function OrganizationTable({ organizations }: { organizations: OrganizationDto[] }) {
+    const t = useTranslations("Orgs");
+    const locale = useLocale();
+
     const columns: Column<OrganizationDto>[] = [
         {
             id: "name",
-            header: "组织",
+            header: t("colOrg"),
             rowHeader: true,
             renderCell: (organization) => (
                 <Link href={`/admin/organizations/${organization.id}`}>{organization.name}</Link>
@@ -19,25 +23,25 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
         },
         {
             id: "slug",
-            header: "slug",
+            header: t("colSlug"),
             renderCell: (organization) => <code className="gh-code">{organization.slug}</code>,
         },
         {
             id: "role",
-            header: "角色",
+            header: t("colRole"),
             renderCell: (organization) => <RoleBadge role={organization.role}/>,
         },
         {
             id: "policyVersion",
-            header: "策略版本",
+            header: t("colPolicyVersion"),
             renderCell: (organization) => organization.policyVersion,
         },
         {
             id: "updatedAt",
-            header: "更新时间",
+            header: t("colUpdatedAt"),
             renderCell: (organization) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(organization.updatedAt)}
+                    {formatDateTime(organization.updatedAt, locale)}
                 </Text>
             ),
         },
@@ -47,16 +51,16 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
         <>
             <div className="desktop-only">
                 <AdminDataTable
-                    ariaLabel="组织列表"
+                    ariaLabel={t("listAriaLabel")}
                     data={organizations}
                     columns={columns}
-                    emptyTitle="还没有可访问的组织"
-                    emptyDescription="首个 Owner 需要通过受控 bootstrap 命令初始化。"
+                    emptyTitle={t("emptyTitle")}
+                    emptyDescription={t("tableEmptyDesc")}
                 />
             </div>
             <div className="mobile-only">
                 <div style={{ display: "grid", gap: 8 }}>
-                    <Text weight="semibold">可访问的组织</Text>
+                    <Text weight="semibold">{t("accessibleOrgs")}</Text>
                     <div className="mobile-card-list">
                         {organizations.map((organization) => (
                             <div key={organization.id} className="mobile-card-row">
@@ -67,7 +71,10 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
                                     {organization.name}
                                 </Link>
                                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    {organization.slug} · 策略版本 {organization.policyVersion}
+                                    {organization.slug} · {t(
+                                    "policyVersionValue",
+                                    { version: organization.policyVersion },
+                                )}
                                 </Text>
                                 <div>
                                     <RoleBadge role={organization.role}/>

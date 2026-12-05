@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog } from "@primer/react";
+import { useTranslations } from "next-intl";
 import React, { useCallback, useRef } from "react";
 
 export function FormDialog(
@@ -8,7 +9,7 @@ export function FormDialog(
         title,
         subtitle,
         confirmLabel,
-        cancelLabel = "取消",
+        cancelLabel,
         confirmButtonType = "primary",
         pending = false,
         confirmDisabled = false,
@@ -30,6 +31,7 @@ export function FormDialog(
         width?: "small" | "medium" | "large" | "xlarge";
     },
 ) {
+    const t = useTranslations("Common");
     const firstFieldRef = useRef<HTMLElement | null>(null);
     const formRef = useCallback((node: HTMLFormElement | null) => {
         firstFieldRef.current =
@@ -51,7 +53,7 @@ export function FormDialog(
             initialFocusRef={firstFieldRef}
             footerButtons={[
                 {
-                    content: cancelLabel,
+                    content: cancelLabel ?? t("cancel"),
                     onClick: onCancel,
                     disabled: pending,
                 },

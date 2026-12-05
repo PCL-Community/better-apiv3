@@ -8,6 +8,7 @@ import type { ProjectDto } from "@/modules/projects/schemas";
 import { SearchIcon } from "@primer/octicons-react";
 import { Label, Link, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 export function ProjectTable(
@@ -21,6 +22,8 @@ export function ProjectTable(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Projects");
+    const locale = useLocale();
     const [query, setQuery] = useState("");
     const filtered = query.trim()
         ? projects.filter((project) => {
@@ -35,7 +38,7 @@ export function ProjectTable(
     const columns: Column<ProjectDto>[] = [
         {
             id: "name",
-            header: "项目",
+            header: t("colProject"),
             rowHeader: true,
             renderCell: (project) => (
                 <Link href={`/admin/organizations/${organizationId}/projects/${project.id}`}>
@@ -45,27 +48,27 @@ export function ProjectTable(
         },
         {
             id: "slug",
-            header: "slug",
+            header: t("colSlug"),
             renderCell: (project) => <code className="gh-code">{project.slug}</code>,
         },
         {
             id: "languages",
-            header: "语言",
+            header: t("colLanguages"),
             renderCell: (project) => (
                 <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
           <Label variant="secondary">{project.defaultLocale}</Label>
           <span style={{ color: "var(--fgColor-muted)", fontSize: 12 }}>
-            {project.supportedLocales.length} 种
+            {t("localeCountShort", { count: project.supportedLocales.length })}
           </span>
         </span>
             ),
         },
         {
             id: "updatedAt",
-            header: "更新时间",
+            header: t("colUpdatedAt"),
             renderCell: (project) => (
                 <span style={{ color: "var(--fgColor-muted)", fontSize: 12 }}>
-          {formatDateTime(project.updatedAt)}
+          {formatDateTime(project.updatedAt, locale)}
         </span>
             ),
         },
@@ -79,9 +82,9 @@ export function ProjectTable(
                         ? (
                             <TextInput
                                 className="filter-bar-search"
-                                aria-label="搜索项目"
+                                aria-label={t("searchAriaLabel")}
                                 leadingVisual={SearchIcon}
-                                placeholder="搜索项目名称或 slug"
+                                placeholder={t("searchPlaceholder")}
                                 value={query}
                                 onChange={(event) => setQuery(event.target.value)}
                             />
@@ -97,16 +100,16 @@ export function ProjectTable(
                 }
             />
             <AdminDataTable
-                ariaLabel="项目列表"
+                ariaLabel={t("listAriaLabel")}
                 data={filtered}
                 columns={columns}
                 emptyTitle={projects.length === 0
-                    ? "还没有项目"
-                    : "没有匹配的项目"}
+                    ? t("emptyTitle")
+                    : t("emptyFilteredTitle")}
                 emptyDescription={
                     projects.length === 0
-                        ? "创建第一个项目后，再配置目标、频道和公告。"
-                        : "调整搜索关键词。"
+                        ? t("emptyDesc")
+                        : t("emptyFilteredDesc")
                 }
             />
         </div>

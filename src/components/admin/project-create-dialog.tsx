@@ -2,18 +2,22 @@
 
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
+import { localizeApiError } from "@/i18n/errors";
 import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import type { ProjectDto } from "@/modules/projects/schemas";
 import { PlusIcon } from "@primer/octicons-react";
 import { Banner, Button, Checkbox, FormControl, Select, TextInput } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const CHANNEL_PRESETS = [
-    { slug: "stable", name: "稳定版", description: "面向正式用户的默认通道" },
-    { slug: "beta", name: "测试版", description: "预发布验证与公测轨道" },
-    { slug: "nightly", name: "每日构建", description: "持续集成快照轨道" },
+type ChannelPresetKey = "presetStableName" | "presetBetaName" | "presetNightlyName";
+
+const CHANNEL_PRESETS: Array<{ slug: string; nameKey: ChannelPresetKey }> = [
+    { slug: "stable", nameKey: "presetStableName" },
+    { slug: "beta", nameKey: "presetBetaName" },
+    { slug: "nightly", nameKey: "presetNightlyName" },
 ];
 
 export function ProjectCreateDialog(
@@ -25,6 +29,8 @@ export function ProjectCreateDialog(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Projects");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const [open, setOpen] = useState(false);
@@ -75,11 +81,11 @@ export function ProjectCreateDialog(
         const trimmedName = name.trim();
         const trimmedSlug = slug.trim();
         if (!trimmedName || !trimmedSlug) {
-            setError("请填写项目名称和 slug");
+            setError(t("validationNameSlug"));
             return;
         }
         if (!supportedLocales.includes(defaultLocale)) {
-            setError("默认语言必须在支持的语言中");
+            setError(t("validationDefaultLocale"));
             return;
         }
 
@@ -98,20 +104,18 @@ export function ProjectCreateDialog(
                         channels: CHANNEL_PRESETS
                             .filter((channel) => channels.includes(channel.slug))
                             .map((channel) => (
-                                { slug: channel.slug, name: channel.name }
+                                { slug: channel.slug, name: t(channel.nameKey) }
                             )),
                     }),
                 },
             );
-            showFlash("项目已创建", "success");
+            showFlash(t("createdFlash"), "success");
             setOpen(false);
             reset();
             router.push(`/admin/organizations/${organizationId}/projects/${project.id}`);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "创建项目失败");
+            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {
             setPending(false);
         }
@@ -120,14 +124,14 @@ export function ProjectCreateDialog(
     return (
         <>
             <Button variant="primary" leadingVisual={PlusIcon} onClick={() => setOpen(true)}>
-                新建项目
+                {t("newProject")}
             </Button>
             {open
                 ? (
                     <FormDialog
-                        title="新建项目"
-                        subtitle="配置项目基本标识、多语言支持范围与初始发布频道。"
-                        confirmLabel="创建项目"
+                        title={t("newProject")}
+                        subtitle={t("createDialogSubtitle")}
+                        confirmLabel={t("createConfirm")}
                         width="xlarge"
                         pending={pending}
                         confirmDisabled={!name.trim() || !slug.trim()}
@@ -147,20 +151,20 @@ export function ProjectCreateDialog(
                                 : null}
 
                             <div className="gh-dialog-section">
-                                <span className="gh-dialog-section-title">基础信息</span>
+                                <span className="gh-dialog-section-title">{t("sectionBasic")}</span>
                                 <div className="dialog-grid-2">
                                     <FormControl disabled={pending} required>
-                                        <FormControl.Label>项目名称</FormControl.Label>
+                                        <FormControl.Label>{t("nameLabel")}</FormControl.Label>
                                         <TextInput
                                             block
                                             value={name}
                                             maxLength={100}
-                                            placeholder="例如 PCL 社区版"
+                                            placeholder={t("namePlaceholder")}
                                             onChange={(event) => setName(event.target.value)}
                                         />
                                     </FormControl>
                                     <FormControl disabled={pending} required>
-                                        <FormControl.Label>slug</FormControl.Label>
+                                        <FormControl.Label>{t("slugLabel")}</FormControl.Label>
                                         <TextInput
                                             block
                                             value={slug}
@@ -169,16 +173,17 @@ export function ProjectCreateDialog(
                                             onChange={(event) => setSlug(event.target.value.toLowerCase())}
                                         />
                                         <FormControl.Caption>
-                                            用于公开接口路径，创建后不可修改。
+                                            {t("slugCaption")}
                                         </FormControl.Caption>
                                     </FormControl>
                                 </div>
                             </div>
 
                             <div className="gh-dialog-section">
-                                <span className="gh-dialog-section-title">多语言配置</span>
+                                <span
+                                    className="gh-dialog-section-title">{t("sectionLocales")}</span>
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>默认语言</FormControl.Label>
+                                    <FormControl.Label>{t("defaultLocaleLabel")}</FormControl.Label>
                                     <Select
                                         block
                                         value={defaultLocale}
@@ -199,11 +204,11 @@ export function ProjectCreateDialog(
                                         ))}
                                     </Select>
                                     <FormControl.Caption>
-                                        公告或版本说明缺失对应译文时将回退到默认语言。
+                                        {t("defaultLocaleCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                                 <FormControl disabled={pending}>
-                                    <FormControl.Label>支持的语言</FormControl.Label>
+                                    <FormControl.Label>{t("supportedLocalesLabel")}</FormControl.Label>
                                     <div className="gh-dialog-choice-grid">
                                         {SUPPORTED_LOCALES.map((locale) => {
                                             const checked = supportedLocales.includes(locale.code);
@@ -228,7 +233,7 @@ export function ProjectCreateDialog(
                                                         {locale.label}
                                                         <span className="gh-dialog-choice-meta">
                                                             {locale.code}{locked
-                                                            ? " · 默认"
+                                                            ? ` · ${t("defaultTag")}`
                                                             : ""}
                                                         </span>
                                                     </span>
@@ -240,7 +245,8 @@ export function ProjectCreateDialog(
                             </div>
 
                             <div className="gh-dialog-section">
-                                <span className="gh-dialog-section-title">初始发布频道</span>
+                                <span
+                                    className="gh-dialog-section-title">{t("sectionChannels")}</span>
                                 <div className="gh-dialog-choice-grid">
                                     {CHANNEL_PRESETS.map((channel) => {
                                         const checked = channels.includes(channel.slug);
@@ -262,7 +268,7 @@ export function ProjectCreateDialog(
                                                     onChange={() => toggleChannel(channel.slug)}
                                                 />
                                                 <span className="gh-dialog-choice-label">
-                                                    {channel.name}
+                                                    {t(channel.nameKey)}
                                                     <span className="gh-dialog-choice-meta">
                                                         {channel.slug}
                                                     </span>

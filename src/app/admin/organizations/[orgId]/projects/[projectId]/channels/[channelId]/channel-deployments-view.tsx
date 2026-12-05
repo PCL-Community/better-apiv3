@@ -3,6 +3,7 @@
 import { EmptyState } from "@/components/admin/empty-state";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ChannelDto } from "@/modules/projects/schemas";
@@ -20,6 +21,7 @@ import {
     Text,
     TextInput,
 } from "@primer/react";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -47,6 +49,10 @@ export function ChannelDeploymentsView(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Channels");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [withdrawing, setWithdrawing] = useState<DeploymentDto | null>(null);
@@ -107,11 +113,9 @@ export function ChannelDeploymentsView(
                     method: "POST",
                 }),
             );
-            showFlash("暂停清单准备已创建", "success");
+            showFlash(t("pausePrepCreatedFlash"), "success");
         } catch (pauseError) {
-            setError(pauseError instanceof Error
-                ? pauseError.message
-                : "创建暂停准备失败");
+            setError(localizeApiError(pauseError, tApiErrors, t("pausePrepFailed")));
         } finally {
             setPausePending(false);
         }
@@ -131,9 +135,7 @@ export function ChannelDeploymentsView(
             setPauseFiles({});
             setPauseSigningOpen(true);
         } catch (loadError) {
-            setError(loadError instanceof Error
-                ? loadError.message
-                : "加载暂停清单失败");
+            setError(localizeApiError(loadError, tApiErrors, t("pauseLoadFailed")));
         }
     }
 
@@ -149,7 +151,7 @@ export function ChannelDeploymentsView(
                 for (const requirement of publication.signaturePolicy.required ?? []) {
                     const file = pauseFiles[`${publication.id}:${requirement.scheme}:${requirement.keyId}`];
                     if (!file) {
-                        throw new Error(`缺少 ${requirement.scheme} 签名文件`);
+                        throw new Error(t("missingSigFileError", { scheme: requirement.scheme }));
                     }
                     const bytes = new Uint8Array(await file.arrayBuffer());
                     let binary = "";
@@ -176,11 +178,9 @@ export function ChannelDeploymentsView(
             }>(`${base}/preparations/${pausePreparation!.id}`);
             setPausePreparation(refreshed);
             setPauseSigningOpen(false);
-            showFlash("暂停清单签名已验证", "success");
+            showFlash(t("pauseSigVerifiedFlash"), "success");
         } catch (submitError) {
-            setSignError(submitError instanceof Error
-                ? submitError.message
-                : "提交签名失败");
+            setSignError(localizeApiError(submitError, tApiErrors, t("pauseSigSubmitFailed")));
         } finally {
             setSignPending(false);
         }
@@ -210,15 +210,13 @@ export function ChannelDeploymentsView(
                     ),
                 },
             );
-            showFlash("部署已撤回", "success");
+            showFlash(t("withdrawnFlash"), "success");
             setWithdrawing(null);
             setReplacementId("");
             setReason("");
             router.refresh();
         } catch (withdrawError) {
-            setError(withdrawError instanceof Error
-                ? withdrawError.message
-                : "撤回失败");
+            setError(localizeApiError(withdrawError, tApiErrors, t("withdrawFailed")));
         } finally {
             setPending(false);
         }
@@ -230,10 +228,13 @@ export function ChannelDeploymentsView(
                 <div className="gh-box-header">
                     <span className="gh-box-title">
                         <GitBranchIcon size={16}/>
-                        <span>当前部署</span>
+                        <span>{t("currentDeployment")}</span>
                         {current
-                            ? <Label variant="success">序号 {current.sequence}</Label>
-                            : <Label variant="secondary">未部署</Label>}
+                            ? <Label variant="success">{t(
+                                "sequenceLabel",
+                                { sequence: current.sequence },
+                            )}</Label>
+                            : <Label variant="secondary">{t("notDeployed")}</Label>}
                     </span>
                     {current && canManage
                         ? (
@@ -249,7 +250,7 @@ export function ChannelDeploymentsView(
                                                 setWithdrawing(current);
                                             }}
                                         >
-                                            撤回并替换
+                                            {t("withdrawAndReplace")}
                                         </Button>
                                     )
                                     : null}
@@ -264,7 +265,7 @@ export function ChannelDeploymentsView(
                                                 setWithdrawing(current);
                                             }}
                                         >
-                                            暂停频道
+                                            {t("pauseChannel")}
                                         </Button>
                                     )
                                     : pausePreparation?.state === "awaiting_signature"
@@ -273,7 +274,7 @@ export function ChannelDeploymentsView(
                                                 size="small"
                                                 onClick={() => void openPauseSigning()}
                                             >
-                                                提交暂停签名
+                                                {t("submitPauseSignature")}
                                             </Button>
                                         )
                                         : (
@@ -286,8 +287,11 @@ export function ChannelDeploymentsView(
                                                           === "processing"}
                                             >
                                                 {pausePreparation?.state === "processing"
-                                                    ? `准备暂停清单 ${pausePreparation.readyCount}/${pausePreparation.targetCount}`
-                                                    : "准备暂停清单"}
+                                                    ? t("preparingPauseProgress", {
+                                                        ready: pausePreparation.readyCount,
+                                                        total: pausePreparation.targetCount,
+                                                    })
+                                                    : t("preparePauseManifest")}
                                             </Button>
                                         )}
                             </div>
@@ -299,17 +303,20 @@ export function ChannelDeploymentsView(
                         ? (
                             <div className="gh-meta-strip">
                                 <span>
-                                    版本{" "}
+                                    {t("releasePrefix")}{" "}
                                     {current.releaseId
                                         ? <code className="gh-code">{current.releaseId}</code>
-                                        : "暂停"}
+                                        : t("pausedLabel")}
                                 </span>
-                                <span>部署于 {formatDateTime(current.createdAt)}</span>
+                                <span>{t(
+                                    "deployedAt",
+                                    { time: formatDateTime(current.createdAt, locale) },
+                                )}</span>
                             </div>
                         )
                         : (
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                频道还没有部署。
+                                {t("noDeploymentInChannel")}
                             </Text>
                         )}
                 </div>
@@ -318,8 +325,8 @@ export function ChannelDeploymentsView(
             {deployments.length === 0
                 ? (
                     <EmptyState
-                        title="还没有部署"
-                        description="从版本详情准备清单、提交签名后再部署。"
+                        title={t("emptyDeploymentsTitle")}
+                        description={t("emptyDeploymentsDesc")}
                     />
                 )
                 : (
@@ -327,7 +334,7 @@ export function ChannelDeploymentsView(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <HistoryIcon size={16}/>
-                                <span>部署历史</span>
+                                <span>{t("deploymentHistory")}</span>
                                 <CounterLabel>{deployments.length}</CounterLabel>
                             </span>
                         </div>
@@ -341,13 +348,16 @@ export function ChannelDeploymentsView(
                                         gap: 8,
                                     }}>
                                         <Label
-                                            variant="secondary">序号 {deployment.sequence}</Label>
+                                            variant="secondary">{t(
+                                            "sequenceLabel",
+                                            { sequence: deployment.sequence },
+                                        )}</Label>
                                         <Text size="small">
                                             {deployment.kind === "pause"
-                                                ? "暂停清单"
+                                                ? t("pauseManifest")
                                                 : (
                                                     <span>
-                                                        版本{" "}
+                                                        {t("releasePrefix")}{" "}
                                                         <code className="gh-code">
                                                             {deployment.releaseId}
                                                         </code>
@@ -355,11 +365,11 @@ export function ChannelDeploymentsView(
                                                 )}
                                         </Text>
                                         {deployment.id === channel.currentDeploymentId
-                                            ? <Label variant="success">当前</Label>
+                                            ? <Label variant="success">{t("currentBadge")}</Label>
                                             : null}
                                     </span>
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        {formatDateTime(deployment.createdAt)}
+                                        {formatDateTime(deployment.createdAt, locale)}
                                     </Text>
                                 </div>
                             ))}
@@ -370,8 +380,8 @@ export function ChannelDeploymentsView(
             {withdrawing
                 ? (
                     <Dialog
-                        title="撤回部署"
-                        subtitle="将当前频道切换至替代部署或已签名的暂停状态，操作将记录到审计日志。"
+                        title={t("withdrawDialogTitle")}
+                        subtitle={t("withdrawDialogSubtitle")}
                         width="large"
                         onClose={() => {
                             if (!pending) {
@@ -381,7 +391,7 @@ export function ChannelDeploymentsView(
                         }}
                         footerButtons={[
                             {
-                                content: "取消",
+                                content: tCommon("cancel"),
                                 onClick: () => {
                                     setWithdrawing(null);
                                     setError(null);
@@ -390,8 +400,8 @@ export function ChannelDeploymentsView(
                             },
                             {
                                 content: mode === "pause"
-                                    ? "暂停频道"
-                                    : "撤回并替换",
+                                    ? t("pauseChannel")
+                                    : t("withdrawAndReplace"),
                                 buttonType: "danger",
                                 onClick: () => void withdraw(),
                                 disabled:
@@ -412,23 +422,25 @@ export function ChannelDeploymentsView(
                                 : null}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">目标频道</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("targetChannelLabel")}</span>
                                     <span className="gh-dialog-kv-value">
                                         {channel.name} (<code
                                         className="gh-code">{channel.slug}</code>)
                                     </span>
                                 </div>
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">待撤回部署</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("deploymentToWithdraw")}</span>
                                     <span className="gh-dialog-kv-value">
-                                        序号 #{withdrawing.sequence}
+                                        {t("sequenceHashLabel", { sequence: withdrawing.sequence })}
                                     </span>
                                 </div>
                             </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>处理方式</FormControl.Label>
+                                <FormControl.Label>{t("withdrawModeLabel")}</FormControl.Label>
                                 <SegmentedControl
-                                    aria-label="处理方式"
+                                    aria-label={t("withdrawModeLabel")}
                                     fullWidth
                                     onChange={(index) => {
                                         if (pending) {
@@ -442,31 +454,32 @@ export function ChannelDeploymentsView(
                                     }}
                                 >
                                     <SegmentedControl.Button selected={mode === "replace"}>
-                                        替换为其他部署
+                                        {t("modeReplace")}
                                     </SegmentedControl.Button>
                                     <SegmentedControl.Button
                                         selected={mode === "pause"}
                                         disabled={pausePreparation?.state !== "ready"}
                                     >
-                                        暂停频道（已签名）
+                                        {t("modePauseSigned")}
                                     </SegmentedControl.Button>
                                 </SegmentedControl>
                                 <FormControl.Caption>
                                     {pausePreparation?.state === "ready"
-                                        ? "已检测到就绪的暂停清单，可随时切换为暂停状态。"
-                                        : "如需暂停频道，请先在页面上方准备并签署暂停清单。"}
+                                        ? t("pauseReadyCaption")
+                                        : t("pauseNotReadyCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                             {mode === "replace"
                                 ? (
                                     <FormControl disabled={pending}>
-                                        <FormControl.Label>替代部署</FormControl.Label>
+                                        <FormControl.Label>{t("replacementDeploymentLabel")}</FormControl.Label>
                                         <Select
                                             block
                                             value={replacementId}
                                             onChange={(event) => setReplacementId(event.target.value)}
                                         >
-                                            <Select.Option value="">请选择替代部署…</Select.Option>
+                                            <Select.Option value="">{t(
+                                                "selectReplacementPlaceholder")}</Select.Option>
                                             {deployments
                                                 .filter((deployment) => deployment.id
                                                                         !== withdrawing.id)
@@ -475,9 +488,12 @@ export function ChannelDeploymentsView(
                                                         key={deployment.id}
                                                         value={deployment.id}
                                                     >
-                                                        序号 #{deployment.sequence} ·{" "}
+                                                        {t(
+                                                            "sequenceHashLabel",
+                                                            { sequence: deployment.sequence },
+                                                        )} ·{" "}
                                                         {deployment.kind === "pause"
-                                                            ? "暂停状态"
+                                                            ? t("pausedState")
                                                             : deployment.releaseId}
                                                     </Select.Option>
                                                 ))}
@@ -487,20 +503,20 @@ export function ChannelDeploymentsView(
                                 : (
                                     <Banner
                                         variant="warning"
-                                        title="暂停清单已就绪"
-                                        description="撤回后客户端更新接口将返回已签名的暂停清单，不再下发更新包。"
+                                        title={t("pauseReadyBannerTitle")}
+                                        description={t("pauseReadyBannerDesc")}
                                     />
                                 )}
                             <FormControl disabled={pending}>
-                                <FormControl.Label>撤回原因</FormControl.Label>
+                                <FormControl.Label>{t("withdrawReasonLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     value={reason}
                                     onChange={(event) => setReason(event.target.value)}
-                                    placeholder="例如：回滚到上一个稳定版本"
+                                    placeholder={t("withdrawReasonPlaceholder")}
                                 />
                                 <FormControl.Caption>
-                                    将写入操作历史与审计日志，便于后续排查。
+                                    {t("withdrawReasonCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>
@@ -511,8 +527,8 @@ export function ChannelDeploymentsView(
             {pauseSigningOpen
                 ? (
                     <Dialog
-                        title="提交暂停清单签名"
-                        subtitle="为待生效的频道暂停清单上传离线签名，验签通过后即可用于撤回暂停。"
+                        title={t("pauseSigningTitle")}
+                        subtitle={t("pauseSigningSubtitle")}
                         width="large"
                         onClose={() => {
                             if (!signPending) {
@@ -522,7 +538,7 @@ export function ChannelDeploymentsView(
                         }}
                         footerButtons={[
                             {
-                                content: "取消",
+                                content: tCommon("cancel"),
                                 onClick: () => {
                                     setPauseSigningOpen(false);
                                     setSignError(null);
@@ -530,7 +546,7 @@ export function ChannelDeploymentsView(
                                 disabled: signPending,
                             },
                             {
-                                content: "验证并保存",
+                                content: t("verifyAndSave"),
                                 buttonType: "primary",
                                 onClick: () => void submitPauseSignatures(),
                                 disabled: signPending || pausePublications.length === 0,
@@ -545,14 +561,14 @@ export function ChannelDeploymentsView(
                             {pausePublications.length === 0
                                 ? (
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        当前没有等待签名的暂停清单。
+                                        {t("noPendingPauseManifests")}
                                     </Text>
                                 )
                                 : null}
                             {pausePublications.map((publication) => (
                                 <section key={publication.id} className="gh-box">
                                     <div className="gh-box-header">
-                                        <span className="gh-box-title">暂停清单</span>
+                                        <span className="gh-box-title">{t("pauseManifest")}</span>
                                         <code className="gh-code">
                                             {publication.sha256.slice(0, 16)}…
                                         </code>
@@ -582,8 +598,11 @@ export function ChannelDeploymentsView(
                                                         file={pauseFiles[fileKey] ?? null}
                                                         accept=".mldsa,.rsa,.sig,application/octet-stream"
                                                         disabled={signPending}
-                                                        placeholder={`选择 ${requirement.scheme} 签名文件`}
-                                                        hint="支持 .mldsa / .rsa / .sig 二进制签名文件"
+                                                        placeholder={t(
+                                                            "selectSigFilePlaceholder",
+                                                            { scheme: requirement.scheme },
+                                                        )}
+                                                        hint={t("sigFileHint")}
                                                         onChange={(file) => {
                                                             setPauseFiles((current) => (
                                                                 {

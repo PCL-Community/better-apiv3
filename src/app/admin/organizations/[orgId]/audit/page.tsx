@@ -5,13 +5,15 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { listOrganizationAuditLogs } from "@/modules/audit/service";
 import { getOrganization } from "@/modules/organizations/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "审计日志",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Audit");
+    return { title: t("title") };
+}
 
 export default async function OrganizationAuditPage({
                                                         params,
@@ -19,7 +21,11 @@ export default async function OrganizationAuditPage({
     params: Promise<{ orgId: string }>;
 }) {
     const { orgId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Audit"),
+        getTranslations("Orgs"),
+    ]);
 
     let organization;
     try {
@@ -36,11 +42,11 @@ export default async function OrganizationAuditPage({
     return (
         <AdminPage
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "审计日志" },
+                { label: t("title") },
             ]}
-            title="审计日志"
+            title={t("title")}
         >
             <AuditLogViewer organizationId={orgId} initialData={initialData}/>
         </AdminPage>

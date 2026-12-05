@@ -1,13 +1,16 @@
 "use client";
 
 import { FlashProvider } from "@/components/admin/flash";
+import { FishLogo } from "@/components/fish-logo";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { OrgNav } from "@/components/org-nav";
 import { OrgSwitcher } from "@/components/org-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserMenu } from "@/components/user-menu";
 import type { OrgRole } from "@/modules/access/roles";
-import { BookIcon, PackageIcon, ThreeBarsIcon } from "@primer/octicons-react";
+import { BookIcon, ThreeBarsIcon } from "@primer/octicons-react";
 import { Dialog, IconButton, LinkButton } from "@primer/react";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useState } from "react";
@@ -31,6 +34,7 @@ export function AdminShell(
     },
 ) {
     const pathname = usePathname();
+    const t = useTranslations("Nav");
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
     const organizationId = pathname.match(/^\/admin\/organizations\/([^/]+)/)?.[1];
@@ -48,7 +52,7 @@ export function AdminShell(
                 <div className="admin-topbar-context">
                     <Link href="/admin" className="admin-topbar-brand">
                         <span className="admin-topbar-brand-icon" aria-hidden="true">
-                            <PackageIcon size={18}/>
+                            <FishLogo size={18}/>
                         </span>
                         <span className="admin-brand-full">better-apiv3</span>
                         <span className="admin-brand-mobile">apiv3</span>
@@ -70,17 +74,18 @@ export function AdminShell(
                             size="small"
                             leadingVisual={BookIcon}
                         >
-                            API 文档
+                            {t("apiDocs")}
                         </LinkButton>
                     </div>
                     <span className="admin-topbar-divider" aria-hidden="true"/>
+                    <LanguageSwitcher compact/>
                     <ThemeToggle/>
                     {hasOrganizationSidebar
                         ? (
                             <div className="admin-mobile-menu">
                                 <IconButton
-                                    aria-label="导航"
-                                    title="导航"
+                                    aria-label={t("navigation")}
+                                    title={t("navigation")}
                                     icon={ThreeBarsIcon}
                                     variant="invisible"
                                     onClick={() => setMobileNavOpen(true)}
@@ -95,7 +100,7 @@ export function AdminShell(
             {hasOrganizationSidebar && currentOrganization
                 ? (
                     <div className="admin-org-shell">
-                        <aside className="admin-sidebar" aria-label="组织导航">
+                        <aside className="admin-sidebar" aria-label={t("orgNav")}>
                             <div className="admin-sidebar-inner">
                                 <OrgNav organizationId={currentOrganization.id}/>
                             </div>
@@ -113,7 +118,8 @@ export function AdminShell(
 
             {mobileNavOpen && currentOrganization
                 ? (
-                    <Dialog title="组织导航" width="small" onClose={() => setMobileNavOpen(false)}>
+                    <Dialog title={t("orgNav")} width="small"
+                            onClose={() => setMobileNavOpen(false)}>
                         <OrgNav
                             organizationId={currentOrganization.id}
                             onNavigate={() => setMobileNavOpen(false)}

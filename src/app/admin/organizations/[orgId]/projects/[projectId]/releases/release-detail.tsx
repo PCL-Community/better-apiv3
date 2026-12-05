@@ -3,6 +3,7 @@
 import { EmptyState } from "@/components/admin/empty-state";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
@@ -33,6 +34,7 @@ import {
     Textarea,
     TextInput,
 } from "@primer/react";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useState } from "react";
 
@@ -43,20 +45,6 @@ import { UploadArtifactDialog } from "./upload-artifact-dialog";
 import { UploadPatchDialog } from "./upload-patch-dialog";
 
 type Artifact = ReleaseDetailDto["artifacts"][number];
-
-const ARTIFACT_STATE_LABELS: Record<string, string> = {
-    pending_upload: "等待上传",
-    verifying: "校验中",
-    verified: "已验证",
-    rejected: "已拒绝",
-};
-
-const RELEASE_STATE_LABELS: Record<string, string> = {
-    draft: "草稿",
-    processing: "处理中",
-    ready: "已就绪",
-    failed: "失败",
-};
 
 function formatBytes(value: number): string {
     if (value >= 1024 * 1024 * 1024) {
@@ -147,6 +135,9 @@ export function ReleaseDetailView(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tCommon = useTranslations("Common");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [uploadTargetId, setUploadTargetId] = useState<string | undefined>(undefined);
@@ -168,6 +159,20 @@ export function ReleaseDetailView(
         deployedCount: 0,
         awaitingSignatureCount: 0,
     });
+
+    const artifactStateLabels: Record<string, string> = {
+        pending_upload: t("artifactStatePendingUpload"),
+        verifying: t("artifactStateVerifying"),
+        verified: t("artifactStateVerified"),
+        rejected: t("artifactStateRejected"),
+    };
+
+    const releaseStateLabels: Record<string, string> = {
+        draft: t("stateDraft"),
+        processing: t("stateProcessing"),
+        ready: t("stateReady"),
+        failed: t("stateFailed"),
+    };
 
     const handleNotesCoverageChange = useCallback((coverage: ReleaseNotesCoverage) => {
         setNotesCoverage(coverage);
@@ -210,11 +215,11 @@ export function ReleaseDetailView(
                     <TagIcon size={16}/>
                     <Text weight="semibold">{release.version}</Text>
                     <Label variant={releaseStateVariant(release.state)}>
-                        {RELEASE_STATE_LABELS[release.state] ?? release.state}
+                        {releaseStateLabels[release.state] ?? release.state}
                     </Label>
                     <code className="gh-code">#{release.versionCode}</code>
                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        更新于 {formatDateTime(release.updatedAt)}
+                        {t("updatedAt", { time: formatDateTime(release.updatedAt, locale) })}
                     </Text>
                 </div>
                 <div className="gh-editor-bar-actions">
@@ -226,7 +231,7 @@ export function ReleaseDetailView(
                                 leadingVisual={PencilIcon}
                                 onClick={() => setEditOpen(true)}
                             >
-                                编辑版本信息
+                                {t("editReleaseInfo")}
                             </Button>
                         )
                         : null}
@@ -243,7 +248,7 @@ export function ReleaseDetailView(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <PackageIcon size={16}/>
-                                <span>构建产物</span>
+                                <span>{t("artifactsTitle")}</span>
                                 <CounterLabel>{release.artifacts.length}</CounterLabel>
                             </span>
                             {canManage
@@ -258,15 +263,15 @@ export function ReleaseDetailView(
                                             variant="default"
                                             leadingVisual={DiffIcon}
                                             title={canUploadPatch
-                                                ? "上传基于历史版本产物的 bsdiff 差分补丁"
-                                                : "需先有同目标的已验证当前产物与历史基础产物后才能上传补丁"}
+                                                ? t("uploadPatchEnabledTitle")
+                                                : t("uploadPatchDisabledTitle")}
                                             onClick={() => {
                                                 setError(null);
                                                 setPatchOpen(true);
                                             }}
                                             disabled={!canUploadPatch}
                                         >
-                                            上传补丁
+                                            {t("uploadPatchButton")}
                                         </Button>
                                         <Button
                                             size="small"
@@ -274,7 +279,7 @@ export function ReleaseDetailView(
                                             leadingVisual={UploadIcon}
                                             onClick={() => openUpload(undefined)}
                                         >
-                                            上传产物
+                                            {t("uploadArtifactButton")}
                                         </Button>
                                     </div>
                                 )
@@ -287,22 +292,24 @@ export function ReleaseDetailView(
                                     <EmptyState
                                         variant="plain"
                                         icon={PackageIcon}
-                                        title="还没有上传任何构建产物"
-                                        description="点击右上角“上传产物”或在右侧构建目标列表中选择对应目标上传安装包；校验通过后即可准备发布。"
+                                        title={t("artifactsEmptyTitle")}
+                                        description={t("artifactsEmptyDesc")}
                                     />
                                 </div>
                             )
                             : (
                                 <div className="gh-table-wrap">
-                                    <table className="gh-table" aria-label="产物列表">
+                                    <table className="gh-table"
+                                           aria-label={t("artifactTableAriaLabel")}>
                                         <thead>
                                         <tr>
-                                            <th>构建目标</th>
-                                            <th>文件与校验</th>
-                                            <th>大小</th>
-                                            <th>状态</th>
+                                            <th>{t("colTarget")}</th>
+                                            <th>{t("colFileAndChecksum")}</th>
+                                            <th>{t("colSize")}</th>
+                                            <th>{t("colState")}</th>
                                             {canManage
-                                                ? <th style={{ textAlign: "right" }}>操作</th>
+                                                ? <th
+                                                    style={{ textAlign: "right" }}>{t("colActions")}</th>
                                                 : null}
                                         </tr>
                                         </thead>
@@ -357,20 +364,21 @@ export function ReleaseDetailView(
                                                                 )}…
                                                                 </Text>
                                                                 <IconButton
-                                                                    aria-label="复制产物 SHA-256"
-                                                                    title="复制完整 SHA-256"
+                                                                    aria-label={t(
+                                                                        "copyArtifactShaAriaLabel")}
+                                                                    title={t("copyFullShaTitle")}
                                                                     icon={CopyIcon}
                                                                     size="small"
                                                                     variant="invisible"
                                                                     onClick={async () => {
                                                                         if (await copyText(artifact.sha256)) {
                                                                             showFlash(
-                                                                                "产物 SHA-256 已复制",
+                                                                                t("artifactShaCopiedFlash"),
                                                                                 "success",
                                                                             );
                                                                         } else {
                                                                             showFlash(
-                                                                                "复制失败，请允许剪贴板权限后重试",
+                                                                                tCommon("copyFailed"),
                                                                                 "danger",
                                                                             );
                                                                         }
@@ -390,7 +398,7 @@ export function ReleaseDetailView(
                                                     }}>
                                                         <Label
                                                             variant={artifactStateVariant(artifact.state)}>
-                                                            {ARTIFACT_STATE_LABELS[artifact.state]
+                                                            {artifactStateLabels[artifact.state]
                                                              ?? artifact.state}
                                                         </Label>
                                                         {artifact.errorCode
@@ -408,7 +416,10 @@ export function ReleaseDetailView(
                                                                         color: "var(--fgColor-muted)",
                                                                         fontSize: 11,
                                                                     }}>
-                                                                        {formatDateTime(artifact.verifiedAt)}
+                                                                        {formatDateTime(
+                                                                            artifact.verifiedAt,
+                                                                            locale,
+                                                                        )}
                                                                     </Text>
                                                                 )
                                                                 : null}
@@ -429,7 +440,7 @@ export function ReleaseDetailView(
                                                                         onClick={() => setMirrorArtifact(
                                                                             artifact)}
                                                                     >
-                                                                        镜像状态
+                                                                        {t("mirrorStateButton")}
                                                                     </Button>
                                                                 )
                                                                 : artifact.state
@@ -443,7 +454,7 @@ export function ReleaseDetailView(
                                                                             onClick={() => openUpload(
                                                                                 artifact.targetId)}
                                                                         >
-                                                                            重新上传
+                                                                            {t("reuploadButton")}
                                                                         </Button>
                                                                     )
                                                                     : null}
@@ -467,14 +478,14 @@ export function ReleaseDetailView(
                                             gap: 6,
                                         }}>
                                             <DiffIcon size={14}/>
-                                            <span>差分补丁</span>
+                                            <span>{t("patchesTitle")}</span>
                                             <CounterLabel>{release.patches.length}</CounterLabel>
                                         </span>
                                         <Text size="small" style={{
                                             color: "var(--fgColor-muted)",
                                             fontWeight: 400,
                                         }}>
-                                            bsdiff 增量更新包
+                                            {t("patchesSubtitle")}
                                         </Text>
                                     </div>
                                     <div className="gh-box-list">
@@ -491,7 +502,7 @@ export function ReleaseDetailView(
                                                     {formatBytes(patch.size)}
                                                 </Text>
                                                 <Label variant={artifactStateVariant(patch.state)}>
-                                                    {ARTIFACT_STATE_LABELS[patch.state]
+                                                    {artifactStateLabels[patch.state]
                                                      ?? patch.state}
                                                 </Label>
                                             </div>
@@ -529,7 +540,7 @@ export function ReleaseDetailView(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <CheckCircleIcon size={16}/>
-                                <span>发布进度</span>
+                                <span>{t("progressTitle")}</span>
                             </span>
                         </div>
                         <div className="gh-box-body">
@@ -541,14 +552,17 @@ export function ReleaseDetailView(
                                             ? "blocker"
                                             : "pending"}
                                 >
-                                    直接分发产物已验证（{verifiedDirectCount}/{directTargets.length}）
+                                    {t("checklistDirectArtifacts", {
+                                        verified: verifiedDirectCount,
+                                        total: directTargets.length,
+                                    })}
                                 </ChecklistStep>
                                 <ChecklistStep
                                     status={notesCoverage.defaultFilled
                                         ? "done"
                                         : "pending"}
                                 >
-                                    默认语言更新日志已填写（{defaultLocale}）
+                                    {t("checklistDefaultNotes", { locale: defaultLocale })}
                                 </ChecklistStep>
                                 <ChecklistStep
                                     status={publishingSummary.hasReadyOrDeployed
@@ -556,8 +570,10 @@ export function ReleaseDetailView(
                                         : "pending"}
                                 >
                                     {publishingSummary.awaitingSignatureCount > 0
-                                        ? `待提交清单签名（${publishingSummary.awaitingSignatureCount} 个准备中）`
-                                        : "清单准备与验签完成"}
+                                        ? t("checklistAwaitingSignatures", {
+                                            count: publishingSummary.awaitingSignatureCount,
+                                        })
+                                        : t("checklistManifestReady")}
                                 </ChecklistStep>
                                 <ChecklistStep
                                     status={publishingSummary.deployedCount > 0
@@ -565,8 +581,10 @@ export function ReleaseDetailView(
                                         : "pending"}
                                 >
                                     {publishingSummary.deployedCount > 0
-                                        ? `已部署至 ${publishingSummary.deployedCount} 个频道`
-                                        : "尚未部署至发布频道"}
+                                        ? t("checklistDeployedChannels", {
+                                            count: publishingSummary.deployedCount,
+                                        })
+                                        : t("checklistNotDeployed")}
                                 </ChecklistStep>
                             </div>
                         </div>
@@ -576,7 +594,7 @@ export function ReleaseDetailView(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <TagIcon size={16}/>
-                                <span>版本信息</span>
+                                <span>{t("releaseInfoTitle")}</span>
                             </span>
                             {canEditDraft
                                 ? (
@@ -586,7 +604,7 @@ export function ReleaseDetailView(
                                         leadingVisual={PencilIcon}
                                         onClick={() => setEditOpen(true)}
                                     >
-                                        编辑
+                                        {tCommon("edit")}
                                     </Button>
                                 )
                                 : null}
@@ -594,49 +612,51 @@ export function ReleaseDetailView(
                         <div className="gh-box-body">
                             <div className="gh-meta-kv-list">
                                 <div className="gh-meta-kv">
-                                    <span className="gh-meta-kv-label">版本号</span>
+                                    <span className="gh-meta-kv-label">{t("versionLabel")}</span>
                                     <span className="gh-meta-kv-value" style={{ fontWeight: 600 }}>
                                         {release.version}
                                     </span>
                                 </div>
                                 <div className="gh-meta-kv">
-                                    <span className="gh-meta-kv-label">版本代码</span>
+                                    <span
+                                        className="gh-meta-kv-label">{t("versionCodeLabel")}</span>
                                     <span className="gh-meta-kv-value">
                                         <code className="gh-code">{release.versionCode}</code>
                                     </span>
                                 </div>
                                 <div className="gh-meta-kv">
-                                    <span className="gh-meta-kv-label">版本状态</span>
+                                    <span
+                                        className="gh-meta-kv-label">{t("metaVersionState")}</span>
                                     <span className="gh-meta-kv-value">
                                         <Label variant={releaseStateVariant(release.state)}>
-                                            {RELEASE_STATE_LABELS[release.state] ?? release.state}
+                                            {releaseStateLabels[release.state] ?? release.state}
                                         </Label>
                                     </span>
                                 </div>
                                 <div className="gh-meta-kv">
-                                    <span className="gh-meta-kv-label">创建时间</span>
+                                    <span className="gh-meta-kv-label">{t("metaCreatedAt")}</span>
                                     <span className="gh-meta-kv-value">
-                                        {formatDateTime(release.createdAt)}
+                                        {formatDateTime(release.createdAt, locale)}
                                     </span>
                                 </div>
                                 <div className="gh-meta-kv">
-                                    <span className="gh-meta-kv-label">版本 ID</span>
+                                    <span className="gh-meta-kv-label">{t("metaReleaseId")}</span>
                                     <span className="gh-meta-kv-value">
                                         <code className="gh-code" title={release.id}>
                                             {release.id.slice(0, 8)}…
                                         </code>
                                         <IconButton
-                                            aria-label="复制版本 ID"
-                                            title="复制完整版本 ID"
+                                            aria-label={t("copyReleaseIdAriaLabel")}
+                                            title={t("copyFullReleaseIdTitle")}
                                             icon={CopyIcon}
                                             size="small"
                                             variant="invisible"
                                             onClick={async () => {
                                                 if (await copyText(release.id)) {
-                                                    showFlash("版本 ID 已复制", "success");
+                                                    showFlash(t("releaseIdCopiedFlash"), "success");
                                                 } else {
                                                     showFlash(
-                                                        "复制失败，请允许剪贴板权限后重试",
+                                                        tCommon("copyFailed"),
                                                         "danger",
                                                     );
                                                 }
@@ -647,10 +667,10 @@ export function ReleaseDetailView(
                             </div>
                         </div>
                         <div className="gh-box-subheader">
-                            <span>内部备注</span>
+                            <span>{t("internalNotesTitle")}</span>
                             <Text size="small"
                                   style={{ color: "var(--fgColor-muted)", fontWeight: 400 }}>
-                                仅管理员可见
+                                {t("internalNotesAdminOnly")}
                             </Text>
                         </div>
                         <div className="gh-box-body">
@@ -662,7 +682,7 @@ export function ReleaseDetailView(
                                 )
                                 : (
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        暂无内部备注。
+                                        {t("internalNotesEmpty")}
                                     </Text>
                                 )}
                         </div>
@@ -672,7 +692,7 @@ export function ReleaseDetailView(
                         <div className="gh-box-header">
                             <span className="gh-box-title">
                                 <CpuIcon size={16}/>
-                                <span>构建目标覆盖</span>
+                                <span>{t("targetCoverageTitle")}</span>
                                 <CounterLabel>
                                     {verifiedDirectCount}/{directTargets.length}
                                 </CounterLabel>
@@ -682,7 +702,7 @@ export function ReleaseDetailView(
                             ? (
                                 <div className="gh-box-body">
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        项目尚未配置任何构建目标。
+                                        {t("noTargetsConfigured")}
                                     </Text>
                                 </div>
                             )
@@ -715,8 +735,8 @@ export function ReleaseDetailView(
                                                         fontSize: 12,
                                                     }}>
                                                         {target.packageFormat} · {isDirect
-                                                        ? "直接分发"
-                                                        : "外部来源"}
+                                                        ? t("deliveryDirect")
+                                                        : t("deliveryExternal")}
                                                     </Text>
                                                 </div>
                                                 <div style={{
@@ -728,7 +748,7 @@ export function ReleaseDetailView(
                                                         ? (
                                                             <Label variant={artifactStateVariant(
                                                                 artifact.state)}>
-                                                                {ARTIFACT_STATE_LABELS[artifact.state]
+                                                                {artifactStateLabels[artifact.state]
                                                                  ?? artifact.state}
                                                             </Label>
                                                         )
@@ -737,8 +757,8 @@ export function ReleaseDetailView(
                                                                 ? "secondary"
                                                                 : "default"}>
                                                                 {isDirect
-                                                                    ? "未上传"
-                                                                    : "免上传"}
+                                                                    ? t("targetNotUploaded")
+                                                                    : t("targetUploadExempt")}
                                                             </Label>
                                                         )}
                                                     {canQuickUpload
@@ -746,10 +766,16 @@ export function ReleaseDetailView(
                                                             <Button
                                                                 size="small"
                                                                 variant="invisible"
-                                                                aria-label={`为 ${target.label} 上传安装包`}
+                                                                aria-label={t(
+                                                                    "quickUploadAriaLabel",
+                                                                    {
+                                                                        label: target.label
+                                                                               ?? `${target.platform} / ${target.arch}`,
+                                                                    },
+                                                                )}
                                                                 onClick={() => openUpload(target.id)}
                                                             >
-                                                                上传
+                                                                {t("quickUploadButton")}
                                                             </Button>
                                                         )
                                                         : null}
@@ -840,6 +866,8 @@ function EditReleaseDialog(
         onSaved: () => void;
     },
 ) {
+    const t = useTranslations("Releases");
+    const tApiErrors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const [version, setVersion] = useState(release.version);
     const [versionCode, setVersionCode] = useState(String(release.versionCode));
@@ -859,11 +887,11 @@ function EditReleaseDialog(
         }
         const trimmedVersion = version.trim();
         if (!trimmedVersion) {
-            setError("请输入版本号");
+            setError(t("editVersionRequired"));
             return;
         }
         if (!Number.isInteger(parsedCode) || parsedCode <= 0) {
-            setError("版本代码必须是正整数");
+            setError(t("editVersionCodeInvalid"));
             return;
         }
         setPending(true);
@@ -881,12 +909,10 @@ function EditReleaseDialog(
                     }),
                 },
             );
-            showFlash("版本信息已更新", "success");
+            showFlash(t("editSavedFlash"), "success");
             onSaved();
         } catch (saveError) {
-            setError(saveError instanceof Error
-                ? saveError.message
-                : "保存版本信息失败");
+            setError(localizeApiError(saveError, tApiErrors, t("editSaveFailed")));
         } finally {
             setPending(false);
         }
@@ -894,9 +920,9 @@ function EditReleaseDialog(
 
     return (
         <FormDialog
-            title="编辑版本信息"
-            subtitle="仅草稿状态的版本支持修改版本号、版本代码与内部备注。"
-            confirmLabel="保存修改"
+            title={t("editDialogTitle")}
+            subtitle={t("editDialogSubtitle")}
+            confirmLabel={t("editSaveConfirm")}
             width="large"
             pending={pending}
             confirmDisabled={!isDirty || !version.trim() || !versionCode.trim()}
@@ -909,18 +935,17 @@ function EditReleaseDialog(
                     : null}
                 <div className="dialog-grid-2">
                     <FormControl required disabled={pending}>
-                        <FormControl.Label>版本号</FormControl.Label>
+                        <FormControl.Label>{t("versionLabel")}</FormControl.Label>
                         <TextInput
                             block
                             value={version}
                             onChange={(event) => setVersion(event.target.value)}
                             placeholder="2.10.0"
                         />
-                        <FormControl.Caption>用于展示与清单标识，如 2.10.0 或
-                            2.10.0-beta.1。</FormControl.Caption>
+                        <FormControl.Caption>{t("editVersionCaption")}</FormControl.Caption>
                     </FormControl>
                     <FormControl required disabled={pending}>
-                        <FormControl.Label>版本代码</FormControl.Label>
+                        <FormControl.Label>{t("versionCodeLabel")}</FormControl.Label>
                         <TextInput
                             block
                             type="number"
@@ -929,18 +954,18 @@ function EditReleaseDialog(
                             value={versionCode}
                             onChange={(event) => setVersionCode(event.target.value)}
                         />
-                        <FormControl.Caption>严格递增正整数，客户端用于比较版本新旧。</FormControl.Caption>
+                        <FormControl.Caption>{t("editVersionCodeCaption")}</FormControl.Caption>
                     </FormControl>
                 </div>
                 <FormControl disabled={pending}>
-                    <FormControl.Label>内部备注</FormControl.Label>
+                    <FormControl.Label>{t("internalNotesTitle")}</FormControl.Label>
                     <Textarea
                         block
                         rows={4}
                         resize="vertical"
                         value={notes}
                         onChange={(event) => setNotes(event.target.value)}
-                        placeholder="记录构建来源、测试结论或发布注意事项（仅管理员可见，不会展示给客户端）"
+                        placeholder={t("editNotesPlaceholder")}
                     />
                 </FormControl>
             </div>

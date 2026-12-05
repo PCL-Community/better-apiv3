@@ -6,12 +6,19 @@ import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
 import { listSigningKeys } from "@/modules/signing/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { SigningKeysManager } from "./signing-keys-manager";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "签名密钥" };
+
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("SigningKeys");
+    return {
+        title: t("title"),
+    };
+}
 
 export default async function SigningKeysPage(
     {
@@ -21,7 +28,13 @@ export default async function SigningKeysPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tSettings, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("SigningKeys"),
+        getTranslations("ProjectSettings"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
     let organization;
     let role;
     let project;
@@ -47,20 +60,20 @@ export default async function SigningKeysPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
                 {
-                    label: "设置",
+                    label: tSettings("breadcrumb"),
                     href: `/admin/organizations/${orgId}/projects/${projectId}/settings`,
                 },
-                { label: "签名密钥" },
+                { label: t("title") },
             ]}
-            title="签名密钥"
+            title={t("title")}
         >
             <SigningKeysManager
                 organizationId={orgId}

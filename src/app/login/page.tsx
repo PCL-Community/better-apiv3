@@ -1,69 +1,85 @@
+import { FishLogo } from "@/components/fish-logo";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { getServerSession } from "@/infrastructure/auth/server";
-import { MarkGithubIcon } from "@primer/octicons-react";
 import { Banner, Heading } from "@primer/react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 
 import { LoginForm } from "./login-form";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "登录",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Meta");
+    return {
+        title: t("loginTitle"),
+    };
+}
 
-const errorMessages: Record<string, string> = {
-    LOGIN_NOT_ELIGIBLE: "当前 GitHub 账号没有访问权限。",
-    GITHUB_ACCOUNT_REQUIRED: "请使用 GitHub 登录。",
-    GITHUB_TOKEN_INVALID: "GitHub 授权已失效，请重新登录。",
-    GITHUB_ORG_ACCESS_RESTRICTED: "GitHub 组织尚未批准该 OAuth App，请联系组织管理员。",
-    GITHUB_TEAM_ACCESS_RESTRICTED:
-        "无法读取 Team 成员信息，请确认 OAuth App 已被组织批准并具有 read:org 权限。",
-    GITHUB_UNAVAILABLE: "GitHub 暂时不可用，请稍后重试。",
-    GITHUB_RATE_LIMITED: "GitHub 请求过于频繁，请稍后重试。",
-    SERVICE_UNAVAILABLE: "服务暂时不可用，请稍后重试。",
-    account_not_linked: "该 GitHub 邮箱已绑定其他账号，请联系管理员。",
-    state_not_found: "登录请求已过期，请重新发起登录。",
-    state_mismatch: "登录请求状态不匹配，请重新发起登录。",
-    invalid_callback_request: "登录回调无效，请重新发起登录。",
-    no_code: "GitHub 没有返回授权码，请重试。",
-    access_denied: "你取消了 GitHub 授权。",
-    unable_to_create_session: "无法创建登录会话，请稍后重试。",
-    signup_disabled: "当前账号不允许创建新用户，请联系管理员。",
-};
+const KNOWN_AUTH_ERRORS = new Set([
+    "LOGIN_NOT_ELIGIBLE",
+    "GITHUB_ACCOUNT_REQUIRED",
+    "GITHUB_TOKEN_INVALID",
+    "GITHUB_ORG_ACCESS_RESTRICTED",
+    "GITHUB_TEAM_ACCESS_RESTRICTED",
+    "GITHUB_UNAVAILABLE",
+    "GITHUB_RATE_LIMITED",
+    "SERVICE_UNAVAILABLE",
+    "account_not_linked",
+    "state_not_found",
+    "state_mismatch",
+    "invalid_callback_request",
+    "no_code",
+    "access_denied",
+    "unable_to_create_session",
+    "signup_disabled",
+]);
 
-export default async function LoginPage({
-                                            searchParams,
-                                        }: {
-    searchParams: Promise<{ error?: string; error_description?: string }>;
-}) {
+export default async function LoginPage(
+    {
+        searchParams,
+    }: {
+        searchParams: Promise<{ error?: string; error_description?: string }>;
+    },
+) {
     const session = await getServerSession();
     if (session) {
         redirect("/admin");
     }
 
-    const params = await searchParams;
+    const [params, t] = await Promise.all([
+        searchParams,
+        getTranslations("Auth"),
+    ]);
+
     const message = params.error
         ? (
-            errorMessages[params.error] ?? "登录失败，请稍后重试。"
+            KNOWN_AUTH_ERRORS.has(params.error)
+                ? t(`errors.${params.error}` as Parameters<typeof t>[0])
+                : t("errors.default")
         )
         : null;
 
     return (
         <main className="gh-auth-shell">
+            <div className="gh-auth-topbar">
+                <LanguageSwitcher/>
+            </div>
             <div className="gh-auth-container">
                 <div className="gh-auth-card">
                     <div className="gh-auth-header">
-                    <span className="gh-auth-logo" aria-hidden="true">
-                        <MarkGithubIcon size={40}/>
-                    </span>
+                        <span className="gh-auth-logo" aria-hidden="true">
+                            <FishLogo size={40}/>
+                        </span>
                         <Heading as="h1" variant="medium" style={{ fontWeight: 400 }}>
-                            登录到 better-apiv3
+                            {t("signInHeading")}
                         </Heading>
                     </div>
 
                     {message
-                        ? <Banner variant="critical" title="无法登录" description={message}/>
+                        ? <Banner variant="critical" title={t("cannotSignIn")}
+                                  description={message}/>
                         : null}
 
                     <LoginForm/>

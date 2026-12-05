@@ -7,14 +7,10 @@ import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import {
-    ORG_ROLE_DESCRIPTIONS,
-    ORG_ROLE_LABELS,
-    type OrgRole,
-    orgRoleValues,
-} from "@/modules/access/roles";
+import { type OrgRole, orgRoleValues } from "@/modules/access/roles";
 import type { MemberDto } from "@/modules/organizations/schemas";
 import { KebabHorizontalIcon, PlusIcon, SearchIcon } from "@primer/octicons-react";
 import {
@@ -30,6 +26,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -46,6 +43,10 @@ export function MembersManager(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("Members");
+    const tRoles = useTranslations("Roles");
+    const tApiErrors = useTranslations("ApiErrors");
+    const locale = useLocale();
     const router = useRouter();
     const { showFlash } = useFlash();
     const [addOpen, setAddOpen] = useState(false);
@@ -60,12 +61,14 @@ export function MembersManager(
     const [roleFilter, setRoleFilter] = useState<"all" | OrgRole>("all");
     const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all");
 
+    const roleDescriptionKey = (role: OrgRole) => `${role}Description` as const;
+
     async function addMember() {
         if (pending) {
             return;
         }
         if (!/^\d+$/.test(githubId.trim())) {
-            setError("请填写 GitHub 数字 ID");
+            setError(t("githubIdInvalid"));
             return;
         }
         setPending(true);
@@ -75,15 +78,13 @@ export function MembersManager(
                 method: "POST",
                 body: JSON.stringify({ githubId: githubId.trim(), role: addRole }),
             });
-            showFlash("成员已添加", "success");
+            showFlash(t("addedFlash"), "success");
             setAddOpen(false);
             setGithubId("");
             setAddRole("viewer");
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "添加成员失败");
+            setError(localizeApiError(submitError, tApiErrors, t("addFailed")));
         } finally {
             setPending(false);
         }
@@ -100,13 +101,11 @@ export function MembersManager(
                 `/api/v3/organizations/${organizationId}/members/${roleTarget.userId}`,
                 { method: "PATCH", body: JSON.stringify({ role: roleValue }) },
             );
-            showFlash("成员角色已更新", "success");
+            showFlash(t("roleUpdatedFlash"), "success");
             setRoleTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "更新角色失败");
+            setError(localizeApiError(submitError, tApiErrors, t("roleUpdateFailed")));
         } finally {
             setPending(false);
         }
@@ -125,14 +124,12 @@ export function MembersManager(
                 { method: "PATCH", body: JSON.stringify({ disabled: nextDisabled }) },
             );
             showFlash(nextDisabled
-                ? "成员已禁用"
-                : "成员已恢复", "success");
+                ? t("disabledFlash")
+                : t("restoredFlash"), "success");
             setDisableTarget(null);
             router.refresh();
         } catch (submitError) {
-            setError(submitError instanceof Error
-                ? submitError.message
-                : "更新成员状态失败");
+            setError(localizeApiError(submitError, tApiErrors, t("statusUpdateFailed")));
         } finally {
             setPending(false);
         }
@@ -157,7 +154,7 @@ export function MembersManager(
     const columns: Column<MemberRow>[] = [
         {
             id: "member",
-            header: "成员",
+            header: t("colMember"),
             rowHeader: true,
             renderCell: (member) => (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
@@ -193,7 +190,7 @@ export function MembersManager(
         },
         {
             id: "explicitRole",
-            header: "显式角色",
+            header: t("colExplicitRole"),
             renderCell: (member) =>
                 member.explicitRole
                     ? (
@@ -201,13 +198,13 @@ export function MembersManager(
                     )
                     : (
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            未设置
+                            {t("unset")}
                         </Text>
                     ),
         },
         {
             id: "grantRoles",
-            header: "GitHub 授权",
+            header: t("colGithubGrants"),
             renderCell: (member) =>
                 member.grantRoles.length === 0
                     ? (
@@ -219,7 +216,7 @@ export function MembersManager(
                         <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
             {member.grantRoles.map((role) => (
                 <Label key={role} variant="accent">
-                    {ORG_ROLE_LABELS[role]}
+                    {tRoles(role)}
                 </Label>
             ))}
           </span>
@@ -227,28 +224,28 @@ export function MembersManager(
         },
         {
             id: "effectiveRole",
-            header: "有效角色",
+            header: t("colEffectiveRole"),
             renderCell: (member) => <RoleBadge role={member.effectiveRole}/>,
         },
         {
             id: "status",
-            header: "状态",
+            header: t("colStatus"),
             renderCell: (member) => (
                 <Label variant={member.disabledAt
                     ? "danger"
                     : "success"}>
                     {member.disabledAt
-                        ? "已禁用"
-                        : "正常"}
+                        ? t("statusDisabled")
+                        : t("statusActive")}
                 </Label>
             ),
         },
         {
             id: "lastVerifiedAt",
-            header: "最后验证",
+            header: t("colLastVerified"),
             renderCell: (member) => (
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(member.lastVerifiedAt)}
+                    {formatDateTime(member.lastVerifiedAt, locale)}
                 </Text>
             ),
         },
@@ -260,7 +257,7 @@ export function MembersManager(
                 <ActionMenu.Anchor>
                     <Button
                         variant="invisible"
-                        aria-label={`管理 ${member.name}`}
+                        aria-label={t("manageAriaLabel", { name: member.name })}
                         leadingVisual={KebabHorizontalIcon}
                     />
                 </ActionMenu.Anchor>
@@ -273,7 +270,7 @@ export function MembersManager(
                                 setError(null);
                             }}
                         >
-                            修改角色
+                            {t("changeRole")}
                         </ActionList.Item>
                         <ActionList.Divider/>
                         <ActionList.Item
@@ -284,8 +281,8 @@ export function MembersManager(
                             }}
                         >
                             {member.disabledAt
-                                ? "恢复成员"
-                                : "禁用成员"}
+                                ? t("restoreMember")
+                                : t("disableMember")}
                         </ActionList.Item>
                     </ActionList>
                 </ActionMenu.Overlay>
@@ -308,34 +305,34 @@ export function MembersManager(
                     <>
                         <TextInput
                             className="filter-bar-search"
-                            aria-label="搜索成员"
+                            aria-label={t("searchAriaLabel")}
                             leadingVisual={SearchIcon}
-                            placeholder="搜索姓名或邮箱"
+                            placeholder={t("searchPlaceholder")}
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                         />
                         <Select
-                            aria-label="按角色筛选"
+                            aria-label={t("filterRoleAriaLabel")}
                             value={roleFilter}
                             onChange={(event) => setRoleFilter(event.target.value as "all" | OrgRole)}
                         >
-                            <Select.Option value="all">全部角色</Select.Option>
+                            <Select.Option value="all">{t("allRoles")}</Select.Option>
                             {orgRoleValues.map((role) => (
                                 <Select.Option key={role} value={role}>
-                                    {ORG_ROLE_LABELS[role]}
+                                    {tRoles(role)}
                                 </Select.Option>
                             ))}
                         </Select>
                         <Select
-                            aria-label="按状态筛选"
+                            aria-label={t("filterStatusAriaLabel")}
                             value={statusFilter}
                             onChange={(event) =>
                                 setStatusFilter(event.target.value as "all" | "active" | "disabled")
                             }
                         >
-                            <Select.Option value="all">全部状态</Select.Option>
-                            <Select.Option value="active">正常</Select.Option>
-                            <Select.Option value="disabled">已禁用</Select.Option>
+                            <Select.Option value="all">{t("allStatuses")}</Select.Option>
+                            <Select.Option value="active">{t("statusActive")}</Select.Option>
+                            <Select.Option value="disabled">{t("statusDisabled")}</Select.Option>
                         </Select>
                         <Button
                             variant="invisible"
@@ -345,7 +342,7 @@ export function MembersManager(
                                 setStatusFilter("all");
                             }}
                         >
-                            清除筛选
+                            {t("clearFilters")}
                         </Button>
                     </>
                 }
@@ -360,7 +357,7 @@ export function MembersManager(
                                     setAddOpen(true);
                                 }}
                             >
-                                添加成员
+                                {t("addMember")}
                             </Button>
                         )
                         : null
@@ -368,17 +365,17 @@ export function MembersManager(
             />
             <div className="desktop-only">
                 <AdminDataTable
-                    ariaLabel="成员列表"
+                    ariaLabel={t("listAriaLabel")}
                     data={filteredRows}
                     columns={columns}
                     getRowId={(member) => member.userId}
                     emptyTitle={members.length === 0
-                        ? "还没有成员"
-                        : "没有匹配的成员"}
+                        ? t("emptyTitle")
+                        : t("emptyFilteredTitle")}
                     emptyDescription={
                         members.length === 0
-                            ? "通过 GitHub 数字 ID 添加已经登录过的账号。"
-                            : "调整搜索、角色或状态筛选。"
+                            ? t("emptyDesc")
+                            : t("emptyFilteredDesc")
                     }
                 />
             </div>
@@ -389,12 +386,12 @@ export function MembersManager(
                             <EmptyState
                                 variant="plain"
                                 title={members.length === 0
-                                    ? "还没有成员"
-                                    : "没有匹配的成员"}
+                                    ? t("emptyTitle")
+                                    : t("emptyFilteredTitle")}
                                 description={
                                     members.length === 0
-                                        ? "通过 GitHub 数字 ID 添加已经登录过的账号。"
-                                        : "调整搜索、角色或状态筛选。"
+                                        ? t("emptyDesc")
+                                        : t("emptyFilteredDesc")
                                 }
                             />
                         )
@@ -443,8 +440,8 @@ export function MembersManager(
                                                 ? "danger"
                                                 : "success"}>
                                                 {member.disabledAt
-                                                    ? "已禁用"
-                                                    : "正常"}
+                                                    ? t("statusDisabled")
+                                                    : t("statusActive")}
                                             </Label>
                                         </div>
                                         {canManage
@@ -460,9 +457,9 @@ export function MembersManager(
             {addOpen
                 ? (
                     <FormDialog
-                        title="添加成员"
-                        subtitle="按 GitHub 数字 ID 直接授予组织角色；该账号需至少登录过本平台一次。"
-                        confirmLabel="添加成员"
+                        title={t("addMember")}
+                        subtitle={t("addDialogSubtitle")}
+                        confirmLabel={t("addMember")}
                         pending={pending}
                         confirmDisabled={!/^\d+$/.test(githubId.trim())}
                         onCancel={() => {
@@ -482,20 +479,20 @@ export function MembersManager(
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
                             <FormControl disabled={pending}>
-                                <FormControl.Label>GitHub 数字 ID</FormControl.Label>
+                                <FormControl.Label>{t("githubIdLabel")}</FormControl.Label>
                                 <TextInput
                                     block
                                     inputMode="numeric"
-                                    placeholder="例如 12345678"
+                                    placeholder={t("githubIdPlaceholder")}
                                     value={githubId}
                                     onChange={(event) => setGithubId(event.target.value)}
                                 />
                                 <FormControl.Caption>
-                                    GitHub 账号的唯一数值 ID（非用户名），可在 GitHub API 用户信息中查询。
+                                    {t("githubIdCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>角色</FormControl.Label>
+                                <FormControl.Label>{t("roleLabel")}</FormControl.Label>
                                 <Select
                                     block
                                     value={addRole}
@@ -503,12 +500,12 @@ export function MembersManager(
                                 >
                                     {orgRoleValues.map((role) => (
                                         <Select.Option key={role} value={role}>
-                                            {ORG_ROLE_LABELS[role]}
+                                            {tRoles(role)}
                                         </Select.Option>
                                     ))}
                                 </Select>
                                 <FormControl.Caption>
-                                    {ORG_ROLE_DESCRIPTIONS[addRole]}
+                                    {tRoles(roleDescriptionKey(addRole))}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>
@@ -519,9 +516,9 @@ export function MembersManager(
             {roleTarget
                 ? (
                     <FormDialog
-                        title="修改成员角色"
-                        subtitle="调整该成员的显式组织角色；最终权限取显式角色与登录规则授权的较高者。"
-                        confirmLabel="保存角色"
+                        title={t("editRoleTitle")}
+                        subtitle={t("editRoleSubtitle")}
+                        confirmLabel={t("saveRole")}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -539,22 +536,23 @@ export function MembersManager(
                                 : null}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">成员</span>
+                                    <span className="gh-dialog-kv-label">{t("colMember")}</span>
                                     <span className="gh-dialog-kv-value">{roleTarget.name}</span>
                                 </div>
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">邮箱</span>
+                                    <span className="gh-dialog-kv-label">{t("emailLabel")}</span>
                                     <span className="gh-dialog-kv-value">{roleTarget.email}</span>
                                 </div>
                                 <div className="gh-dialog-kv">
-                                    <span className="gh-dialog-kv-label">当前生效角色</span>
+                                    <span
+                                        className="gh-dialog-kv-label">{t("currentEffectiveRole")}</span>
                                     <span className="gh-dialog-kv-value">
                                         <RoleBadge role={roleTarget.effectiveRole}/>
                                     </span>
                                 </div>
                             </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>显式角色</FormControl.Label>
+                                <FormControl.Label>{t("colExplicitRole")}</FormControl.Label>
                                 <Select
                                     block
                                     value={roleValue}
@@ -562,12 +560,12 @@ export function MembersManager(
                                 >
                                     {orgRoleValues.map((role) => (
                                         <Select.Option key={role} value={role}>
-                                            {ORG_ROLE_LABELS[role]}
+                                            {tRoles(role)}
                                         </Select.Option>
                                     ))}
                                 </Select>
                                 <FormControl.Caption>
-                                    {ORG_ROLE_DESCRIPTIONS[roleValue]}
+                                    {tRoles(roleDescriptionKey(roleValue))}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>
@@ -579,11 +577,11 @@ export function MembersManager(
                 ? (
                     <ConfirmDialog
                         title={disableTarget.disabledAt
-                            ? "恢复成员访问"
-                            : "禁用成员访问"}
+                            ? t("restoreAccessTitle")
+                            : t("disableAccessTitle")}
                         confirmLabel={disableTarget.disabledAt
-                            ? "恢复访问"
-                            : "确认禁用"}
+                            ? t("restoreAccessConfirm")
+                            : t("disableAccessConfirm")}
                         confirmButtonType={disableTarget.disabledAt
                             ? "primary"
                             : "danger"}
@@ -603,11 +601,11 @@ export function MembersManager(
                             : null}
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">成员</span>
+                                <span className="gh-dialog-kv-label">{t("colMember")}</span>
                                 <span className="gh-dialog-kv-value">{disableTarget.name}</span>
                             </div>
                             <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">当前角色</span>
+                                <span className="gh-dialog-kv-label">{t("currentRole")}</span>
                                 <span className="gh-dialog-kv-value">
                                     <RoleBadge role={disableTarget.effectiveRole}/>
                                 </span>
@@ -615,8 +613,8 @@ export function MembersManager(
                         </div>
                         <Text>
                             {disableTarget.disabledAt
-                                ? "恢复后，该成员将立即重新获得通过此组织访问管理后台的权限。"
-                                : "禁用后，该成员将无法再通过此组织访问后台（组织内最后一位所有者不可禁用）。"}
+                                ? t("restoreAccessDesc")
+                                : t("disableAccessDesc")}
                         </Text>
                     </ConfirmDialog>
                 )

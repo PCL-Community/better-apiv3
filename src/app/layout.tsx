@@ -6,23 +6,31 @@ import "./globals.css";
 
 import { PrimerProvider } from "@/components/primer-provider";
 import type { Metadata } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
 import React from "react";
 
-export const metadata: Metadata = {
-    title: {
-        default: "better-apiv3",
-        template: "%s | better-apiv3",
-    },
-    description: "多组织项目清单管理平台",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Meta");
+    return {
+        title: {
+            default: "better-apiv3",
+            template: "%s | better-apiv3",
+        },
+        description: t("description"),
+    };
+}
 
 const colorModes = new Set(["auto", "day", "night"]);
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-    const storedColorMode = (
-        await cookies()
-    ).get("color-mode")?.value;
+    const [cookieStore, locale, messages] = await Promise.all([
+        cookies(),
+        getLocale(),
+        getMessages(),
+    ]);
+    const storedColorMode = cookieStore.get("color-mode")?.value;
     const initialColorMode = colorModes.has(storedColorMode ?? "")
         ? (
             storedColorMode as "auto" | "day" | "night"
@@ -31,13 +39,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
     return (
         <html
-            lang="zh-CN"
+            lang={locale}
             className="js-focus-visible"
             data-js-focus-visible=""
             data-color-mode={initialColorMode}
         >
         <body>
-        <PrimerProvider initialColorMode={initialColorMode}>{children}</PrimerProvider>
+        <NextIntlClientProvider locale={locale} messages={messages}>
+            <PrimerProvider initialColorMode={initialColorMode}>{children}</PrimerProvider>
+        </NextIntlClientProvider>
         </body>
         </html>
     );

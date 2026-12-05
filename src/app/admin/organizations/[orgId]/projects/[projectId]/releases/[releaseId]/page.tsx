@@ -10,15 +10,19 @@ import {
 } from "@/modules/projects/service";
 import { getProjectRelease, listVerifiedArtifacts } from "@/modules/releases/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { ReleaseDetailView } from "../release-detail";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "版本详情",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Releases");
+    return {
+        title: t("detailTitle"),
+    };
+}
 
 export default async function ReleaseDetailPage(
     {
@@ -32,7 +36,12 @@ export default async function ReleaseDetailPage(
     },
 ) {
     const { orgId, projectId, releaseId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Releases"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -67,20 +76,20 @@ export default async function ReleaseDetailPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
                 {
-                    label: "版本",
+                    label: t("title"),
                     href: `/admin/organizations/${orgId}/projects/${projectId}/releases`,
                 },
                 { label: release.version },
             ]}
-            title={`版本 ${release.version}`}
+            title={t("detailHeading", { version: release.version })}
         >
             <ReleaseDetailView
                 organizationId={orgId}

@@ -5,15 +5,19 @@ import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject, listProjectTargets } from "@/modules/projects/service";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { TargetManager } from "./target-manager";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-    title: "项目目标",
-};
+export async function generateMetadata(): Promise<Metadata> {
+    const t = await getTranslations("Targets");
+    return {
+        title: t("metaTitle"),
+    };
+}
 
 export default async function TargetsPage(
     {
@@ -23,7 +27,12 @@ export default async function TargetsPage(
     },
 ) {
     const { orgId, projectId } = await params;
-    const session = await requireServerSession();
+    const [session, t, tOrgs, tProjects] = await Promise.all([
+        requireServerSession(),
+        getTranslations("Targets"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -52,16 +61,16 @@ export default async function TargetsPage(
             organizationId={orgId}
             projectId={projectId}
             breadcrumbs={[
-                { label: "组织", href: "/admin" },
+                { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
-                { label: "项目", href: `/admin/organizations/${orgId}/projects` },
+                { label: tProjects("title"), href: `/admin/organizations/${orgId}/projects` },
                 {
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: "目标" },
+                { label: t("title") },
             ]}
-            title="目标"
+            title={t("title")}
         >
             <TargetManager
                 organizationId={orgId}

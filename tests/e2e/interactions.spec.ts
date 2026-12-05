@@ -67,7 +67,7 @@ test("creates a lobby credential and shows the token once", async ({ page }) => 
     await page.getByRole("button", { name: "复制" }).click();
     await expect(page.getByText("凭证已复制")).toBeVisible();
     const tokenBanner = page.getByRole("region", { name: "新凭证只显示一次" });
-    await tokenBanner.getByRole("button", { name: "Dismiss banner" }).click();
+    await tokenBanner.getByRole("button", { name: "关闭提示" }).click();
     await expect(tokenBanner).toHaveCount(0);
 });
 

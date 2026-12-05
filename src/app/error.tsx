@@ -2,6 +2,7 @@
 
 import { AlertIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
@@ -15,6 +16,8 @@ export default function GlobalError(
     },
 ) {
     const router = useRouter();
+    const t = useTranslations("Errors");
+    const tCommon = useTranslations("Common");
 
     useEffect(() => {
         console.error(error);
@@ -28,16 +31,16 @@ export default function GlobalError(
                 </span>
                 <code className="gh-code">{error.digest ?? "ERROR"}</code>
                 <Heading as="h1" variant="medium">
-                    页面加载失败
+                    {t("pageLoadFailed")}
                 </Heading>
                 <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    请求没有完成。可以重试，或者返回后台首页。
+                    {t("pageLoadFailedDesc")}
                 </Text>
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 4 }}>
                     <Button variant="primary" leadingVisual={SyncIcon} onClick={reset}>
-                        重试
+                        {tCommon("retry")}
                     </Button>
-                    <Button onClick={() => router.push("/admin")}>返回后台</Button>
+                    <Button onClick={() => router.push("/admin")}>{tCommon("backToAdmin")}</Button>
                 </div>
             </div>
         </main>

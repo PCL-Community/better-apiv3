@@ -1,11 +1,13 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import type { OrganizationDto } from "@/modules/organizations/schemas";
 import { CopyIcon, GearIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, IconButton, Label, Text, TextInput } from "@primer/react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -18,6 +20,9 @@ export function OrganizationSettingsForm(
         canManage: boolean;
     },
 ) {
+    const t = useTranslations("OrgSettings");
+    const tCommon = useTranslations("Common");
+    const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
     const { showFlash } = useFlash();
     const [name, setName] = useState(organization.name);
@@ -47,12 +52,10 @@ export function OrganizationSettingsForm(
                             body: JSON.stringify({ name: trimmedName }),
                         },
                     );
-                    showFlash("组织名称已更新", "success");
+                    showFlash(t("updatedFlash"), "success");
                     router.refresh();
                 } catch (submitError) {
-                    setError(submitError instanceof Error
-                        ? submitError.message
-                        : "更新失败");
+                    setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
                 } finally {
                     setPending(false);
                 }
@@ -62,75 +65,77 @@ export function OrganizationSettingsForm(
                 ? <Banner variant="critical" title={error}/>
                 : null}
             {!canManage
-                ? <Banner variant="info" title="当前角色仅支持查看组织设置，无法修改"/>
+                ? <Banner variant="info" title={t("readOnlyBanner")}/>
                 : null}
 
             <section className="gh-box">
                 <div className="gh-box-header">
                     <span className="gh-box-title">
                         <GearIcon size={16}/>
-                        <span>基本信息</span>
+                        <span>{t("basicInfo")}</span>
                     </span>
                     {isDirty
-                        ? <Label variant="attention">有未保存的更改</Label>
+                        ? <Label variant="attention">{t("unsavedChanges")}</Label>
                         : null}
                 </div>
                 <div className="gh-box-body">
                     <FormControl disabled={!canManage || pending}>
-                        <FormControl.Label>组织名称</FormControl.Label>
+                        <FormControl.Label>{t("nameLabel")}</FormControl.Label>
                         <TextInput
                             block
                             value={name}
                             maxLength={100}
-                            placeholder="例如 PCL Community"
+                            placeholder={t("namePlaceholder")}
                             onChange={(event) => setName(event.target.value)}
                         />
                         <FormControl.Caption>
-                            展示在后台顶部切换器与组织页面标题中（最多 100 字）。
+                            {t("nameCaption")}
                         </FormControl.Caption>
                     </FormControl>
 
                     <div className="gh-dialog-summary">
                         <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">组织标识（slug）</span>
+                            <span className="gh-dialog-kv-label">{t("slugLabel")}</span>
                             <span
                                 className="gh-dialog-kv-value"
                                 style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                             >
                                 <code className="gh-code">{organization.slug}</code>
                                 <IconButton
-                                    aria-label="复制组织 slug"
-                                    title="复制 slug"
+                                    aria-label={t("copySlugAriaLabel")}
+                                    title={t("copySlugTitle")}
                                     icon={CopyIcon}
                                     size="small"
                                     variant="invisible"
                                     onClick={async () => {
                                         if (await copyText(organization.slug)) {
-                                            showFlash("slug 已复制", "success");
+                                            showFlash(t("slugCopiedFlash"), "success");
                                         } else {
-                                            showFlash("复制失败，请允许剪贴板权限后重试", "danger");
+                                            showFlash(tCommon("copyFailed"), "danger");
                                         }
                                     }}
                                 />
                             </span>
                         </div>
                         <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">权限策略版本</span>
+                            <span className="gh-dialog-kv-label">{t("policyVersionLabel")}</span>
                             <span className="gh-dialog-kv-value">
                                 <code className="gh-code">v{organization.policyVersion}</code>
                             </span>
                         </div>
                     </div>
                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        组织标识（slug）用于公开接口前缀 <code
-                        className="gh-code">/v3/{organization.slug}/…</code>，创建后不可修改。
+                        {t.rich("slugHint", {
+                            slug: organization.slug,
+                            code: (chunks) => <code className="gh-code">{chunks}</code>,
+                        })}
                     </Text>
                 </div>
                 {canManage
                     ? (
                         <div className="gh-box-footer">
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                保存后立即生效并写入组织审计日志。
+                                {t("saveHint")}
                             </Text>
                             <Button
                                 type="submit"
@@ -139,7 +144,7 @@ export function OrganizationSettingsForm(
                                 disabled={disabled}
                                 loading={pending}
                             >
-                                保存设置
+                                {t("saveButton")}
                             </Button>
                         </div>
                     )
