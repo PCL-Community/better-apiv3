@@ -1,17 +1,18 @@
 # better-apiv3
 
-P1 core skeleton for a multi-organization project manifest management platform. Includes a Next.js
-admin UI, Better Auth GitHub sign-in, organization and member roles, auditing, Hono API, OpenAPI 3.1
-documentation, and local development infrastructure.
+Multi-organization project and release management platform. Includes a Primer-based Next.js admin
+UI, Better Auth GitHub sign-in, organization and project roles, announcements, lobby status, storage
+mirrors, release artifacts, presigned multipart uploads, persistent jobs, and OpenAPI 3.1 docs.
 
 ## Tech Stack
 
 * Next.js 16.5, React 19, TypeScript 5.9
-* Tailwind CSS 4, shadcn/ui (Radix)
+* Primer React, Primer Primitives
 * Hono 4, `@hono/zod-openapi`, Zod 4
 * PostgreSQL 18, Drizzle ORM, drizzle-kit
 * Better Auth 1.7, GitHub OAuth
-* pino, Vitest, GitHub Actions
+* S3-compatible object storage, BullMQ, Redis
+* pino, Vitest, Playwright, GitHub Actions
 * Dev environment: podman + podman-compose, PostgreSQL, Redis, SeaweedFS
 
 ## Prerequisites
@@ -39,12 +40,14 @@ podman-compose up -d
 cp .env.example .env.local
 # Fill in BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, BOOTSTRAP_OWNER_GITHUB_ID
 
-# 3. Install dependencies and run migrations
+# 3. Install dependencies, run migrations, initialize buckets and CORS
 bun install
 bun run db:migrate
+bun run storage:init
 
-# 4. Start the dev server
+# 4. Start the dev server and worker in separate terminals
 bun run dev
+bun run worker
 
 ```
 
@@ -81,6 +84,9 @@ and does not automatically make the first person who signs in an admin.
 | `bun run db:reset-test`           | Reset and migrate the test database                     |
 | `bun run openapi:export`          | Export `openapi/public.json` and `openapi/admin.json`   |
 | `bun run bootstrap:owner`         | Create an organization and grant the initial Owner role |
+| `bun run worker`                  | Start the background job worker                         |
+| `bun run worker:build`            | Build the worker for production                         |
+| `bun run storage:init`            | Create S3 buckets and configure CORS                    |
 | `bun run infra:up` / `infra:down` | Start or stop local infrastructure                      |
 
 ## API and Docs
@@ -116,12 +122,13 @@ Admin API errors consistently use `application/problem+json` and include `code` 
 ```text
 src/
   app/                      Pages and thin Route Handlers
-  components/               shadcn/ui and shared components
-  infrastructure/           env, db, auth, and HTTP adapter layers
-  modules/                  access, organizations, audit
+  components/               Primer admin shell and shared components
+  infrastructure/           env, db, auth, HTTP, storage, and Redis adapters
+  modules/                  access, organizations, projects, announcements, lobby, mirrors, releases, jobs, audit
   server/                   Hono public/admin apps and OpenAPI setup
   proxy.ts                  Sign-in cookie routing only
-scripts/                    bootstrap, migrations, OpenAPI export
+worker/                     BullMQ dispatcher and job processors
+scripts/                    bootstrap, migrations, storage init, OpenAPI export
 tests/                      Unit and integration tests
 drizzle/                    SQL migrations
 openapi/                    Exported OpenAPI specs
@@ -131,7 +138,9 @@ openapi/                    Exported OpenAPI specs
 ## Testing
 
 Integration tests run against a real PostgreSQL instance. `bun run test` resets the database pointed
-to by `TEST_DATABASE_URL` and applies migrations.
+to by `TEST_DATABASE_URL` and applies migrations. End-to-end tests start Next.js and the worker
+through Playwright. Release uploads additionally need Redis, SeaweedFS/MinIO, and a reachable
+`BSPATCH_PATH` for patch verification.
 
 ```bash
 bun run test
@@ -140,9 +149,10 @@ bun run test
 
 ## Current Scope
 
-P1 covers only infrastructure, authentication, organizations/members/roles, auditing, the Hono API,
-and OpenAPI. Uploads, diffs, manifest releases, deployments, announcements, lobby, workers, Redis
-business caching, and production deployment are out of scope for this phase.
+P3 covers organizations, projects, targets, channels, announcements, lobby status, mirrors, release
+artifacts, presigned multipart uploads, upload verification and promotion, persistent jobs with SSE,
+external bsdiff patch verification, and FTP/HTTP mirror sync.
 
-Manifest format compatibility belongs to the output layer of a later release module and is not a
-core model constraint of `apiv3`.
+Manifest generation, signing, deployment, withdrawal, APIv2 projection, and diff generation belong
+to
+P4 and are not implemented yet.

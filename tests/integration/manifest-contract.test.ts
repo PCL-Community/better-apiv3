@@ -36,7 +36,8 @@ async function seedProject() {
         projectId: project.id,
         platform: "windows",
         arch: "x64",
-        package: "portable",
+        packageFormat: "portable",
+        delivery: "direct",
         label: "Windows x64 便携版",
     });
     return project;
@@ -94,12 +95,12 @@ describe("manifest contract", () => {
             organization: { slug: string };
             project: { slug: string };
             channels: Array<{ slug: string }>;
-            targets: Array<{ package: string }>;
+            targets: Array<{ packageFormat: string }>;
         };
         expect(body.organization.slug).toBe(ORG_SLUG);
         expect(body.project.slug).toBe(PROJECT_SLUG);
         expect(body.channels.map((item) => item.slug)).toEqual(["stable"]);
-        expect(body.targets.map((item) => item.package)).toEqual(["portable"]);
+        expect(body.targets.map((item) => item.packageFormat)).toEqual(["portable"]);
 
         const etag = response.headers.get("etag");
         expect(etag).toBeTruthy();

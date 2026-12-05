@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+    boolean,
     check,
     foreignKey,
     index,
@@ -7,6 +8,7 @@ import {
     jsonb,
     pgEnum,
     pgTable,
+    primaryKey,
     text,
     timestamp,
     uniqueIndex,
@@ -14,12 +16,14 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { organizations } from "./app";
-import { archValues, platformValues } from "./enums";
+import { archValues, deliveryValues, platformValues, signatureSchemeValues } from "./enums";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
 export const platform = pgEnum("platform", platformValues);
 export const arch = pgEnum("arch", archValues);
+export const delivery = pgEnum("delivery", deliveryValues);
+export const signatureScheme = pgEnum("signature_scheme", signatureSchemeValues);
 
 export const projects = pgTable(
     "projects",
@@ -76,7 +80,9 @@ export const projectTargets = pgTable(
         projectId: uuid("project_id").notNull(),
         platform: platform("platform").notNull(),
         arch: arch("arch").notNull(),
-        package: text("package").notNull(),
+        packageFormat: text("package").notNull(),
+        delivery: delivery("delivery").default("direct").notNull(),
+        patchSupported: boolean("patch_supported").default(true).notNull(),
         label: text("label"),
         createdAt: timestampColumn("created_at").defaultNow().notNull(),
     },
@@ -85,7 +91,8 @@ export const projectTargets = pgTable(
             table.projectId,
             table.platform,
             table.arch,
-            table.package,
+            table.packageFormat,
+            table.delivery,
         ),
         index("project_targets_project_idx").on(table.projectId),
         foreignKey({
@@ -93,7 +100,7 @@ export const projectTargets = pgTable(
             foreignColumns: [projects.organizationId, projects.id],
             name: "project_targets_project_fk",
         }).onDelete("cascade"),
-        check("project_targets_package_format", sql`${table.package}
+        check("project_targets_package_format", sql`${table.packageFormat}
         ~ '^[a-z0-9][a-z0-9-]{0,31}$'`),
     ],
 );
@@ -109,7 +116,6 @@ export const channels = pgTable(
         currentDeploymentId: uuid("current_deployment_id"),
         revision: integer("revision").default(0).notNull(),
         signaturePolicy: text("signature_policy").default("manifest").notNull(),
-        signatureScheme: text("signature_scheme").default("minisign").notNull(),
         createdAt: timestampColumn("created_at").defaultNow().notNull(),
         updatedAt: timestampColumn("updated_at")
             .defaultNow()
@@ -131,6 +137,25 @@ export const channels = pgTable(
     ],
 );
 
+export const channelSignatureRequirements = pgTable(
+    "channel_signature_requirements",
+    {
+        channelId: uuid("channel_id")
+            .notNull()
+            .references(() => channels.id, { onDelete: "cascade" }),
+        scheme: signatureScheme("scheme").notNull(),
+        required: boolean("required").default(true).notNull(),
+        minKeyCount: integer("min_key_count").default(1).notNull(),
+        createdAt: timestampColumn("created_at").defaultNow().notNull(),
+    },
+    (table) => [
+        primaryKey({ columns: [table.channelId, table.scheme] }),
+        check("channel_signature_requirements_min_keys", sql`${table.minKeyCount}
+        > 0`),
+    ],
+);
+
 export type Project = typeof projects.$inferSelect;
 export type ProjectTarget = typeof projectTargets.$inferSelect;
 export type Channel = typeof channels.$inferSelect;
+export type ChannelSignatureRequirement = typeof channelSignatureRequirements.$inferSelect;

@@ -14,6 +14,15 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
       postgres:
         image: postgres:18-alpine
         env:
@@ -34,6 +43,15 @@ jobs:
       BETTER_AUTH_SECRET: ci-only-secret-value-32-bytes-long
       DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
       TEST_DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
+      REDIS_URL: redis://127.0.0.1:6379
+      S3_ENDPOINT: http://127.0.0.1:8333
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: updates-test
+      S3_ACCESS_KEY_ID: devaccess
+      S3_SECRET_ACCESS_KEY: devsecret
+      S3_FORCE_PATH_STYLE: "true"
+      BSPATCH_PATH: bspatch
       GITHUB_CLIENT_ID: ci-client-id
       GITHUB_CLIENT_SECRET: ci-client-secret
       BOOTSTRAP_OWNER_GITHUB_ID: "116699482"
@@ -49,6 +67,27 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Install bspatch
+        run: sudo apt-get update && sudo apt-get install -y bsdiff
+
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs \
+            -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=devaccess \
+            -e AWS_SECRET_ACCESS_KEY=devsecret \
+            -e S3_BUCKET=updates-test \
+            chrislusf/seaweedfs:4.56 mini -dir=/data
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8333 || true)
+            if [ "$code" != "000" ]; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Initialize storage
+        run: bun run storage:init
 
       - name: Typecheck
         run: bun run typecheck

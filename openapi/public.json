@@ -113,8 +113,18 @@
                                         "universal"
                                     ]
                                 },
-                                "package": {
+                                "packageFormat": {
                                     "type": "string"
+                                },
+                                "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                        "direct",
+                                        "package_repo"
+                                    ]
+                                },
+                                "patchSupported": {
+                                    "type": "boolean"
                                 },
                                 "label": {
                                     "type": [
@@ -126,7 +136,9 @@
                             "required": [
                                 "platform",
                                 "arch",
-                                "package",
+                                "packageFormat",
+                                "delivery",
+                                "patchSupported",
                                 "label"
                             ]
                         }

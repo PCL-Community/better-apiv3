@@ -1,0 +1,500 @@
+import { getDb } from "@/infrastructure/db";
+import { artifacts, deltaPatches, uploadSessions } from "@/infrastructure/db/schema";
+import { getEnv } from "@/infrastructure/env";
+import { ApiError } from "@/infrastructure/http/errors";
+import { getLogger } from "@/infrastructure/http/logger";
+import { stagingKey as buildStagingKey } from "@/infrastructure/storage/keys";
+import {
+    abortMultipartUpload,
+    completeMultipartUpload,
+    createMultipartUpload,
+    deleteObject,
+    getStagingBucket,
+    isStorageConfigured,
+    presignUploadParts,
+} from "@/infrastructure/storage/s3";
+
+import { createJob } from "@/modules/jobs/service";
+import { requireProjectRole } from "@/modules/projects/service";
+import type { z } from "@hono/zod-openapi";
+import { and, eq, sql } from "drizzle-orm";
+import type { CompleteUploadSchema, CreateUploadSessionSchema, UploadSessionDto } from "./schemas";
+
+type CompleteUploadInput = z.infer<typeof CompleteUploadSchema>;
+type CreateUploadSessionInput = z.infer<typeof CreateUploadSessionSchema>;
+
+function toSessionDto(session: typeof uploadSessions.$inferSelect): UploadSessionDto {
+    return {
+        id: session.id,
+        purpose: session.purpose,
+        state: session.state,
+        fileName: session.fileName,
+        size: session.declaredSize,
+        sha256: session.declaredSha256,
+        partSize: session.partSize,
+        partCount: session.partCount,
+        expiresAt: session.expiresAt.toISOString(),
+        createdAt: session.createdAt.toISOString(),
+    };
+}
+
+function storageUnavailable(): never {
+    throw ApiError.unavailable("STORAGE_UNAVAILABLE", "对象存储暂时不可用");
+}
+
+export async function createUploadSession(input: {
+    userId: string;
+    organizationId: string;
+    projectId: string;
+    body: CreateUploadSessionInput;
+    requestId: string | null;
+}) {
+    const db = getDb();
+    await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor", db);
+    if (!isStorageConfigured()) {
+        storageUnavailable();
+    }
+
+    const env = getEnv();
+    const partSize = env.UPLOAD_PART_SIZE_BYTES;
+    const purpose = input.body.purpose;
+
+    let fileName: string;
+    let size: number;
+    let sha256: string;
+    let artifactId: string | null = null;
+    let patchId: string | null = null;
+
+    if (purpose === "artifact") {
+        const [artifact] = await db
+            .select()
+            .from(artifacts)
+            .where(
+                and(
+                    eq(artifacts.organizationId, input.organizationId),
+                    eq(artifacts.projectId, input.projectId),
+                    eq(artifacts.id, input.body.artifactId!),
+                ),
+            )
+            .limit(1);
+        if (!artifact) {
+            throw ApiError.notFound("ARTIFACT_NOT_FOUND", "产物不存在");
+        }
+        if (artifact.state !== "pending_upload" && artifact.state !== "rejected") {
+            throw ApiError.conflict("ARTIFACT_NOT_UPLOADABLE", "产物已经上传或正在验证");
+        }
+        fileName = artifact.fileName;
+        size = artifact.declaredSize;
+        sha256 = artifact.declaredSha256;
+        artifactId = artifact.id;
+    } else {
+        const [patch] = await db
+            .select()
+            .from(deltaPatches)
+            .where(
+                and(
+                    eq(deltaPatches.organizationId, input.organizationId),
+                    eq(deltaPatches.projectId, input.projectId),
+                    eq(deltaPatches.id, input.body.patchId!),
+                ),
+            )
+            .limit(1);
+        if (!patch) {
+            throw ApiError.notFound("PATCH_NOT_FOUND", "补丁不存在");
+        }
+        if (patch.state !== "pending_upload" && patch.state !== "rejected") {
+            throw ApiError.conflict("PATCH_NOT_UPLOADABLE", "补丁已经上传或正在验证");
+        }
+        fileName = patch.fileName;
+        size = patch.size;
+        sha256 = patch.declaredSha256;
+        patchId = patch.id;
+    }
+
+    const existing = await db
+        .select()
+        .from(uploadSessions)
+        .where(
+            and(
+                eq(uploadSessions.projectId, input.projectId),
+                ...(
+                    artifactId
+                        ? [eq(uploadSessions.artifactId, artifactId)]
+                        : [eq(uploadSessions.patchId, patchId!)]
+                ),
+                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+            ),
+        )
+        .limit(1);
+    const active = existing[0] && existing[0].expiresAt > new Date()
+        ? existing[0]
+        : null;
+    if (existing[0] && !active) {
+        if (existing[0].multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: existing[0].stagingBucket,
+                key: existing[0].stagingKey,
+                uploadId: existing[0].multipartUploadId,
+            });
+        }
+        await db
+            .update(uploadSessions)
+            .set({ state: "expired", updatedAt: new Date() })
+            .where(eq(uploadSessions.id, existing[0].id));
+        await deleteObject({
+            bucket: existing[0].stagingBucket,
+            key: existing[0].stagingKey,
+        });
+    }
+    if (active) {
+        return {
+            session: toSessionDto(active),
+            upload: {
+                mode: env.UPLOAD_MODE,
+                uploadId: active.multipartUploadId,
+                parts: active.multipartUploadId
+                    ? await presignUploadParts({
+                        bucket: active.stagingBucket,
+                        key: active.stagingKey,
+                        uploadId: active.multipartUploadId,
+                        partNumbers: Array.from(
+                            { length: active.partCount },
+                            (_, index) => index + 1,
+                        ),
+                        expiresIn: env.UPLOAD_URL_TTL_SECONDS,
+                    })
+                    : [],
+            },
+        };
+    }
+
+    const partCount = Math.max(1, Math.ceil(size / partSize));
+    if (partCount > 64) {
+        throw ApiError.badRequest("UPLOAD_TOO_LARGE", "文件超过单次上传的分片上限");
+    }
+
+    const sessionId = crypto.randomUUID();
+    const stagingKey = buildStagingKey({
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+        sessionId,
+    });
+    const stagingBucket = getStagingBucket();
+    let multipartUploadId: string | null = null;
+    if (env.UPLOAD_MODE === "presigned") {
+        try {
+            multipartUploadId = await createMultipartUpload({
+                bucket: stagingBucket,
+                key: stagingKey,
+                contentType: "application/octet-stream",
+                metadata: {
+                    "organization-id": input.organizationId,
+                    "project-id": input.projectId,
+                    "session-id": sessionId,
+                },
+            });
+        } catch (error) {
+            getLogger().error({ err: error }, "failed to create multipart upload");
+            storageUnavailable();
+        }
+    }
+
+    try {
+        const created = await db.transaction(async (tx) => {
+            const [session] = await tx
+                .insert(uploadSessions)
+                .values({
+                    id: sessionId,
+                    organizationId: input.organizationId,
+                    projectId: input.projectId,
+                    purpose,
+                    artifactId,
+                    patchId,
+                    fileName,
+                    declaredSize: size,
+                    declaredSha256: sha256,
+                    stagingBucket,
+                    stagingKey,
+                    multipartUploadId,
+                    partSize,
+                    partCount,
+                    expiresAt: new Date(Date.now() + env.UPLOAD_SESSION_TTL_SECONDS * 1000),
+                    createdBy: input.userId,
+                })
+                .returning();
+            if (!session) {
+                throw new Error("Failed to create upload session");
+            }
+            return session;
+        });
+
+        return {
+            session: toSessionDto(created),
+            upload: {
+                mode: env.UPLOAD_MODE,
+                uploadId: created.multipartUploadId,
+                parts: created.multipartUploadId
+                    ? await presignUploadParts({
+                        bucket: created.stagingBucket,
+                        key: created.stagingKey,
+                        uploadId: created.multipartUploadId,
+                        partNumbers: Array.from(
+                            { length: created.partCount },
+                            (_, index) => index + 1,
+                        ),
+                        expiresIn: env.UPLOAD_URL_TTL_SECONDS,
+                    })
+                    : [],
+            },
+        };
+    } catch (error) {
+        if (multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: stagingBucket,
+                key: stagingKey,
+                uploadId: multipartUploadId,
+            });
+        }
+        throw error;
+    }
+}
+
+export async function getUploadSession(
+    userId: string,
+    organizationId: string,
+    projectId: string,
+    sessionId: string,
+) {
+    await requireProjectRole(userId, organizationId, projectId, "viewer");
+    const [session] = await getDb()
+        .select()
+        .from(uploadSessions)
+        .where(
+            and(
+                eq(uploadSessions.organizationId, organizationId),
+                eq(uploadSessions.projectId, projectId),
+                eq(uploadSessions.id, sessionId),
+            ),
+        )
+        .limit(1);
+    if (!session) {
+        throw ApiError.notFound("UPLOAD_SESSION_NOT_FOUND", "上传会话不存在");
+    }
+    return session;
+}
+
+export async function getUploadPartUrls(input: {
+    userId: string;
+    organizationId: string;
+    projectId: string;
+    sessionId: string;
+    partNumbers: number[];
+}) {
+    const session = await getUploadSession(
+        input.userId,
+        input.organizationId,
+        input.projectId,
+        input.sessionId,
+    );
+    if (session.state !== "created" && session.state !== "uploading") {
+        throw ApiError.conflict("UPLOAD_SESSION_NOT_ACTIVE", "上传会话已结束");
+    }
+    if (session.expiresAt <= new Date()) {
+        throw ApiError.conflict("UPLOAD_SESSION_EXPIRED", "上传会话已过期");
+    }
+    if (!session.multipartUploadId) {
+        return [];
+    }
+    return presignUploadParts({
+        bucket: session.stagingBucket,
+        key: session.stagingKey,
+        uploadId: session.multipartUploadId,
+        partNumbers: input.partNumbers,
+        expiresIn: getEnv().UPLOAD_URL_TTL_SECONDS,
+    });
+}
+
+export async function completeUploadSession(input: {
+    userId: string;
+    organizationId: string;
+    projectId: string;
+    sessionId: string;
+    body: CompleteUploadInput;
+    requestId: string | null;
+}) {
+    const db = getDb();
+    await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor", db);
+    return db.transaction(async (tx) => {
+        const [session] = await tx
+            .select()
+            .from(uploadSessions)
+            .where(
+                and(
+                    eq(uploadSessions.organizationId, input.organizationId),
+                    eq(uploadSessions.projectId, input.projectId),
+                    eq(uploadSessions.id, input.sessionId),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!session) {
+            throw ApiError.notFound("UPLOAD_SESSION_NOT_FOUND", "上传会话不存在");
+        }
+        if (session.state === "completed") {
+            throw ApiError.conflict("UPLOAD_ALREADY_COMPLETED", "上传会话已经完成");
+        }
+        if (session.state !== "created" && session.state !== "uploading") {
+            throw ApiError.conflict("UPLOAD_SESSION_NOT_ACTIVE", "上传会话已结束");
+        }
+        if (session.expiresAt <= new Date()) {
+            throw ApiError.conflict("UPLOAD_SESSION_EXPIRED", "上传会话已过期");
+        }
+        if (session.multipartUploadId && !input.body.parts) {
+            throw ApiError.badRequest("UPLOAD_PARTS_REQUIRED", "缺少分片 ETag 列表");
+        }
+        if (session.multipartUploadId) {
+            const parts = input.body.parts ?? [];
+            const partNumbers = new Set(parts.map((part) => part.partNumber));
+            if (partNumbers.size !== parts.length) {
+                throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片编号重复");
+            }
+            if (parts.length !== session.partCount) {
+                throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片数量不匹配");
+            }
+            await completeMultipartUpload({
+                bucket: session.stagingBucket,
+                key: session.stagingKey,
+                uploadId: session.multipartUploadId,
+                parts,
+            });
+        }
+
+        const now = new Date();
+        if (session.artifactId) {
+            await tx
+                .update(artifacts)
+                .set({
+                    state: "verifying",
+                    stagingKey: session.stagingKey,
+                    errorCode: null,
+                    updatedAt: now,
+                })
+                .where(eq(artifacts.id, session.artifactId));
+            const job = await createJob(tx, {
+                organizationId: input.organizationId,
+                projectId: input.projectId,
+                kind: "verify_artifact",
+                payload: { artifactId: session.artifactId },
+                createdBy: input.userId,
+            });
+            await tx
+                .update(uploadSessions)
+                .set({ state: "completed", completedAt: now, updatedAt: now })
+                .where(eq(uploadSessions.id, session.id));
+            return { session: toSessionDto({ ...session, state: "completed" }), job };
+        }
+
+        await tx
+            .update(deltaPatches)
+            .set({
+                state: "verifying",
+                stagingKey: session.stagingKey,
+                errorCode: null,
+                updatedAt: now,
+            })
+            .where(eq(deltaPatches.id, session.patchId!));
+        const job = await createJob(tx, {
+            organizationId: input.organizationId,
+            projectId: input.projectId,
+            kind: "verify_delta",
+            payload: { patchId: session.patchId },
+            createdBy: input.userId,
+        });
+        await tx
+            .update(uploadSessions)
+            .set({ state: "completed", completedAt: now, updatedAt: now })
+            .where(eq(uploadSessions.id, session.id));
+        return { session: toSessionDto({ ...session, state: "completed" }), job };
+    });
+}
+
+export async function abortUploadSession(input: {
+    userId: string;
+    organizationId: string;
+    projectId: string;
+    sessionId: string;
+    requestId: string | null;
+}) {
+    const db = getDb();
+    await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor", db);
+    await db.transaction(async (tx) => {
+        const [session] = await tx
+            .select()
+            .from(uploadSessions)
+            .where(
+                and(
+                    eq(uploadSessions.organizationId, input.organizationId),
+                    eq(uploadSessions.projectId, input.projectId),
+                    eq(uploadSessions.id, input.sessionId),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!session) {
+            throw ApiError.notFound("UPLOAD_SESSION_NOT_FOUND", "上传会话不存在");
+        }
+        if (session.state === "completed" || session.state === "aborted") {
+            return;
+        }
+        if (session.multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: session.stagingBucket,
+                key: session.stagingKey,
+                uploadId: session.multipartUploadId,
+            });
+        }
+        await tx
+            .update(uploadSessions)
+            .set({ state: "aborted", abortedAt: new Date(), updatedAt: new Date() })
+            .where(eq(uploadSessions.id, session.id));
+        await deleteObject({ bucket: session.stagingBucket, key: session.stagingKey });
+    });
+}
+
+export async function cleanupExpiredSessions(limit = 25): Promise<number> {
+    const db = getDb();
+    const rows = await db
+        .select()
+        .from(uploadSessions)
+        .where(
+            and(
+                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.expiresAt} < now()`,
+            ),
+        )
+        .limit(limit);
+    let cleaned = 0;
+    for (const session of rows) {
+        if (session.multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: session.stagingBucket,
+                key: session.stagingKey,
+                uploadId: session.multipartUploadId,
+            });
+        }
+        await db
+            .update(uploadSessions)
+            .set({ state: "expired", updatedAt: new Date() })
+            .where(eq(uploadSessions.id, session.id));
+        await deleteObject({ bucket: session.stagingBucket, key: session.stagingKey });
+        cleaned += 1;
+    }
+    return cleaned;
+}
+
+export async function markSessionUploading(sessionId: string): Promise<void> {
+    await getDb()
+        .update(uploadSessions)
+        .set({ state: "uploading", updatedAt: new Date() })
+        .where(and(eq(uploadSessions.id, sessionId), eq(uploadSessions.state, "created")));
+}

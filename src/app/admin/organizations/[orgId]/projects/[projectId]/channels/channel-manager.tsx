@@ -9,16 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ChannelDto } from "@/modules/projects/schemas";
 import { PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
-import {
-    Banner,
-    Button,
-    FormControl,
-    IconButton,
-    Label,
-    Select,
-    Text,
-    TextInput,
-} from "@primer/react";
+import { Banner, Button, FormControl, IconButton, Label, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -43,7 +34,6 @@ export function ChannelManager(
     const [name, setName] = useState("");
     const [editChannel, setEditChannel] = useState<ChannelDto | null>(null);
     const [editName, setEditName] = useState("");
-    const [editScheme, setEditScheme] = useState("minisign");
     const [deleteChannel, setDeleteChannel] = useState<ChannelDto | null>(null);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -87,7 +77,7 @@ export function ChannelManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/channels/${editChannel.id}`,
                 {
                     method: "PATCH",
-                    body: JSON.stringify({ name: editName.trim(), signatureScheme: editScheme }),
+                    body: JSON.stringify({ name: editName.trim() }),
                 },
             );
             showFlash("频道已更新", "success");
@@ -139,12 +129,12 @@ export function ChannelManager(
         },
         {
             id: "signature",
-            header: "签名",
-            renderCell: (channel) => (
+            header: "必需签名",
+            renderCell: () => (
                 <span style={{ display: "inline-flex", gap: 6 }}>
-          <Label variant="secondary">{channel.signaturePolicy}</Label>
-          <Label variant="accent">{channel.signatureScheme}</Label>
-        </span>
+                    <Label variant="accent">ML-DSA-87</Label>
+                    <Label variant="accent">RSA-4096</Label>
+                </span>
             ),
         },
         {
@@ -186,7 +176,6 @@ export function ChannelManager(
               onClick={() => {
                   setEditChannel(channel);
                   setEditName(channel.name);
-                  setEditScheme(channel.signatureScheme);
                   setError(null);
               }}
           />
@@ -311,17 +300,6 @@ export function ChannelManager(
                                     value={editName}
                                     onChange={(event) => setEditName(event.target.value)}
                                 />
-                            </FormControl>
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>签名方案</FormControl.Label>
-                                <Select
-                                    block
-                                    value={editScheme}
-                                    onChange={(event) => setEditScheme(event.target.value)}
-                                >
-                                    <Select.Option value="minisign">minisign</Select.Option>
-                                    <Select.Option value="gpg">gpg</Select.Option>
-                                </Select>
                             </FormControl>
                         </div>
                     </FormDialog>

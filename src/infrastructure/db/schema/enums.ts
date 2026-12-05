@@ -13,5 +13,53 @@ export type Arch = (typeof archValues)[number];
 export const announcementStateValues = ["draft", "published", "archived"] as const;
 export type AnnouncementState = (typeof announcementStateValues)[number];
 
-export const mirrorKindValues = ["s3", "ftp", "http"] as const;
+export const mirrorKindValues = ["ftp", "http"] as const;
 export type MirrorKind = (typeof mirrorKindValues)[number];
+
+export const deliveryValues = ["direct", "package_repo"] as const;
+export type Delivery = (typeof deliveryValues)[number];
+
+export const artifactFormatValues = ["single_file", "zip_single_file", "tar_gz"] as const;
+export type ArtifactFormat = (typeof artifactFormatValues)[number];
+
+export const releaseStateValues = ["draft", "processing", "ready", "failed"] as const;
+export type ReleaseState = (typeof releaseStateValues)[number];
+
+export const artifactStateValues = [
+    "pending_upload",
+    "verifying",
+    "verified",
+    "rejected",
+] as const;
+export type ArtifactState = (typeof artifactStateValues)[number];
+
+export const uploadPurposeValues = ["artifact", "patch"] as const;
+export type UploadPurpose = (typeof uploadPurposeValues)[number];
+
+export const uploadSessionStateValues = [
+    "created",
+    "uploading",
+    "completing",
+    "completed",
+    "aborted",
+    "expired",
+    "failed",
+] as const;
+export type UploadSessionState = (typeof uploadSessionStateValues)[number];
+
+export const jobKindValues = [
+    "verify_artifact",
+    "verify_delta",
+    "mirror_object",
+    "cleanup_upload_sessions",
+] as const;
+export type JobKind = (typeof jobKindValues)[number];
+
+export const jobStateValues = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+export type JobState = (typeof jobStateValues)[number];
+
+export const mirrorStateValues = ["pending", "syncing", "ready", "failed"] as const;
+export type MirrorState = (typeof mirrorStateValues)[number];
+
+export const signatureSchemeValues = ["ml-dsa-87", "rsa-4096"] as const;
+export type SignatureScheme = (typeof signatureSchemeValues)[number];

@@ -16,7 +16,7 @@ import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-type MirrorKind = "s3" | "ftp" | "http";
+type MirrorKind = "ftp" | "http";
 
 type FormState = {
     name: string;
@@ -352,7 +352,7 @@ export function MirrorManager({
                     data={mirrors}
                     columns={columns}
                     emptyTitle="还没有镜像"
-                    emptyDescription="添加一个 S3、FTP 或 HTTP 镜像源。"
+                    emptyDescription="添加一个 FTP 或 HTTP 镜像源。"
                 />
             </div>
 
@@ -415,7 +415,6 @@ export function MirrorManager({
                                             })
                                         }
                                     >
-                                        <Select.Option value="s3">S3</Select.Option>
                                         <Select.Option value="ftp">FTP</Select.Option>
                                         <Select.Option value="http">HTTP</Select.Option>
                                     </Select>

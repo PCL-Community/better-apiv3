@@ -4,6 +4,7 @@ const ORG_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const PROJECT_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 const SERVICE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ANNOUNCEMENT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const RELEASE_ID = "99999999-9999-4999-8999-999999999999";
 
 const routes = [
     { name: "organizations", path: "/admin", scope: "global" },
@@ -25,6 +26,16 @@ const routes = [
     {
         name: "channels",
         path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels`,
+        scope: "project",
+    },
+    {
+        name: "releases",
+        path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
+        scope: "project",
+    },
+    {
+        name: "release-detail",
+        path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases/${RELEASE_ID}`,
         scope: "project",
     },
     {
@@ -66,6 +77,7 @@ const listRoutes = new Set([
     "targets",
     "channels",
     "announcements",
+    "releases",
     "lobby",
     "mirrors",
 ]);
@@ -81,6 +93,8 @@ const shortRoutes = new Set([
     "targets",
     "channels",
     "announcements",
+    "releases",
+    "release-detail",
     "lobby",
     "mirrors",
     "project-settings",

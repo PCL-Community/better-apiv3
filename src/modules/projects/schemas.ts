@@ -1,4 +1,4 @@
-import { archValues, platformValues } from "@/infrastructure/db/schema/enums";
+import { archValues, deliveryValues, platformValues } from "@/infrastructure/db/schema/enums";
 import { LocaleSchema } from "@/infrastructure/i18n/schemas";
 import { z } from "@hono/zod-openapi";
 
@@ -18,6 +18,7 @@ const packageSchema = z
 
 export const PlatformSchema = z.enum(platformValues).openapi("Platform");
 export const ArchSchema = z.enum(archValues).openapi("Arch");
+export const DeliverySchema = z.enum(deliveryValues).openapi("Delivery");
 
 export const ProjectSchema = z
     .object({
@@ -48,7 +49,9 @@ export const TargetSchema = z
         projectId: z.uuid(),
         platform: PlatformSchema,
         arch: ArchSchema,
-        package: z.string(),
+        packageFormat: z.string(),
+        delivery: DeliverySchema,
+        patchSupported: z.boolean(),
         label: z.string().nullable(),
         createdAt: z.iso.datetime(),
     })
@@ -70,7 +73,6 @@ export const ChannelSchema = z
         currentDeploymentId: z.uuid().nullable(),
         revision: z.number().int(),
         signaturePolicy: z.string(),
-        signatureScheme: z.string(),
         createdAt: z.iso.datetime(),
         updatedAt: z.iso.datetime(),
     })
@@ -132,8 +134,28 @@ export const CreateTargetSchema = z
     .object({
         platform: PlatformSchema,
         arch: ArchSchema,
-        package: packageSchema,
+        packageFormat: packageSchema,
+        delivery: DeliverySchema.optional(),
+        patchSupported: z.boolean().optional(),
         label: z.string().trim().min(1).max(80).optional(),
+    })
+    .superRefine((value, ctx) => {
+        const delivery = value.delivery ?? "direct";
+        const isRepoPackage = value.packageFormat === "deb" || value.packageFormat === "rpm";
+        if (isRepoPackage && delivery !== "package_repo") {
+            ctx.addIssue({
+                code: "custom",
+                path: ["delivery"],
+                message: "deb/rpm 目标必须使用 package_repo",
+            });
+        }
+        if (!isRepoPackage && delivery === "package_repo") {
+            ctx.addIssue({
+                code: "custom",
+                path: ["delivery"],
+                message: "只有 deb/rpm 目标可以使用 package_repo",
+            });
+        }
     })
     .openapi("CreateProjectTarget");
 
@@ -149,7 +171,6 @@ export const CreateChannelSchema = z
         slug: slugSchema,
         name: z.string().trim().min(1).max(50),
         signaturePolicy: z.enum(["manifest"]).optional(),
-        signatureScheme: z.enum(["minisign", "gpg"]).optional(),
     })
     .openapi("CreateChannel");
 
@@ -157,13 +178,9 @@ export const UpdateChannelSchema = z
     .object({
         name: z.string().trim().min(1).max(50).optional(),
         signaturePolicy: z.enum(["manifest"]).optional(),
-        signatureScheme: z.enum(["minisign", "gpg"]).optional(),
     })
     .refine(
-        (value) =>
-            value.name !== undefined ||
-            value.signaturePolicy !== undefined ||
-            value.signatureScheme !== undefined,
+        (value) => value.name !== undefined || value.signaturePolicy !== undefined,
         { message: "至少提供一个要修改的字段" },
     )
     .openapi("UpdateChannel");

@@ -52,7 +52,7 @@ export async function listTargets(db: Database, projectId: string) {
         .select()
         .from(projectTargets)
         .where(eq(projectTargets.projectId, projectId))
-        .orderBy(projectTargets.platform, projectTargets.arch, projectTargets.package);
+        .orderBy(projectTargets.platform, projectTargets.arch, projectTargets.packageFormat);
 }
 
 export async function getTarget(db: Database, projectId: string, targetId: string) {

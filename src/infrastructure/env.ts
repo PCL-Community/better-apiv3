@@ -17,14 +17,34 @@ const envSchema = z.object({
     REDIS_URL: z.string().min(1).optional(),
 
     S3_ENDPOINT: z.string().min(1).optional(),
+    S3_PUBLIC_ENDPOINT: z.string().min(1).optional(),
+    S3_PUBLIC_BASE_URL: z.string().min(1).optional(),
     S3_REGION: z.string().min(1).optional(),
     S3_BUCKET: z.string().min(1).optional(),
+    S3_STAGING_BUCKET: z.string().min(1).optional(),
     S3_ACCESS_KEY_ID: z.string().min(1).optional(),
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_FORCE_PATH_STYLE: z
         .enum(["true", "false"])
         .optional()
         .transform((value) => value === "true"),
+
+    UPLOAD_MODE: z.enum(["presigned", "server"]).default("presigned"),
+    UPLOAD_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
+    UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(7_200),
+    UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(2 * 1024 * 1024 * 1024),
+    UPLOAD_PART_SIZE_BYTES: z.coerce.number().int().min(5 * 1024 * 1024).default(32 * 1024 * 1024),
+
+    WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
+    JOB_LEASE_SECONDS: z.coerce.number().int().positive().default(60),
+    JOB_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
+    BSPATCH_PATH: z.string().min(1).default("bspatch"),
+
+    MIRROR_VERIFY_READBACK: z
+        .enum(["true", "false"])
+        .optional()
+        .transform((value) => value !== "false"),
+    MIRROR_READBACK_MAX_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
 
     GITHUB_CLIENT_ID: z.string().min(1),
     GITHUB_CLIENT_SECRET: z.string().min(1),

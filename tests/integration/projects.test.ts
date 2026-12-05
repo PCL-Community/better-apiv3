@@ -131,7 +131,11 @@ describe("projects API", () => {
         const app = createTestAdminApp(editorSession);
         const project = await createProject({ organizationId: ORG_A, slug: "pcl-ce" });
         const path = `/api/v3/organizations/${ORG_A}/projects/${project.id}/targets`;
-        const body = JSON.stringify({ platform: "windows", arch: "x64", package: "portable" });
+        const body = JSON.stringify({
+            platform: "windows",
+            arch: "x64",
+            packageFormat: "portable",
+        });
 
         expect((
             await app.request(path, { method: "POST", headers: jsonHeaders, body })

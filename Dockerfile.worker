@@ -1,0 +1,28 @@
+FROM docker.io/oven/bun:1.4.5 AS deps
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+
+FROM docker.io/oven/bun:1.4.5 AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN bun run worker:build
+
+FROM docker.io/library/alpine:3.22 AS bspatch
+RUN apk add --no-cache build-base ca-certificates curl
+ARG BSDIFF_VERSION=4.3
+RUN curl -fsSL "https://github.com/mendsley/bsdiff/archive/refs/tags/v${BSDIFF_VERSION}.tar.gz" -o /tmp/bsdiff.tar.gz \
+    && tar -xzf /tmp/bsdiff.tar.gz -C /tmp \
+    && make -C "/tmp/bsdiff-${BSDIFF_VERSION}" bspatch \
+    && install -m 0755 "/tmp/bsdiff-${BSDIFF_VERSION}/bspatch" /usr/local/bin/bspatch
+
+FROM docker.io/library/node:24-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+RUN apk add --no-cache ca-certificates
+COPY --from=bspatch /usr/local/bin/bspatch /usr/local/bin/bspatch
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=builder /app/dist-worker ./dist-worker
+COPY package.json ./
+CMD ["node", "dist-worker/main.js"]

@@ -8,10 +8,13 @@ import {
     secureHeaders,
 } from "@/infrastructure/http/middleware";
 import { createAnnouncementRoutes } from "@/modules/announcements/routes";
+import { createJobRoutes } from "@/modules/jobs/routes";
 import { createLobbyRoutes } from "@/modules/lobby/routes";
 import { createMirrorRoutes } from "@/modules/mirrors/routes";
 import { createOrganizationRoutes } from "@/modules/organizations/routes";
 import { createProjectRoutes } from "@/modules/projects/routes";
+import { createReleaseRoutes } from "@/modules/releases/routes";
+import { createUploadRoutes } from "@/modules/uploads/routes";
 import { OpenAPIHono } from "@hono/zod-openapi";
 
 import { adminDocConfig } from "./doc-config";
@@ -46,6 +49,9 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
     app.route("/organizations", createAnnouncementRoutes());
     app.route("/organizations", createLobbyRoutes());
     app.route("/organizations", createMirrorRoutes());
+    app.route("/organizations", createReleaseRoutes());
+    app.route("/organizations", createUploadRoutes());
+    app.route("/organizations", createJobRoutes());
     app.get("/openapi.json", (c) =>
         c.json(
             finalizeAdminDocument(

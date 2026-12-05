@@ -5,6 +5,7 @@ import {
     announcements,
     announcementTranslations,
     channels,
+    channelSignatureRequirements,
     lobbyServices,
     organizationMembers,
     organizationRoleGrants,
@@ -21,6 +22,16 @@ export async function truncateAll(): Promise<void> {
     await getDb().execute(
         sql`
             TRUNCATE TABLE
+                idempotency_records,
+                job_attempts,
+                job_dispatches,
+                jobs,
+                upload_sessions,
+                delta_patches,
+                artifacts,
+                releases,
+                object_mirror_states,
+                channel_signature_requirements,
                 service_credentials,
                 lobby_services,
                 announcement_translations,
@@ -159,7 +170,9 @@ export async function addTarget(input: {
     projectId: string;
     platform: "windows" | "linux" | "macos";
     arch: "x64" | "arm64" | "universal";
-    package: string;
+    packageFormat: string;
+    delivery?: "direct" | "package_repo";
+    patchSupported?: boolean;
     label?: string | null;
 }) {
     const [row] = await getDb()
@@ -169,7 +182,9 @@ export async function addTarget(input: {
             projectId: input.projectId,
             platform: input.platform,
             arch: input.arch,
-            package: input.package,
+            packageFormat: input.packageFormat,
+            delivery: input.delivery ?? "direct",
+            patchSupported: input.patchSupported ?? true,
             label: input.label ?? null,
         })
         .returning();
@@ -197,6 +212,13 @@ export async function addChannel(input: {
     if (!row) {
         throw new Error("Failed to create channel");
     }
+    await getDb()
+        .insert(channelSignatureRequirements)
+        .values([
+            { channelId: row.id, scheme: "ml-dsa-87", required: true, minKeyCount: 1 },
+            { channelId: row.id, scheme: "rsa-4096", required: true, minKeyCount: 1 },
+        ])
+        .onConflictDoNothing();
     return row;
 }
 
@@ -318,7 +340,7 @@ export async function addMirror(input: {
     organizationId: string;
     projectId: string;
     name: string;
-    kind?: "s3" | "ftp" | "http";
+    kind?: "ftp" | "http";
     publicBaseUrl?: string;
     groupName?: string;
     priority?: number;

@@ -4,13 +4,23 @@ import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
+import { LabeledCheckbox } from "@/components/admin/labeled-checkbox";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { archValues, platformValues } from "@/infrastructure/db/schema/enums";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { TargetDto } from "@/modules/projects/schemas";
 import { PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
-import { Banner, Button, FormControl, IconButton, Select, Text, TextInput } from "@primer/react";
+import {
+    Banner,
+    Button,
+    FormControl,
+    IconButton,
+    Label,
+    Select,
+    Text,
+    TextInput,
+} from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -46,6 +56,7 @@ export function TargetManager(
     const [platform, setPlatform] = useState<string>("windows");
     const [arch, setArch] = useState<string>("x64");
     const [packageName, setPackageName] = useState("portable");
+    const [patchSupported, setPatchSupported] = useState(true);
     const [label, setLabel] = useState("");
     const [editTarget, setEditTarget] = useState<TargetDto | null>(null);
     const [editLabel, setEditLabel] = useState("");
@@ -67,7 +78,11 @@ export function TargetManager(
                     body: JSON.stringify({
                         platform,
                         arch,
-                        package: packageName.trim(),
+                        packageFormat: packageName.trim(),
+                        delivery: ["deb", "rpm"].includes(packageName.trim())
+                            ? "package_repo"
+                            : "direct",
+                        patchSupported,
                         ...(
                             label.trim()
                                 ? { label: label.trim() }
@@ -148,9 +163,21 @@ export function TargetManager(
             renderCell: (target) => ARCH_LABELS[target.arch] ?? target.arch,
         },
         {
-            id: "package",
+            id: "packageFormat",
             header: "安装包",
-            renderCell: (target) => <code style={{ fontSize: 12 }}>{target.package}</code>,
+            renderCell: (target) => <code style={{ fontSize: 12 }}>{target.packageFormat}</code>,
+        },
+        {
+            id: "delivery",
+            header: "分发",
+            renderCell: (target) =>
+                target.delivery === "package_repo"
+                    ? (
+                        <Label variant="secondary">包仓库</Label>
+                    )
+                    : (
+                        <Label variant="accent">直接下载</Label>
+                    ),
         },
         {
             id: "label",
@@ -296,6 +323,13 @@ export function TargetManager(
                                     例如 portable、deb、rpm、macos-app。
                                 </FormControl.Caption>
                             </FormControl>
+                            <LabeledCheckbox
+                                checked={patchSupported}
+                                onChange={setPatchSupported}
+                                disabled={pending}
+                            >
+                                支持差分补丁
+                            </LabeledCheckbox>
                             <FormControl>
                                 <FormControl.Label>显示名</FormControl.Label>
                                 <TextInput
@@ -363,7 +397,7 @@ export function TargetManager(
                             ? <Banner variant="critical" title={error}/>
                             : null}
                         <Text>
-                            删除 {deleteTarget.platform}/{deleteTarget.arch}/{deleteTarget.package}？已有产物
+                            删除 {deleteTarget.platform}/{deleteTarget.arch}/{deleteTarget.packageFormat}？已有产物
                             引用该目标后不能删除。
                         </Text>
                     </ConfirmDialog>

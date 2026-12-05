@@ -1,6 +1,11 @@
 import { type Database, getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
-import { channels, projects, projectTargets } from "@/infrastructure/db/schema";
+import {
+    channels,
+    channelSignatureRequirements,
+    projects,
+    projectTargets,
+} from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
 import { normalizeLocale, type SupportedLocale } from "@/infrastructure/i18n/locales";
 import type { OrgRole } from "@/modules/access/roles";
@@ -52,7 +57,9 @@ function toTargetDto(target: typeof projectTargets.$inferSelect): TargetDto {
         projectId: target.projectId,
         platform: target.platform,
         arch: target.arch,
-        package: target.package,
+        packageFormat: target.packageFormat,
+        delivery: target.delivery,
+        patchSupported: target.patchSupported,
         label: target.label,
         createdAt: target.createdAt.toISOString(),
     };
@@ -68,7 +75,6 @@ function toChannelDto(channel: typeof channels.$inferSelect): ChannelDto {
         currentDeploymentId: channel.currentDeploymentId,
         revision: channel.revision,
         signaturePolicy: channel.signaturePolicy,
-        signatureScheme: channel.signatureScheme,
         createdAt: channel.createdAt.toISOString(),
         updatedAt: channel.updatedAt.toISOString(),
     };
@@ -169,16 +175,37 @@ export async function createProject(
                 throw new Error("Failed to create project");
             }
 
-            await tx.insert(channels).values(
-                channelInputs.map((channel) => (
-                    {
-                        organizationId,
-                        projectId: project.id,
-                        slug: channel.slug,
-                        name: channel.name,
-                    }
-                )),
-            );
+            const createdChannels = await tx
+                .insert(channels)
+                .values(
+                    channelInputs.map((channel) => (
+                        {
+                            organizationId,
+                            projectId: project.id,
+                            slug: channel.slug,
+                            name: channel.name,
+                        }
+                    )),
+                )
+                .returning({ id: channels.id });
+            if (createdChannels.length > 0) {
+                await tx.insert(channelSignatureRequirements).values(
+                    createdChannels.flatMap((channel) => [
+                        {
+                            channelId: channel.id,
+                            scheme: "ml-dsa-87" as const,
+                            required: true,
+                            minKeyCount: 1,
+                        },
+                        {
+                            channelId: channel.id,
+                            scheme: "rsa-4096" as const,
+                            required: true,
+                            minKeyCount: 1,
+                        },
+                    ]),
+                );
+            }
 
             await recordAudit(tx, {
                 organizationId,
@@ -331,7 +358,9 @@ export async function createProjectTarget(
                     projectId,
                     platform: input.platform,
                     arch: input.arch,
-                    package: input.package,
+                    packageFormat: input.packageFormat,
+                    delivery: input.delivery ?? "direct",
+                    patchSupported: input.patchSupported ?? true,
                     label: input.label ?? null,
                 })
                 .returning();
@@ -350,7 +379,8 @@ export async function createProjectTarget(
                     projectId,
                     platform: target.platform,
                     arch: target.arch,
-                    package: target.package,
+                    packageFormat: target.packageFormat,
+                    delivery: target.delivery,
                 },
                 requestId,
             });
@@ -424,7 +454,7 @@ export async function deleteProjectTarget(
         const [deleted] = await tx
             .delete(projectTargets)
             .where(and(eq(projectTargets.projectId, projectId), eq(projectTargets.id, targetId)))
-            .returning({ id: projectTargets.id, package: projectTargets.package });
+            .returning({ id: projectTargets.id, packageFormat: projectTargets.packageFormat });
 
         if (!deleted) {
             throw ApiError.notFound("TARGET_NOT_FOUND", "目标不存在");
@@ -436,7 +466,7 @@ export async function deleteProjectTarget(
             action: "project.target_deleted",
             targetType: "project_target",
             targetId: deleted.id,
-            metadata: { projectId, package: deleted.package },
+            metadata: { projectId, packageFormat: deleted.packageFormat },
             requestId,
         });
     });
@@ -472,13 +502,17 @@ export async function createProjectChannel(
                     slug: input.slug,
                     name: input.name,
                     signaturePolicy: input.signaturePolicy ?? "manifest",
-                    signatureScheme: input.signatureScheme ?? "minisign",
                 })
                 .returning();
 
             if (!channel) {
                 throw new Error("Failed to create channel");
             }
+
+            await tx.insert(channelSignatureRequirements).values([
+                { channelId: channel.id, scheme: "ml-dsa-87", required: true, minKeyCount: 1 },
+                { channelId: channel.id, scheme: "rsa-4096", required: true, minKeyCount: 1 },
+            ]);
 
             await recordAudit(tx, {
                 organizationId,
@@ -526,10 +560,6 @@ export async function updateProjectChannel(
         if (input.signaturePolicy !== undefined) {
             patch.signaturePolicy = input.signaturePolicy;
         }
-        if (input.signatureScheme !== undefined) {
-            patch.signatureScheme = input.signatureScheme;
-        }
-
         const [row] = await tx
             .update(channels)
             .set(patch)
