@@ -10,6 +10,17 @@ import { Banner, Button, Label, Stack, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useState } from "react";
 
+function formatMetadataPreview(metadata: Record<string, unknown>): string {
+    const keys = Object.keys(metadata);
+    if (keys.length === 0) {
+        return "—";
+    }
+    const serialized = JSON.stringify(metadata);
+    return serialized.length > 96
+        ? `${serialized.slice(0, 93)}…`
+        : serialized;
+}
+
 export function AuditLogViewer({
                                    organizationId,
                                    initialData,
@@ -24,7 +35,12 @@ export function AuditLogViewer({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    async function fetchLogs(options: { cursor?: string | null; append?: boolean }) {
+    async function fetchLogs(options: {
+        cursor?: string | null;
+        append?: boolean;
+        action?: string;
+        targetType?: string;
+    }) {
         if (loading) {
             return;
         }
@@ -32,11 +48,17 @@ export function AuditLogViewer({
         setError(null);
         try {
             const params = new URLSearchParams({ limit: "50" });
-            if (actionFilter.trim()) {
-                params.set("action", actionFilter.trim());
+            const effectiveAction = (
+                options.action ?? actionFilter
+            ).trim();
+            const effectiveTargetType = (
+                options.targetType ?? targetTypeFilter
+            ).trim();
+            if (effectiveAction) {
+                params.set("action", effectiveAction);
             }
-            if (targetTypeFilter.trim()) {
-                params.set("targetType", targetTypeFilter.trim());
+            if (effectiveTargetType) {
+                params.set("targetType", effectiveTargetType);
             }
             if (options.cursor) {
                 params.set("cursor", options.cursor);
@@ -59,13 +81,15 @@ export function AuditLogViewer({
         }
     }
 
+    const hasFilters = Boolean(actionFilter.trim() || targetTypeFilter.trim());
+
     const columns: Array<Column<AuditLogItemDto>> = [
         {
             id: "createdAt",
             header: "时间",
             field: "createdAt",
             renderCell: (row) => (
-                <Text size="small" style={{ whiteSpace: "nowrap" }}>
+                <Text size="small" style={{ color: "var(--fgColor-muted)", whiteSpace: "nowrap" }}>
                     {formatDateTime(row.createdAt)}
                 </Text>
             ),
@@ -91,32 +115,42 @@ export function AuditLogViewer({
             id: "targetType",
             header: "目标",
             field: "targetType",
-            renderCell: (row) => (
-                <Text size="small" style={{ fontFamily: "var(--fontStack-monospace)" }}>
-                    {[row.targetType, row.targetId].filter(Boolean).join(":") || "-"}
-                </Text>
-            ),
+            renderCell: (row) => {
+                const targetText = [row.targetType, row.targetId].filter(Boolean).join(":");
+                return targetText
+                    ? <code className="gh-code">{targetText}</code>
+                    : <Text size="small" style={{ color: "var(--fgColor-muted)" }}>—</Text>;
+            },
         },
         {
             id: "metadata",
             header: "详情",
             field: "metadata",
-            renderCell: (row) => (
-                <Text
-                    size="small"
-                    style={{
-                        fontFamily: "var(--fontStack-monospace)",
-                        color: "var(--fgColor-muted)",
-                        wordBreak: "break-all",
-                    }}
-                >
-                    {Object.keys(row.metadata).length > 0
-                        ? JSON.stringify(row.metadata)
-                        : "-"}
-                </Text>
-            ),
+            renderCell: (row) => {
+                const full = Object.keys(row.metadata).length > 0
+                    ? JSON.stringify(row.metadata)
+                    : "";
+                return full
+                    ? (
+                        <code
+                            className="gh-code"
+                            title={full}
+                            style={{ color: "var(--fgColor-muted)" }}
+                        >
+                            {formatMetadataPreview(row.metadata)}
+                        </code>
+                    )
+                    : <Text size="small" style={{ color: "var(--fgColor-muted)" }}>—</Text>;
+            },
         },
     ];
+
+    function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            void fetchLogs({ cursor: null, append: false });
+        }
+    }
 
     return (
         <Stack direction="vertical" gap="normal">
@@ -125,28 +159,52 @@ export function AuditLogViewer({
                 filters={
                     <>
                         <TextInput
+                            className="filter-bar-search"
                             leadingVisual={SearchIcon}
                             placeholder="按动作精确筛选（如 deployment.created）"
                             value={actionFilter}
                             onChange={(event) => setActionFilter(event.target.value)}
+                            onKeyDown={handleKeyDown}
                             aria-label="按动作筛选"
                         />
                         <TextInput
                             placeholder="按目标类型筛选（如 deployment）"
                             value={targetTypeFilter}
                             onChange={(event) => setTargetTypeFilter(event.target.value)}
+                            onKeyDown={handleKeyDown}
                             aria-label="按目标类型筛选"
                         />
+                        {hasFilters
+                            ? (
+                                <Button
+                                    variant="invisible"
+                                    disabled={loading}
+                                    onClick={() => {
+                                        setActionFilter("");
+                                        setTargetTypeFilter("");
+                                        void fetchLogs({
+                                            cursor: null,
+                                            append: false,
+                                            action: "",
+                                            targetType: "",
+                                        });
+                                    }}
+                                >
+                                    清除筛选
+                                </Button>
+                            )
+                            : null}
                     </>
                 }
                 action={
                     <Button
                         variant="default"
                         disabled={loading}
-                        onClick={() => fetchLogs({ cursor: null, append: false })}
+                        loading={loading}
+                        onClick={() => void fetchLogs({ cursor: null, append: false })}
                     >
                         {loading
-                            ? "查询中..."
+                            ? "查询中…"
                             : "筛选"}
                     </Button>
                 }
@@ -166,10 +224,11 @@ export function AuditLogViewer({
                     <Button
                         variant="default"
                         disabled={loading}
-                        onClick={() => fetchLogs({ cursor: nextCursor, append: true })}
+                        loading={loading}
+                        onClick={() => void fetchLogs({ cursor: nextCursor, append: true })}
                     >
                         {loading
-                            ? "加载中..."
+                            ? "加载中…"
                             : "加载更多"}
                     </Button>
                 </div>

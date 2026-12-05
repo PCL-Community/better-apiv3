@@ -1,12 +1,25 @@
 "use client";
 
 import { EmptyState } from "@/components/admin/empty-state";
+import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ChannelDto } from "@/modules/projects/schemas";
 import type { DeploymentDto } from "@/modules/publishing/schemas";
-import { Button, Dialog, FormControl, Label, Select, Text, TextInput } from "@primer/react";
+import { GitBranchIcon, HistoryIcon } from "@primer/octicons-react";
+import {
+    Banner,
+    Button,
+    CounterLabel,
+    Dialog,
+    FormControl,
+    Label,
+    SegmentedControl,
+    Select,
+    Text,
+    TextInput,
+} from "@primer/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -213,145 +226,166 @@ export function ChannelDeploymentsView(
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
-            <div
-                style={{
-                    border: "1px solid var(--borderColor-default)",
-                    borderRadius: "var(--borderRadius-medium)",
-                    display: "grid",
-                    gap: 8,
-                    padding: 16,
-                }}
-            >
-                <Text weight="semibold">当前部署</Text>
-                {current
-                    ? (
-                        <div style={{
-                            alignItems: "center",
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: 8,
-                        }}>
-                            <Label variant="success">序号 {current.sequence}</Label>
-                            <Text size="small">版本 {current.releaseId ?? "暂停"}</Text>
+            <section className="gh-box">
+                <div className="gh-box-header">
+                    <span className="gh-box-title">
+                        <GitBranchIcon size={16}/>
+                        <span>当前部署</span>
+                        {current
+                            ? <Label variant="success">序号 {current.sequence}</Label>
+                            : <Label variant="secondary">未部署</Label>}
+                    </span>
+                    {current && canManage
+                        ? (
+                            <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 8 }}>
+                                {deployments.length > 1
+                                    ? (
+                                        <Button
+                                            size="small"
+                                            variant="danger"
+                                            onClick={() => {
+                                                setError(null);
+                                                setMode("replace");
+                                                setWithdrawing(current);
+                                            }}
+                                        >
+                                            撤回并替换
+                                        </Button>
+                                    )
+                                    : null}
+                                {pausePreparation?.state === "ready"
+                                    ? (
+                                        <Button
+                                            size="small"
+                                            variant="danger"
+                                            onClick={() => {
+                                                setError(null);
+                                                setMode("pause");
+                                                setWithdrawing(current);
+                                            }}
+                                        >
+                                            暂停频道
+                                        </Button>
+                                    )
+                                    : pausePreparation?.state === "awaiting_signature"
+                                        ? (
+                                            <Button
+                                                size="small"
+                                                onClick={() => void openPauseSigning()}
+                                            >
+                                                提交暂停签名
+                                            </Button>
+                                        )
+                                        : (
+                                            <Button
+                                                size="small"
+                                                onClick={() => void preparePause()}
+                                                loading={pausePending}
+                                                disabled={pausePending
+                                                          || pausePreparation?.state
+                                                          === "processing"}
+                                            >
+                                                {pausePreparation?.state === "processing"
+                                                    ? `准备暂停清单 ${pausePreparation.readyCount}/${pausePreparation.targetCount}`
+                                                    : "准备暂停清单"}
+                                            </Button>
+                                        )}
+                            </div>
+                        )
+                        : null}
+                </div>
+                <div className="gh-box-body">
+                    {current
+                        ? (
+                            <div className="gh-meta-strip">
+                                <span>
+                                    版本{" "}
+                                    {current.releaseId
+                                        ? <code className="gh-code">{current.releaseId}</code>
+                                        : "暂停"}
+                                </span>
+                                <span>部署于 {formatDateTime(current.createdAt)}</span>
+                            </div>
+                        )
+                        : (
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                {formatDateTime(current.createdAt)}
+                                频道还没有部署。
                             </Text>
-                            {canManage
-                                ? (
-                                    <>
-                                        {deployments.length > 1
-                                            ? (
-                                                <Button
-                                                    size="small"
-                                                    variant="danger"
-                                                    onClick={() => {
-                                                        setError(null);
-                                                        setMode("replace");
-                                                        setWithdrawing(current);
-                                                    }}
-                                                >
-                                                    撤回并替换
-                                                </Button>
-                                            )
-                                            : null}
-                                        {pausePreparation?.state === "ready"
-                                            ? (
-                                                <Button
-                                                    size="small"
-                                                    variant="danger"
-                                                    onClick={() => {
-                                                        setError(null);
-                                                        setMode("pause");
-                                                        setWithdrawing(current);
-                                                    }}
-                                                >
-                                                    暂停频道
-                                                </Button>
-                                            )
-                                            : pausePreparation?.state === "awaiting_signature"
-                                                ? (
-                                                    <Button size="small"
-                                                            onClick={() => void openPauseSigning()}>
-                                                        提交暂停签名
-                                                    </Button>
-                                                )
-                                                : (
-                                                    <Button
-                                                        size="small"
-                                                        onClick={() => void preparePause()}
-                                                        loading={pausePending}
-                                                        disabled={pausePending
-                                                                  || pausePreparation?.state
-                                                                  === "processing"}
-                                                    >
-                                                        {pausePreparation?.state === "processing"
-                                                            ? `准备暂停清单 ${pausePreparation.readyCount}/${pausePreparation.targetCount}`
-                                                            : "准备暂停清单"}
-                                                    </Button>
-                                                )}
-                                    </>
-                                )
-                                : null}
-                        </div>
-                    )
-                    : (
-                        <Text size="small"
-                              style={{ color: "var(--fgColor-muted)" }}>频道还没有部署。</Text>
-                    )}
-            </div>
+                        )}
+                </div>
+            </section>
 
             {deployments.length === 0
                 ? (
-                    <EmptyState title="还没有部署"
-                                description="从版本详情准备清单、提交签名后再部署。"/>
+                    <EmptyState
+                        title="还没有部署"
+                        description="从版本详情准备清单、提交签名后再部署。"
+                    />
                 )
                 : (
-                    <div style={{ display: "grid", gap: 8 }}>
-                        {deployments.map((deployment) => (
-                            <div
-                                key={deployment.id}
-                                style={{
-                                    alignItems: "center",
-                                    border: "1px solid var(--borderColor-default)",
-                                    borderRadius: "var(--borderRadius-medium)",
-                                    display: "flex",
-                                    flexWrap: "wrap",
-                                    gap: 8,
-                                    justifyContent: "space-between",
-                                    padding: 12,
-                                }}
-                            >
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                                <Label variant="secondary">序号 {deployment.sequence}</Label>
-                                <Text size="small">
-                                    {deployment.kind === "pause"
-                                        ? "暂停清单"
-                                        : `版本 ${deployment.releaseId}`}
-                                </Text>
-                                {deployment.id === channel.currentDeploymentId
-                                    ? (
-                                        <Label variant="success">当前</Label>
-                                    )
-                                    : null}
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <HistoryIcon size={16}/>
+                                <span>部署历史</span>
+                                <CounterLabel>{deployments.length}</CounterLabel>
                             </span>
-                                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    {formatDateTime(deployment.createdAt)}
-                                </Text>
-                            </div>
-                        ))}
-                    </div>
+                        </div>
+                        <div className="gh-box-list">
+                            {deployments.map((deployment) => (
+                                <div key={deployment.id} className="gh-box-row">
+                                    <span style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        flexWrap: "wrap",
+                                        gap: 8,
+                                    }}>
+                                        <Label
+                                            variant="secondary">序号 {deployment.sequence}</Label>
+                                        <Text size="small">
+                                            {deployment.kind === "pause"
+                                                ? "暂停清单"
+                                                : (
+                                                    <span>
+                                                        版本{" "}
+                                                        <code className="gh-code">
+                                                            {deployment.releaseId}
+                                                        </code>
+                                                    </span>
+                                                )}
+                                        </Text>
+                                        {deployment.id === channel.currentDeploymentId
+                                            ? <Label variant="success">当前</Label>
+                                            : null}
+                                    </span>
+                                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                        {formatDateTime(deployment.createdAt)}
+                                    </Text>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
                 )}
 
             {withdrawing
                 ? (
                     <Dialog
                         title="撤回部署"
+                        subtitle="将当前频道切换至替代部署或已签名的暂停状态，操作将记录到审计日志。"
                         width="large"
-                        onClose={() => setWithdrawing(null)}
+                        onClose={() => {
+                            if (!pending) {
+                                setWithdrawing(null);
+                                setError(null);
+                            }
+                        }}
                         footerButtons={[
                             {
                                 content: "取消",
-                                onClick: () => setWithdrawing(null),
+                                onClick: () => {
+                                    setWithdrawing(null);
+                                    setError(null);
+                                },
                                 disabled: pending,
                             },
                             {
@@ -372,61 +406,102 @@ export function ChannelDeploymentsView(
                             },
                         ]}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
-                                ? <Text size="small"
-                                        style={{ color: "var(--fgColor-danger)" }}>{error}</Text>
+                                ? <Banner variant="critical" title={error}/>
                                 : null}
-                            <FormControl>
+                            <div className="gh-dialog-summary">
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">目标频道</span>
+                                    <span className="gh-dialog-kv-value">
+                                        {channel.name} (<code
+                                        className="gh-code">{channel.slug}</code>)
+                                    </span>
+                                </div>
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">待撤回部署</span>
+                                    <span className="gh-dialog-kv-value">
+                                        序号 #{withdrawing.sequence}
+                                    </span>
+                                </div>
+                            </div>
+                            <FormControl disabled={pending}>
                                 <FormControl.Label>处理方式</FormControl.Label>
-                                <Select
-                                    value={mode}
-                                    onChange={(event) => setMode(event.target.value as "replace" | "pause")}
+                                <SegmentedControl
+                                    aria-label="处理方式"
+                                    fullWidth
+                                    onChange={(index) => {
+                                        if (pending) {
+                                            return;
+                                        }
+                                        if (index === 0) {
+                                            setMode("replace");
+                                        } else if (pausePreparation?.state === "ready") {
+                                            setMode("pause");
+                                        }
+                                    }}
                                 >
-                                    <option value="replace">替换为其他部署</option>
-                                    <option value="pause"
-                                            disabled={pausePreparation?.state !== "ready"}>
-                                        暂停频道（已签名清单）
-                                    </option>
-                                </Select>
+                                    <SegmentedControl.Button selected={mode === "replace"}>
+                                        替换为其他部署
+                                    </SegmentedControl.Button>
+                                    <SegmentedControl.Button
+                                        selected={mode === "pause"}
+                                        disabled={pausePreparation?.state !== "ready"}
+                                    >
+                                        暂停频道（已签名）
+                                    </SegmentedControl.Button>
+                                </SegmentedControl>
+                                <FormControl.Caption>
+                                    {pausePreparation?.state === "ready"
+                                        ? "已检测到就绪的暂停清单，可随时切换为暂停状态。"
+                                        : "如需暂停频道，请先在页面上方准备并签署暂停清单。"}
+                                </FormControl.Caption>
                             </FormControl>
                             {mode === "replace"
                                 ? (
-                                    <FormControl>
+                                    <FormControl disabled={pending}>
                                         <FormControl.Label>替代部署</FormControl.Label>
                                         <Select
+                                            block
                                             value={replacementId}
                                             onChange={(event) => setReplacementId(event.target.value)}
                                         >
-                                            <option value="">请选择</option>
+                                            <Select.Option value="">请选择替代部署…</Select.Option>
                                             {deployments
                                                 .filter((deployment) => deployment.id
                                                                         !== withdrawing.id)
                                                 .map((deployment) => (
-                                                    <option key={deployment.id}
-                                                            value={deployment.id}>
-                                                        序号 {deployment.sequence} · {deployment.kind
-                                                                                      === "pause"
-                                                        ? "暂停"
-                                                        : deployment.releaseId}
-                                                    </option>
+                                                    <Select.Option
+                                                        key={deployment.id}
+                                                        value={deployment.id}
+                                                    >
+                                                        序号 #{deployment.sequence} ·{" "}
+                                                        {deployment.kind === "pause"
+                                                            ? "暂停状态"
+                                                            : deployment.releaseId}
+                                                    </Select.Option>
                                                 ))}
                                         </Select>
                                     </FormControl>
                                 )
                                 : (
-                                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        暂停清单已完成签名，撤回后频道会返回签名过的暂停状态。
-                                    </Text>
+                                    <Banner
+                                        variant="warning"
+                                        title="暂停清单已就绪"
+                                        description="撤回后客户端更新接口将返回已签名的暂停清单，不再下发更新包。"
+                                    />
                                 )}
-                            <FormControl>
-                                <FormControl.Label>原因</FormControl.Label>
+                            <FormControl disabled={pending}>
+                                <FormControl.Label>撤回原因</FormControl.Label>
                                 <TextInput
                                     block
                                     value={reason}
                                     onChange={(event) => setReason(event.target.value)}
                                     placeholder="例如：回滚到上一个稳定版本"
                                 />
+                                <FormControl.Caption>
+                                    将写入操作历史与审计日志，便于后续排查。
+                                </FormControl.Caption>
                             </FormControl>
                         </div>
                     </Dialog>
@@ -437,12 +512,21 @@ export function ChannelDeploymentsView(
                 ? (
                     <Dialog
                         title="提交暂停清单签名"
+                        subtitle="为待生效的频道暂停清单上传离线签名，验签通过后即可用于撤回暂停。"
                         width="large"
-                        onClose={() => setPauseSigningOpen(false)}
+                        onClose={() => {
+                            if (!signPending) {
+                                setPauseSigningOpen(false);
+                                setSignError(null);
+                            }
+                        }}
                         footerButtons={[
                             {
                                 content: "取消",
-                                onClick: () => setPauseSigningOpen(false),
+                                onClick: () => {
+                                    setPauseSigningOpen(false);
+                                    setSignError(null);
+                                },
                                 disabled: signPending,
                             },
                             {
@@ -454,62 +538,66 @@ export function ChannelDeploymentsView(
                             },
                         ]}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {signError
-                                ? (
-                                    <Text size="small"
-                                          style={{ color: "var(--fgColor-danger)" }}>{signError}</Text>
-                                )
+                                ? <Banner variant="critical" title={signError}/>
                                 : null}
                             {pausePublications.length === 0
                                 ? (
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        没有等待签名的暂停清单。
+                                        当前没有等待签名的暂停清单。
                                     </Text>
                                 )
                                 : null}
                             {pausePublications.map((publication) => (
-                                <div
-                                    key={publication.id}
-                                    style={{
-                                        border: "1px solid var(--borderColor-default)",
-                                        borderRadius: "var(--borderRadius-medium)",
-                                        display: "grid",
-                                        gap: 8,
-                                        padding: 12,
-                                    }}
-                                >
-                                    <Text size="small">清单 {publication.sha256.slice(
-                                        0,
-                                        16,
-                                    )}…</Text>
-                                    {(
-                                        publication.signaturePolicy.required ?? []
-                                    ).map((requirement) => (
-                                        <FormControl
-                                            key={`${publication.id}:${requirement.scheme}:${requirement.keyId}`}>
-                                            <FormControl.Label>
-                                                {requirement.scheme} · {requirement.keyId.slice(
-                                                0,
-                                                16,
-                                            )}…
-                                            </FormControl.Label>
-                                            <input
-                                                type="file"
-                                                accept=".mldsa,.rsa,application/octet-stream"
-                                                onChange={(event) => {
-                                                    setPauseFiles((current) => (
-                                                        {
-                                                            ...current,
-                                                            [`${publication.id}:${requirement.scheme}:${requirement.keyId}`]:
-                                                                event.target.files?.[0] ?? null,
-                                                        }
-                                                    ));
-                                                }}
-                                            />
-                                        </FormControl>
-                                    ))}
-                                </div>
+                                <section key={publication.id} className="gh-box">
+                                    <div className="gh-box-header">
+                                        <span className="gh-box-title">暂停清单</span>
+                                        <code className="gh-code">
+                                            {publication.sha256.slice(0, 16)}…
+                                        </code>
+                                    </div>
+                                    <div className="gh-box-body"
+                                         style={{ display: "grid", gap: 12 }}>
+                                        {(
+                                            publication.signaturePolicy.required ?? []
+                                        ).map((requirement) => {
+                                            const fileKey = `${publication.id}:${requirement.scheme}:${requirement.keyId}`;
+                                            return (
+                                                <FormControl key={fileKey} disabled={signPending}>
+                                                    <FormControl.Label>
+                                                        <span style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 6,
+                                                        }}>
+                                                            <Label
+                                                                variant="accent">{requirement.scheme}</Label>
+                                                            <code className="gh-code">
+                                                                {requirement.keyId.slice(0, 16)}…
+                                                            </code>
+                                                        </span>
+                                                    </FormControl.Label>
+                                                    <FileDropzone
+                                                        file={pauseFiles[fileKey] ?? null}
+                                                        accept=".mldsa,.rsa,.sig,application/octet-stream"
+                                                        disabled={signPending}
+                                                        placeholder={`选择 ${requirement.scheme} 签名文件`}
+                                                        hint="支持 .mldsa / .rsa / .sig 二进制签名文件"
+                                                        onChange={(file) => {
+                                                            setPauseFiles((current) => (
+                                                                {
+                                                                    ...current,
+                                                                    [fileKey]: file,
+                                                                }
+                                                            ));
+                                                        }}
+                                                    />
+                                                </FormControl>
+                                            );
+                                        })}
+                                    </div>
+                                </section>
                             ))}
                         </div>
                     </Dialog>

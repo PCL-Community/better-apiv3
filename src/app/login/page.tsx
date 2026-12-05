@@ -1,6 +1,6 @@
 import { getServerSession } from "@/infrastructure/auth/server";
-import { ShieldCheckIcon } from "@primer/octicons-react";
-import { Banner, Heading, Text } from "@primer/react";
+import { MarkGithubIcon } from "@primer/octicons-react";
+import { Banner, Heading } from "@primer/react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -50,60 +50,24 @@ export default async function LoginPage({
         : null;
 
     return (
-        <main
-            style={{
-                minHeight: "100vh",
-                display: "grid",
-                placeItems: "center",
-                padding: 24,
-                background: "var(--bgColor-inset)",
-            }}
-        >
-            <div
-                style={{
-                    width: "100%",
-                    maxWidth: 440,
-                    display: "grid",
-                    gap: 20,
-                    padding: 24,
-                    border: "1px solid var(--borderColor-default)",
-                    borderRadius: "var(--borderRadius-large)",
-                    background: "var(--bgColor-default)",
-                }}
-            >
-                <div style={{ display: "grid", gap: 8 }}>
-          <span
-              style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 40,
-                  height: 40,
-                  borderRadius: 10,
-                  background: "var(--bgColor-accent-emphasis)",
-                  color: "var(--fgColor-onEmphasis)",
-              }}
-          >
-            <ShieldCheckIcon size={22}/>
-          </span>
-                    <Heading as="h1" variant="large">
-                        better-apiv3
-                    </Heading>
-                    <Text style={{ color: "var(--fgColor-muted)" }}>
-                        多组织项目清单管理平台。使用 GitHub 账号登录。
-                    </Text>
+        <main className="gh-auth-shell">
+            <div className="gh-auth-container">
+                <div className="gh-auth-card">
+                    <div className="gh-auth-header">
+                    <span className="gh-auth-logo" aria-hidden="true">
+                        <MarkGithubIcon size={40}/>
+                    </span>
+                        <Heading as="h1" variant="medium" style={{ fontWeight: 400 }}>
+                            登录到 better-apiv3
+                        </Heading>
+                    </div>
+
+                    {message
+                        ? <Banner variant="critical" title="无法登录" description={message}/>
+                        : null}
+
+                    <LoginForm/>
                 </div>
-
-                {message
-                    ? <Banner variant="critical" title="无法登录" description={message}/>
-                    : null}
-
-                <LoginForm/>
-
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    仅限被授权的 GitHub 账号。登录资格由数字 ID 白名单、GitHub 组织或 Team
-                    规则决定，未授权账号不会获得后台会话。
-                </Text>
             </div>
         </main>
     );

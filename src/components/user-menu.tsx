@@ -38,38 +38,33 @@ export function UserMenu(
         }
     }
 
+    const avatar = user.image
+        ? <Avatar src={user.image} alt="" size={20}/>
+        : (
+            <span
+                className="gh-avatar-fallback"
+                style={{ width: 20, height: 20, fontSize: 11 }}
+            >
+                {user.name.slice(0, 1).toUpperCase()}
+            </span>
+        );
+
     return (
         <ActionMenu>
-            <ActionMenu.Button aria-label="用户菜单" className="admin-user-menu">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          {user.image
-              ? (
-                  <Avatar src={user.image} alt="" size={24}/>
-              )
-              : (
-                  <span
-                      style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: "50%",
-                          background: "var(--bgColor-neutral-muted)",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 11,
-                          fontWeight: 600,
-                      }}
-                  >
-              {user.name.slice(0, 1).toUpperCase()}
-            </span>
-              )}
-            <span className="admin-user-name">{user.name}</span>
-        </span>
+            <ActionMenu.Button
+                aria-label="用户菜单"
+                className="admin-user-menu"
+                variant="invisible"
+                leadingVisual={avatar}
+            >
+                <span className="admin-user-name">{user.name}</span>
             </ActionMenu.Button>
-            <ActionMenu.Overlay>
-                <ActionList style={{ minWidth: 240 }}>
-                    <ActionList.Item disabled>{user.email}</ActionList.Item>
-                    <ActionList.Divider/>
+            <ActionMenu.Overlay align="end">
+                <div className="gh-user-menu-header">
+                    <span className="gh-user-menu-name">{user.name}</span>
+                    <span className="gh-user-menu-email">{user.email}</span>
+                </div>
+                <ActionList style={{ minWidth: 220 }}>
                     <ActionList.LinkItem href="/admin/docs" target="_blank" rel="noreferrer">
                         <ActionList.LeadingVisual>
                             <BookIcon/>

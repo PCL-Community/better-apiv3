@@ -105,12 +105,10 @@ const shortRoutes = new Set([
     "channels",
     "announcements",
     "releases",
-    "release-detail",
     "channel-deployments",
     "signing-keys",
     "lobby",
     "mirrors",
-    "project-settings",
     "lobby-service",
 ]);
 

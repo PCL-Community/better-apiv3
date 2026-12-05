@@ -8,6 +8,8 @@ export function FormDialog(
         title,
         subtitle,
         confirmLabel,
+        cancelLabel = "取消",
+        confirmButtonType = "primary",
         pending = false,
         confirmDisabled = false,
         onCancel,
@@ -18,6 +20,8 @@ export function FormDialog(
         title: string;
         subtitle?: string;
         confirmLabel: string;
+        cancelLabel?: string;
+        confirmButtonType?: "primary" | "danger" | "normal";
         pending?: boolean;
         confirmDisabled?: boolean;
         onCancel: () => void;
@@ -29,7 +33,9 @@ export function FormDialog(
     const firstFieldRef = useRef<HTMLElement | null>(null);
     const formRef = useCallback((node: HTMLFormElement | null) => {
         firstFieldRef.current =
-            node?.querySelector<HTMLElement>("input, select, textarea") ?? null;
+            node?.querySelector<HTMLElement>(
+                "input:not([disabled]):not([type=\"hidden\"]), select:not([disabled]), textarea:not([disabled])",
+            ) ?? null;
     }, []);
 
     return (
@@ -45,13 +51,13 @@ export function FormDialog(
             initialFocusRef={firstFieldRef}
             footerButtons={[
                 {
-                    content: "取消",
+                    content: cancelLabel,
                     onClick: onCancel,
                     disabled: pending,
                 },
                 {
                     content: confirmLabel,
-                    buttonType: "primary",
+                    buttonType: confirmButtonType,
                     onClick: onConfirm,
                     disabled: pending || confirmDisabled,
                     loading: pending,

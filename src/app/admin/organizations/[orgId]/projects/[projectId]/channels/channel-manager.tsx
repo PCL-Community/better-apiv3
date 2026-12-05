@@ -133,7 +133,7 @@ export function ChannelManager(
                 <Link
                     href={`/admin/organizations/${organizationId}/projects/${projectId}/channels/${channel.id}`}
                 >
-                    <code style={{ fontSize: 12 }}>{channel.slug}</code>
+                    <code className="gh-code">{channel.slug}</code>
                 </Link>
             ),
         },
@@ -244,6 +244,7 @@ export function ChannelManager(
                 ? (
                     <FormDialog
                         title="新建频道"
+                        subtitle="用于区分不同发布轨道（如稳定版、测试版），创建后标识符不可更改。"
                         confirmLabel="创建频道"
                         pending={pending}
                         confirmDisabled={!slug.trim() || !name.trim()}
@@ -259,29 +260,83 @@ export function ChannelManager(
                             void createChannel();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>slug</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={slug}
-                                    placeholder="beta"
-                                    onChange={(event) => setSlug(event.target.value.toLowerCase())}
-                                />
-                                <FormControl.Caption>创建后不可修改。</FormControl.Caption>
-                            </FormControl>
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>名称</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={name}
-                                    placeholder="测试版"
-                                    onChange={(event) => setName(event.target.value)}
-                                />
-                            </FormControl>
+                            <div className="dialog-grid-2">
+                                <FormControl disabled={pending} required>
+                                    <FormControl.Label>频道标识（slug）</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        value={slug}
+                                        placeholder="beta"
+                                        onChange={(event) => setSlug(event.target.value.toLowerCase())}
+                                    />
+                                    <FormControl.Caption>
+                                        仅支持小写字母、数字和连字符。
+                                    </FormControl.Caption>
+                                </FormControl>
+                                <FormControl disabled={pending} required>
+                                    <FormControl.Label>显示名称</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        value={name}
+                                        placeholder="测试版"
+                                        onChange={(event) => setName(event.target.value)}
+                                    />
+                                    <FormControl.Caption>
+                                        展示在管理后台与频道列表中。
+                                    </FormControl.Caption>
+                                </FormControl>
+                            </div>
+                            <div className="gh-dialog-preset-row">
+                                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                    常用预设：
+                                </Text>
+                                {[
+                                    { slug: "stable", name: "稳定版" },
+                                    { slug: "beta", name: "测试版" },
+                                    { slug: "nightly", name: "每日构建" },
+                                    { slug: "canary", name: "预览版" },
+                                ].map((preset) => (
+                                    <button
+                                        key={preset.slug}
+                                        type="button"
+                                        className="gh-dialog-preset-chip"
+                                        data-active={slug === preset.slug
+                                            ? "true"
+                                            : undefined}
+                                        disabled={pending}
+                                        onClick={() => {
+                                            setSlug(preset.slug);
+                                            setName(preset.name);
+                                        }}
+                                    >
+                                        {preset.name} ({preset.slug})
+                                    </button>
+                                ))}
+                            </div>
+                            {slug.trim()
+                                ? (
+                                    <div className="gh-dialog-summary">
+                                        <div className="gh-dialog-kv">
+                                            <span className="gh-dialog-kv-label">公开清单路径</span>
+                                            <span className="gh-dialog-kv-value">
+                                                <code className="gh-code">
+                                                    updates/{slug.trim()}
+                                                </code>
+                                            </span>
+                                        </div>
+                                        <div className="gh-dialog-kv">
+                                            <span className="gh-dialog-kv-label">默认签名要求</span>
+                                            <span className="gh-dialog-kv-value">
+                                                ML-DSA-87 + RSA-4096
+                                            </span>
+                                        </div>
+                                    </div>
+                                )
+                                : null}
                         </div>
                     </FormDialog>
                 )
@@ -291,7 +346,8 @@ export function ChannelManager(
                 ? (
                     <FormDialog
                         title="修改频道"
-                        confirmLabel="保存"
+                        subtitle="更新频道的显示名称，不会影响已有的公开接口路径。"
+                        confirmLabel="保存修改"
                         pending={pending}
                         confirmDisabled={!editName.trim()}
                         onCancel={() => {
@@ -304,12 +360,20 @@ export function ChannelManager(
                             void updateChannel();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>名称</FormControl.Label>
+                            <div className="gh-dialog-summary">
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">频道标识（不可修改）</span>
+                                    <span className="gh-dialog-kv-value">
+                                        <code className="gh-code">{editChannel.slug}</code>
+                                    </span>
+                                </div>
+                            </div>
+                            <FormControl disabled={pending} required>
+                                <FormControl.Label>显示名称</FormControl.Label>
                                 <TextInput
                                     block
                                     value={editName}
@@ -325,7 +389,7 @@ export function ChannelManager(
                 ? (
                     <ConfirmDialog
                         title="删除频道"
-                        confirmLabel="删除"
+                        confirmLabel="删除频道"
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -340,8 +404,20 @@ export function ChannelManager(
                             ? <Banner variant="critical" title={error}/>
                             : null}
                         <Text>
-                            删除频道 {deleteChannel.slug}？已部署的频道和最后一个频道不能删除。
+                            确认删除此频道？已存在部署记录的频道，以及项目中最后一个频道均不可删除。
                         </Text>
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">频道名称</span>
+                                <span className="gh-dialog-kv-value">{deleteChannel.name}</span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">频道标识</span>
+                                <span className="gh-dialog-kv-value">
+                                    <code className="gh-code">{deleteChannel.slug}</code>
+                                </span>
+                            </div>
+                        </div>
                     </ConfirmDialog>
                 )
                 : null}

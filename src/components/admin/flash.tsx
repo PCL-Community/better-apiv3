@@ -1,11 +1,12 @@
 "use client";
 
 import { Banner } from "@primer/react";
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 type FlashVariant = "default" | "success" | "warning" | "danger";
 
 type FlashState = {
+    id: number;
     message: string;
     variant: FlashVariant;
 };
@@ -27,8 +28,22 @@ export function FlashProvider({ children }: { children: React.ReactNode }) {
     const [flash, setFlash] = useState<FlashState | null>(null);
 
     const showFlash = useCallback((message: string, variant: FlashVariant = "default") => {
-        setFlash({ message, variant });
+        setFlash({ id: Date.now(), message, variant });
     }, []);
+
+    useEffect(() => {
+        if (!flash || flash.variant === "danger" || flash.variant === "warning") {
+            return;
+        }
+        const timer = window.setTimeout(() => {
+            setFlash((current) => (
+                current?.id === flash.id
+                    ? null
+                    : current
+            ));
+        }, 6000);
+        return () => window.clearTimeout(timer);
+    }, [flash]);
 
     const value = useMemo(() => (
         { showFlash }

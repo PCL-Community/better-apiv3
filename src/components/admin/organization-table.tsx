@@ -20,7 +20,7 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
         {
             id: "slug",
             header: "slug",
-            renderCell: (organization) => <code style={{ fontSize: 12 }}>{organization.slug}</code>,
+            renderCell: (organization) => <code className="gh-code">{organization.slug}</code>,
         },
         {
             id: "role",

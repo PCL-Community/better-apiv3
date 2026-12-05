@@ -2,9 +2,9 @@
 
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
-import { LabeledCheckbox } from "@/components/admin/labeled-checkbox";
 import { LabeledToggle } from "@/components/admin/labeled-toggle";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { apiFetch } from "@/lib/api";
@@ -265,6 +265,7 @@ export function LobbyManager(
                 ? (
                     <FormDialog
                         title="添加大厅服务"
+                        subtitle="登记后端服务节点后，可签发心跳凭证用于公开状态页监控。"
                         confirmLabel="添加服务"
                         pending={pending}
                         confirmDisabled={!slug.trim() || !name.trim()}
@@ -282,44 +283,59 @@ export function LobbyManager(
                             void createService();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
+                            <div className="dialog-grid-2">
+                                <FormControl disabled={pending}>
+                                    <FormControl.Label>服务标识（slug）</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        value={slug}
+                                        placeholder="auth"
+                                        onChange={(event) => setSlug(event.target.value.toLowerCase())}
+                                    />
+                                    <FormControl.Caption>
+                                        用于心跳接口路径，仅小写字母、数字和连字符。
+                                    </FormControl.Caption>
+                                </FormControl>
+                                <FormControl disabled={pending}>
+                                    <FormControl.Label>显示名称</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        value={name}
+                                        placeholder="认证服务"
+                                        onChange={(event) => setName(event.target.value)}
+                                    />
+                                    <FormControl.Caption>
+                                        展示在管理后台与状态页中。
+                                    </FormControl.Caption>
+                                </FormControl>
+                            </div>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>slug</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={slug}
-                                    placeholder="auth"
-                                    onChange={(event) => setSlug(event.target.value.toLowerCase())}
-                                />
-                            </FormControl>
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>名称</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={name}
-                                    placeholder="认证服务"
-                                    onChange={(event) => setName(event.target.value)}
-                                />
-                            </FormControl>
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>过期阈值（秒）</FormControl.Label>
+                                <FormControl.Label>离线判定阈值（秒）</FormControl.Label>
                                 <TextInput
                                     block
                                     type="number"
+                                    min={10}
                                     value={String(staleAfterSeconds)}
                                     onChange={(event) => setStaleAfterSeconds(Number(event.target.value))}
                                 />
+                                <FormControl.Caption>
+                                    超过该时长未收到有效心跳时，服务状态将被判定为不可用（推荐 60–180
+                                    秒）。
+                                </FormControl.Caption>
                             </FormControl>
-                            <LabeledCheckbox
-                                checked={critical}
-                                onChange={setCritical}
-                                disabled={pending}
-                            >
-                                关键服务
-                            </LabeledCheckbox>
+                            <div className="gh-dialog-option-list">
+                                <DialogOptionRow
+                                    title="标记为关键服务"
+                                    description="关键服务异常或超时离线时，会将整体大厅状态标记为降级或不可用。"
+                                    checked={critical}
+                                    disabled={pending}
+                                    onChange={setCritical}
+                                />
+                            </div>
                         </div>
                     </FormDialog>
                 )
@@ -334,6 +350,7 @@ export function LobbyManager(
                         onCancel={() => {
                             if (!pending) {
                                 setDeleteTarget(null);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
@@ -343,7 +360,21 @@ export function LobbyManager(
                         {error
                             ? <Banner variant="critical" title={error}/>
                             : null}
-                        <Text>删除服务 {deleteTarget.name} 会同时删除它的所有凭证。</Text>
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">服务名称</span>
+                                <span className="gh-dialog-kv-value">{deleteTarget.name}</span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">服务标识</span>
+                                <span className="gh-dialog-kv-value">
+                                    <code className="gh-code">{deleteTarget.slug}</code>
+                                </span>
+                            </div>
+                        </div>
+                        <Text>
+                            删除该服务会同时吊销并清除其关联的所有心跳凭证，此操作不可恢复。
+                        </Text>
                     </ConfirmDialog>
                 )
                 : null}

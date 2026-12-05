@@ -10,7 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
 import type { CredentialDto, LobbyServiceDto } from "@/modules/lobby/schemas";
 import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
-import { Banner, Button, FormControl, IconButton, Label, Text, TextInput } from "@primer/react";
+import { Banner, Button, IconButton, Label, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -239,26 +239,10 @@ export function ServiceDetail(
                 )
                 : null}
 
-            <div
-                style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                    gap: 12,
-                }}
-            >
-                <div
-                    style={{
-                        padding: 16,
-                        border: "1px solid var(--borderColor-default)",
-                        borderRadius: "var(--borderRadius-medium)",
-                        display: "grid",
-                        gap: 8,
-                    }}
-                >
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        当前状态
-                    </Text>
-                    <div style={{ justifySelf: "start" }}>
+            <div className="overview-split">
+                <section className="gh-box">
+                    <div className="gh-box-header">
+                        <span className="gh-box-title">当前状态</span>
                         <Label
                             variant={
                                 status?.status === "operational"
@@ -274,41 +258,37 @@ export function ServiceDetail(
                             {STATUS_LABELS[status?.status ?? "unknown"] ?? "未知"}
                         </Label>
                     </div>
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        观测 {formatDateTime(status?.observedAt)} ·
-                        有效至 {formatDateTime(status?.validUntil)}
-                    </Text>
-                    {status?.reason
-                        ? <Text size="small">{status.reason}</Text>
-                        : null}
-                </div>
+                    <div className="gh-box-body">
+                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                            观测 {formatDateTime(status?.observedAt)} ·
+                            有效至 {formatDateTime(status?.validUntil)}
+                        </Text>
+                        {status?.reason
+                            ? <Text size="small">{status.reason}</Text>
+                            : null}
+                    </div>
+                </section>
 
-                <div
-                    style={{
-                        padding: 16,
-                        border: "1px solid var(--borderColor-default)",
-                        borderRadius: "var(--borderRadius-medium)",
-                        display: "grid",
-                        gap: 8,
-                    }}
-                >
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        维护状态
-                    </Text>
-                    <LabeledToggle
-                        id="service-maintenance"
-                        label="维护状态"
-                        checked={maintenanceValue}
-                        disabled={!canManage}
-                        pending={togglePending}
-                        onChange={() => {
-                            void toggleMaintenance();
-                        }}
-                    />
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        过期阈值 {service.staleAfterSeconds}s
-                    </Text>
-                </div>
+                <section className="gh-box">
+                    <div className="gh-box-header">
+                        <span className="gh-box-title">维护状态</span>
+                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                            过期阈值 {service.staleAfterSeconds}s
+                        </Text>
+                    </div>
+                    <div className="gh-box-body">
+                        <LabeledToggle
+                            id="service-maintenance"
+                            label="维护状态"
+                            checked={maintenanceValue}
+                            disabled={!canManage}
+                            pending={togglePending}
+                            onChange={() => {
+                                void toggleMaintenance();
+                            }}
+                        />
+                    </div>
+                </section>
             </div>
 
             {canManageCredentials
@@ -344,26 +324,46 @@ export function ServiceDetail(
                 ? (
                     <FormDialog
                         title="创建服务凭证"
+                        subtitle="签发独立令牌，供大厅服务端持续上报健康状态与心跳。"
                         confirmLabel="创建"
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
                                 setCreateOpen(false);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
                             void createCredential();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
-                            <FormControl disabled>
-                                <FormControl.Label>允许动作</FormControl.Label>
-                                <TextInput block value="heartbeat"/>
-                                <FormControl.Caption>P2 只允许上报心跳。</FormControl.Caption>
-                            </FormControl>
+                            <div className="gh-dialog-summary">
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">目标服务</span>
+                                    <span className="gh-dialog-kv-value">
+                                        {service.name} (<code
+                                        className="gh-code">{service.slug}</code>)
+                                    </span>
+                                </div>
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">授权范围</span>
+                                    <span className="gh-dialog-kv-value">
+                                        <code className="gh-code">heartbeat</code> · 仅允许上报服务心跳
+                                    </span>
+                                </div>
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">安全提示</span>
+                                    <span
+                                        className="gh-dialog-kv-value">明文 Token 仅在创建后展示一次</span>
+                                </div>
+                            </div>
+                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                请在凭证生成后立即复制并写入服务端环境变量；若不慎泄露，可随时撤销并重新签发。
+                            </Text>
                         </div>
                     </FormDialog>
                 )
@@ -372,12 +372,13 @@ export function ServiceDetail(
             {revokeTarget
                 ? (
                     <ConfirmDialog
-                        title="撤销凭证"
+                        title="撤销服务凭证"
                         confirmLabel="撤销"
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
                                 setRevokeTarget(null);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
@@ -387,7 +388,24 @@ export function ServiceDetail(
                         {error
                             ? <Banner variant="critical" title={error}/>
                             : null}
-                        <Text>撤销后，使用该 token 的心跳会立即返回 401。</Text>
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">凭证前缀</span>
+                                <span className="gh-dialog-kv-value">
+                                    <code className="gh-code">{revokeTarget.tokenPrefix}…</code>
+                                </span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">最后使用</span>
+                                <span className="gh-dialog-kv-value">
+                                    {formatDateTime(revokeTarget.lastUsedAt)}
+                                </span>
+                            </div>
+                        </div>
+                        <Text>
+                            撤销后该凭证将立即失效，继续使用此 Token 上报的心跳请求会返回{" "}
+                            <code className="gh-code">401</code>。
+                        </Text>
                     </ConfirmDialog>
                 )
                 : null}

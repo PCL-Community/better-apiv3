@@ -6,8 +6,8 @@ import { OrgSwitcher } from "@/components/org-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserMenu } from "@/components/user-menu";
 import type { OrgRole } from "@/modules/access/roles";
-import { ThreeBarsIcon } from "@primer/octicons-react";
-import { Dialog, IconButton } from "@primer/react";
+import { BookIcon, PackageIcon, ThreeBarsIcon } from "@primer/octicons-react";
+import { Dialog, IconButton, LinkButton } from "@primer/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useState } from "react";
@@ -47,31 +47,49 @@ export function AdminShell(
             <header className="admin-topbar">
                 <div className="admin-topbar-context">
                     <Link href="/admin" className="admin-topbar-brand">
+                        <span className="admin-topbar-brand-icon" aria-hidden="true">
+                            <PackageIcon size={18}/>
+                        </span>
                         <span className="admin-brand-full">better-apiv3</span>
                         <span className="admin-brand-mobile">apiv3</span>
                     </Link>
-                    <span className="admin-topbar-separator">/</span>
+                    <span className="admin-topbar-separator" aria-hidden="true">/</span>
                     <OrgSwitcher
                         organizations={organizations}
                         currentOrganizationId={currentOrganization?.id}
                     />
                 </div>
                 <span className="admin-topbar-spacer"/>
-                <ThemeToggle/>
-                {hasOrganizationSidebar
-                    ? (
-                        <div className="admin-mobile-menu">
-                            <IconButton
-                                aria-label="导航"
-                                title="导航"
-                                icon={ThreeBarsIcon}
-                                variant="invisible"
-                                onClick={() => setMobileNavOpen(true)}
-                            />
-                        </div>
-                    )
-                    : null}
-                <UserMenu user={user}/>
+                <div className="admin-topbar-actions">
+                    <div className="admin-topbar-docs">
+                        <LinkButton
+                            href="/admin/docs"
+                            target="_blank"
+                            rel="noreferrer"
+                            variant="invisible"
+                            size="small"
+                            leadingVisual={BookIcon}
+                        >
+                            API 文档
+                        </LinkButton>
+                    </div>
+                    <span className="admin-topbar-divider" aria-hidden="true"/>
+                    <ThemeToggle/>
+                    {hasOrganizationSidebar
+                        ? (
+                            <div className="admin-mobile-menu">
+                                <IconButton
+                                    aria-label="导航"
+                                    title="导航"
+                                    icon={ThreeBarsIcon}
+                                    variant="invisible"
+                                    onClick={() => setMobileNavOpen(true)}
+                                />
+                            </div>
+                        )
+                        : null}
+                    <UserMenu user={user}/>
+                </div>
             </header>
 
             {hasOrganizationSidebar && currentOrganization

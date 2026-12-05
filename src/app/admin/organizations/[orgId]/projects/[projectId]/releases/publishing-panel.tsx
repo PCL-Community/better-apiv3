@@ -1,10 +1,31 @@
 "use client";
 
+import { EmptyState } from "@/components/admin/empty-state";
+import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
 import { apiFetch } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
+import { formatDateTime } from "@/lib/format";
 import type { ChannelDto, TargetDto } from "@/modules/projects/schemas";
-import { CheckIcon, DownloadIcon, KeyIcon, RocketIcon } from "@primer/octicons-react";
-import { Button, Dialog, FormControl, Label, Select, Text } from "@primer/react";
+import {
+    CheckIcon,
+    CopyIcon,
+    DownloadIcon,
+    KeyIcon,
+    RocketIcon,
+    SyncIcon,
+} from "@primer/octicons-react";
+import {
+    Banner,
+    Button,
+    CounterLabel,
+    Dialog,
+    FormControl,
+    IconButton,
+    Label,
+    Select,
+    Text,
+} from "@primer/react";
 import { useCallback, useEffect, useState } from "react";
 
 type Preparation = {
@@ -44,6 +65,14 @@ type Publication = {
     createdAt: string;
 };
 
+export type PublishingSummary = {
+    loaded: boolean;
+    preparationCount: number;
+    hasReadyOrDeployed: boolean;
+    deployedCount: number;
+    awaitingSignatureCount: number;
+};
+
 const PREPARATION_LABELS: Record<Preparation["state"], string> = {
     processing: "准备中",
     awaiting_signature: "等待签名",
@@ -51,13 +80,6 @@ const PREPARATION_LABELS: Record<Preparation["state"], string> = {
     failed: "失败",
     stale: "已过期",
     deployed: "已部署",
-};
-
-const RELEASE_STATE_LABELS: Record<string, string> = {
-    draft: "草稿",
-    processing: "处理中",
-    ready: "已就绪",
-    failed: "失败",
 };
 
 const PUBLICATION_LABELS: Record<Publication["state"], string> = {
@@ -68,41 +90,51 @@ const PUBLICATION_LABELS: Record<Publication["state"], string> = {
     superseded: "已被替代",
 };
 
-export function PublishingPanel({
-                                    organizationId,
-                                    projectId,
-                                    releaseId,
-                                    releaseState,
-                                    channels,
-                                    targets,
-                                    missingTargets,
-                                    canManage,
-                                }: {
-    organizationId: string;
-    projectId: string;
-    releaseId: string;
-    releaseState: string;
-    channels: ChannelDto[];
-    targets: TargetDto[];
-    missingTargets: TargetDto[];
-    canManage: boolean;
-}) {
+export function PublishingPanel(
+    {
+        organizationId,
+        projectId,
+        releaseId,
+        channels,
+        targets,
+        missingTargets,
+        canManage,
+        onSummaryChange,
+    }: {
+        organizationId: string;
+        projectId: string;
+        releaseId: string;
+        channels: ChannelDto[];
+        targets: TargetDto[];
+        missingTargets: TargetDto[];
+        canManage: boolean;
+        onSummaryChange?: (summary: PublishingSummary) => void;
+    },
+) {
     const { showFlash } = useFlash();
     const [preparations, setPreparations] = useState<Preparation[]>([]);
     const [publications, setPublications] = useState<Record<string, Publication[]>>({});
     const [channelId, setChannelId] = useState(channels[0]?.id ?? "");
+    const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [signing, setSigning] = useState<Publication | null>(null);
 
     const base = `/api/v3/organizations/${organizationId}/projects/${projectId}`;
-    const effectiveReleaseState = preparations.length > 0
-        ? preparations[0]!.state === "ready" || preparations[0]!.state === "deployed"
-            ? "ready"
-            : preparations[0]!.state === "failed"
-                ? "failed"
-                : "processing"
-        : releaseState;
+
+    useEffect(() => {
+        onSummaryChange?.({
+            loaded,
+            preparationCount: preparations.length,
+            hasReadyOrDeployed: preparations.some(
+                (item) => item.state === "ready" || item.state === "deployed",
+            ),
+            deployedCount: preparations.filter((item) => item.state === "deployed").length,
+            awaitingSignatureCount: preparations.filter(
+                (item) => item.state === "awaiting_signature",
+            ).length,
+        });
+    }, [loaded, onSummaryChange, preparations]);
 
     const load = useCallback(async () => {
         try {
@@ -118,10 +150,12 @@ export function PublishingPanel({
                 next[preparation.id] = pubs.items;
             }
             setPublications(next);
+            setLoaded(true);
         } catch (loadError) {
             setError(loadError instanceof Error
                 ? loadError.message
                 : "加载发布状态失败");
+            setLoaded(true);
         }
     }, [base, releaseId]);
 
@@ -215,212 +249,303 @@ export function PublishingPanel({
     }
 
     return (
-        <div
-            style={{
-                border: "1px solid var(--borderColor-default)",
-                borderRadius: "var(--borderRadius-medium)",
-                display: "grid",
-                gap: 12,
-                padding: 16,
-            }}
-        >
-            <div style={{
-                alignItems: "center",
-                display: "flex",
-                gap: 8,
-                justifyContent: "space-between",
-            }}>
-                <div style={{ alignItems: "center", display: "flex", gap: 8 }}>
-                    <RocketIcon/>
-                    <Text weight="semibold">发布</Text>
-                    <Label variant={effectiveReleaseState === "ready"
-                        ? "success"
-                        : "secondary"}>
-                        {RELEASE_STATE_LABELS[effectiveReleaseState] ?? effectiveReleaseState}
-                    </Label>
-                </div>
-                {canManage
-                    ? (
-                        <div style={{ alignItems: "center", display: "flex", gap: 8 }}>
-                            <Select
-                                aria-label="发布频道"
-                                value={channelId}
-                                onChange={(event) => setChannelId(event.target.value)}
-                            >
-                                {channels.map((channel) => (
-                                    <option key={channel.id} value={channel.id}>
-                                        {channel.name}
-                                    </option>
-                                ))}
-                            </Select>
-                            <Button
-                                variant="primary"
-                                onClick={() => void prepare()}
-                                loading={busy}
-                                disabled={!channelId || missingTargets.length > 0}
-                            >
-                                准备发布
-                            </Button>
-                        </div>
-                    )
-                    : null}
+        <section className="gh-box" id="release-publishing">
+            <div className="gh-box-header">
+                <span className="gh-box-title">
+                    <RocketIcon size={16}/>
+                    <span>渠道发布与部署</span>
+                    <CounterLabel>{preparations.length}</CounterLabel>
+                </span>
+                <Button
+                    size="small"
+                    variant="invisible"
+                    leadingVisual={SyncIcon}
+                    onClick={() => void load()}
+                    disabled={busy}
+                >
+                    刷新状态
+                </Button>
             </div>
 
-            {error
-                ? <Text size="small" style={{ color: "var(--fgColor-danger)" }}>{error}</Text>
-                : null}
-            {missingTargets.length > 0
+            {canManage
                 ? (
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        以下 direct 目标还没有已验证产物：
-                        {missingTargets.map((target) => ` ${target.packageFormat}`).join("、")}
-                    </Text>
+                    <div className="gh-release-publish-bar">
+                        <div style={{
+                            alignItems: "center",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                        }}>
+                            <Text size="small" weight="semibold">
+                                目标频道
+                            </Text>
+                            {channels.length > 0
+                                ? (
+                                    <Select
+                                        aria-label="发布频道"
+                                        size="small"
+                                        value={channelId}
+                                        onChange={(event) => setChannelId(event.target.value)}
+                                    >
+                                        {channels.map((channel) => (
+                                            <Select.Option key={channel.id} value={channel.id}>
+                                                {channel.name} ({channel.slug})
+                                            </Select.Option>
+                                        ))}
+                                    </Select>
+                                )
+                                : (
+                                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                        项目尚未创建发布频道
+                                    </Text>
+                                )}
+                        </div>
+                        <Button
+                            variant="primary"
+                            size="small"
+                            leadingVisual={RocketIcon}
+                            onClick={() => void prepare()}
+                            loading={busy}
+                            disabled={!channelId || missingTargets.length > 0}
+                        >
+                            准备发布
+                        </Button>
+                    </div>
+                )
+                : null}
+
+            {(
+                error || missingTargets.length > 0
+            )
+                ? (
+                    <div className="gh-box-body"
+                         style={{ borderBottom: "1px solid var(--borderColor-muted)" }}>
+                        {error
+                            ? <Banner variant="critical" title={error}
+                                      onDismiss={() => setError(null)}/>
+                            : null}
+                        {missingTargets.length > 0
+                            ? (
+                                <Banner
+                                    variant="warning"
+                                    title={`尚有 ${missingTargets.length} 个直接分发目标缺少已验证产物`}
+                                    description={
+                                        <span>
+                                            完成以下目标上传并通过校验后即可准备发布：
+                                            {missingTargets
+                                                .map((target) => ` ${target.platform}/${target.arch}/${target.packageFormat}`)
+                                                .join("、")}
+                                        </span>
+                                    }
+                                />
+                            )
+                            : null}
+                    </div>
                 )
                 : null}
 
             {preparations.length === 0
                 ? (
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        还没有发布准备。选择频道后点击“准备发布”。
-                    </Text>
+                    <div className="gh-box-body">
+                        <EmptyState
+                            variant="plain"
+                            icon={RocketIcon}
+                            title="尚未创建发布准备"
+                            description="所有直接分发目标产物校验通过后，选择目标频道并点击“准备发布”以生成待签清单。"
+                        />
+                    </div>
                 )
                 : (
-                    preparations.map((preparation) => {
-                        const pubs = publications[preparation.id] ?? [];
-                        return (
-                            <div
-                                key={preparation.id}
-                                style={{
-                                    border: "1px solid var(--borderColor-muted)",
-                                    borderRadius: "var(--borderRadius-medium)",
-                                    display: "grid",
-                                    gap: 8,
-                                    padding: 12,
-                                }}
-                            >
-                                <div style={{
-                                    alignItems: "center",
-                                    display: "flex",
-                                    flexWrap: "wrap",
-                                    gap: 8,
-                                }}>
-                                    <Text weight="semibold">
-                                        {channels.find((channel) => channel.id
-                                                                    === preparation.channelId)?.name
-                                         ?? preparation.channelId}
-                                    </Text>
-                                    <Label
-                                        variant={
-                                            preparation.state === "ready" || preparation.state
-                                            === "deployed"
-                                                ? "success"
-                                                : preparation.state === "failed"
-                                                  || preparation.state === "stale"
-                                                    ? "danger"
-                                                    : "attention"
-                                        }
-                                    >
-                                        {PREPARATION_LABELS[preparation.state]}
-                                    </Label>
-                                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                        序号 {preparation.deploymentSequence} · {preparation.readyCount} / {preparation.targetCount}
-                                    </Text>
-                                    {canManage && preparation.state === "ready"
-                                        ? (
-                                            <Button
-                                                size="small"
-                                                variant="primary"
-                                                leadingVisual={CheckIcon}
-                                                onClick={() => void deploy(preparation)}
-                                                loading={busy}
+                    <div>
+                        {preparations.map((preparation) => {
+                            const pubs = publications[preparation.id] ?? [];
+                            const channelObj = channels.find(
+                                (channel) => channel.id === preparation.channelId,
+                            );
+                            return (
+                                <div key={preparation.id} className="gh-prep-block">
+                                    <div className="gh-prep-header">
+                                        <div className="gh-prep-title">
+                                            <Text size="small" weight="semibold">
+                                                {channelObj?.name ?? preparation.channelId}
+                                            </Text>
+                                            {channelObj
+                                                ? <code className="gh-code">{channelObj.slug}</code>
+                                                : null}
+                                            <Label
+                                                variant={
+                                                    preparation.state === "ready"
+                                                    || preparation.state === "deployed"
+                                                        ? "success"
+                                                        : preparation.state === "failed"
+                                                          || preparation.state === "stale"
+                                                            ? "danger"
+                                                            : "attention"
+                                                }
                                             >
-                                                部署
-                                            </Button>
+                                                {PREPARATION_LABELS[preparation.state]}
+                                            </Label>
+                                            <Text size="small"
+                                                  style={{ color: "var(--fgColor-muted)" }}>
+                                                #{preparation.deploymentSequence} · {preparation.readyCount}/{preparation.targetCount} 已验签
+                                                · {formatDateTime(preparation.createdAt)}
+                                            </Text>
+                                        </div>
+                                        {canManage && preparation.state === "ready"
+                                            ? (
+                                                <Button
+                                                    size="small"
+                                                    variant="primary"
+                                                    leadingVisual={CheckIcon}
+                                                    onClick={() => void deploy(preparation)}
+                                                    loading={busy}
+                                                >
+                                                    部署
+                                                </Button>
+                                            )
+                                            : null}
+                                    </div>
+                                    {preparation.errorCode
+                                        ? (
+                                            <div className="gh-box-body"
+                                                 style={{ paddingTop: 12, paddingBottom: 12 }}>
+                                                <Banner
+                                                    variant="critical"
+                                                    title={`准备失败（${preparation.errorCode}）`}
+                                                    description={preparation.errorMessage
+                                                                 ?? undefined}
+                                                />
+                                            </div>
+                                        )
+                                        : null}
+                                    {pubs.length > 0
+                                        ? (
+                                            <div>
+                                                {pubs.map((publication) => (
+                                                    <div key={publication.id}
+                                                         className="gh-pub-row">
+                                                        <div style={{
+                                                            display: "grid",
+                                                            gap: 4,
+                                                            minWidth: 0,
+                                                        }}>
+                                                            <Text size="small" weight="semibold">
+                                                                {targetLabel(publication.targetId)}
+                                                            </Text>
+                                                            <span
+                                                                style={{
+                                                                    alignItems: "center",
+                                                                    display: "inline-flex",
+                                                                    flexWrap: "wrap",
+                                                                    gap: 6,
+                                                                }}
+                                                            >
+                                                                <code
+                                                                    className="gh-code"
+                                                                    title={publication.sha256}
+                                                                    style={{ fontSize: 11 }}
+                                                                >
+                                                                    {publication.sha256.slice(
+                                                                        0,
+                                                                        14,
+                                                                    )}…{publication.sha256.slice(-8)}
+                                                                </code>
+                                                                <IconButton
+                                                                    aria-label="复制清单 SHA-256"
+                                                                    title="复制完整 SHA-256"
+                                                                    icon={CopyIcon}
+                                                                    size="small"
+                                                                    variant="invisible"
+                                                                    onClick={async () => {
+                                                                        if (await copyText(
+                                                                            publication.sha256)) {
+                                                                            showFlash(
+                                                                                "清单 SHA-256 已复制",
+                                                                                "success",
+                                                                            );
+                                                                        } else {
+                                                                            showFlash(
+                                                                                "复制失败，请允许剪贴板权限后重试",
+                                                                                "danger",
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                />
+                                                                <Text size="small" style={{
+                                                                    color: "var(--fgColor-muted)",
+                                                                    fontSize: 11,
+                                                                }}>
+                                                                    有效期至 {formatDateTime(
+                                                                    publication.expiresAt)}
+                                                                </Text>
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            style={{
+                                                                alignItems: "center",
+                                                                display: "flex",
+                                                                flexWrap: "wrap",
+                                                                gap: 8,
+                                                            }}
+                                                        >
+                                                            <Label
+                                                                variant={
+                                                                    publication.state === "verified"
+                                                                        ? "success"
+                                                                        : publication.state
+                                                                          === "awaiting_signature"
+                                                                            ? "attention"
+                                                                            : "secondary"
+                                                                }
+                                                            >
+                                                                {PUBLICATION_LABELS[publication.state]}
+                                                            </Label>
+                                                            <Button
+                                                                as="a"
+                                                                href={`${base}/publications/${publication.id}/content`}
+                                                                target="_blank"
+                                                                size="small"
+                                                                leadingVisual={DownloadIcon}
+                                                            >
+                                                                清单
+                                                            </Button>
+                                                            {canManage && publication.state
+                                                             === "awaiting_signature"
+                                                                ? (
+                                                                    <Button
+                                                                        size="small"
+                                                                        variant="primary"
+                                                                        leadingVisual={KeyIcon}
+                                                                        onClick={() => setSigning(
+                                                                            publication)}
+                                                                    >
+                                                                        提交签名
+                                                                    </Button>
+                                                                )
+                                                                : null}
+                                                            {canManage && publication.state
+                                                             === "verified" && publication.kind
+                                                             !== "pause"
+                                                                ? (
+                                                                    <Button
+                                                                        size="small"
+                                                                        onClick={() => void renew(
+                                                                            publication)}
+                                                                    >
+                                                                        续签
+                                                                    </Button>
+                                                                )
+                                                                : null}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
                                         )
                                         : null}
                                 </div>
-                                {preparation.errorCode
-                                    ? (
-                                        <Text size="small"
-                                              style={{ color: "var(--fgColor-danger)" }}>
-                                            {preparation.errorCode} {preparation.errorMessage ?? ""}
-                                        </Text>
-                                    )
-                                    : null}
-                                {pubs.map((publication) => (
-                                    <div
-                                        key={publication.id}
-                                        style={{
-                                            alignItems: "center",
-                                            borderTop: "1px solid var(--borderColor-muted)",
-                                            display: "flex",
-                                            flexWrap: "wrap",
-                                            gap: 8,
-                                            justifyContent: "space-between",
-                                            paddingTop: 8,
-                                        }}
-                                    >
-                                        <div style={{ display: "grid", gap: 2 }}>
-                                            <Text
-                                                size="small">{targetLabel(publication.targetId)}</Text>
-                                            <code style={{
-                                                fontSize: 11,
-                                                color: "var(--fgColor-muted)",
-                                            }}>
-                                                {publication.sha256}
-                                            </code>
-                                        </div>
-                                        <div style={{
-                                            alignItems: "center",
-                                            display: "flex",
-                                            gap: 8,
-                                        }}>
-                                            <Label
-                                                variant={
-                                                    publication.state === "verified"
-                                                        ? "success"
-                                                        : publication.state === "awaiting_signature"
-                                                            ? "attention"
-                                                            : "secondary"
-                                                }
-                                            >
-                                                {PUBLICATION_LABELS[publication.state]}
-                                            </Label>
-                                            <Button
-                                                as="a"
-                                                href={`${base}/publications/${publication.id}/content`}
-                                                target="_blank"
-                                                size="small"
-                                                leadingVisual={DownloadIcon}
-                                            >
-                                                清单
-                                            </Button>
-                                            {canManage && publication.state === "awaiting_signature"
-                                                ? (
-                                                    <Button
-                                                        size="small"
-                                                        leadingVisual={KeyIcon}
-                                                        onClick={() => setSigning(publication)}
-                                                    >
-                                                        提交签名
-                                                    </Button>
-                                                )
-                                                : null}
-                                            {canManage && publication.state === "verified"
-                                             && publication.kind !== "pause"
-                                                ? (
-                                                    <Button size="small"
-                                                            onClick={() => void renew(publication)}>
-                                                        续签
-                                                    </Button>
-                                                )
-                                                : null}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        );
-                    })
+                            );
+                        })}
+                    </div>
                 )}
 
             {signing
@@ -437,7 +562,7 @@ export function PublishingPanel({
                     />
                 )
                 : null}
-        </div>
+        </section>
     );
 }
 
@@ -501,6 +626,7 @@ function SignatureDialog(
     return (
         <Dialog
             title="提交清单签名"
+            subtitle="上传与清单 SHA-256 对应的离线签名文件，服务端将使用已登记公钥进行验签。"
             width="large"
             onClose={onClose}
             footerButtons={[
@@ -514,33 +640,50 @@ function SignatureDialog(
                 },
             ]}
         >
-            <div style={{ display: "grid", gap: 16 }}>
+            <div className="gh-dialog-stack">
                 {error
-                    ? <Text size="small" style={{ color: "var(--fgColor-danger)" }}>{error}</Text>
+                    ? <Banner variant="critical" title={error}/>
                     : null}
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    清单 SHA-256：{publication.sha256}
-                </Text>
-                {required.map((requirement) => (
-                    <FormControl key={`${requirement.scheme}:${requirement.keyId}`}>
-                        <FormControl.Label>
-                            {requirement.scheme} · {requirement.keyId.slice(0, 16)}…
-                        </FormControl.Label>
-                        <input
-                            type="file"
-                            accept=".mldsa,.rsa,.sig,application/octet-stream"
-                            onChange={(event) => {
-                                setFiles((current) => (
-                                    {
-                                        ...current,
-                                        [`${requirement.scheme}:${requirement.keyId}`]:
-                                            event.target.files?.[0] ?? null,
-                                    }
-                                ));
-                            }}
-                        />
-                    </FormControl>
-                ))}
+                <div className="gh-dialog-summary">
+                    <div className="gh-dialog-kv">
+                        <span className="gh-dialog-kv-label">清单 SHA-256</span>
+                        <span className="gh-dialog-kv-value">
+                            <code className="gh-code">{publication.sha256}</code>
+                        </span>
+                    </div>
+                </div>
+                {required.map((requirement) => {
+                    const key = `${requirement.scheme}:${requirement.keyId}`;
+                    return (
+                        <FormControl key={key} disabled={pending}>
+                            <FormControl.Label>
+                                <span style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                }}>
+                                    <Label variant="accent">{requirement.scheme}</Label>
+                                    <code className="gh-code">{requirement.keyId.slice(
+                                        0,
+                                        16,
+                                    )}…</code>
+                                </span>
+                            </FormControl.Label>
+                            <FileDropzone
+                                file={files[key] ?? null}
+                                accept=".mldsa,.rsa,.sig,application/octet-stream"
+                                disabled={pending}
+                                placeholder={`选择 ${requirement.scheme} 签名文件`}
+                                hint="支持 .mldsa / .rsa / .sig 二进制签名文件"
+                                onChange={(file) => {
+                                    setFiles((current) => (
+                                        { ...current, [key]: file }
+                                    ));
+                                }}
+                            />
+                        </FormControl>
+                    );
+                })}
             </div>
         </Dialog>
     );

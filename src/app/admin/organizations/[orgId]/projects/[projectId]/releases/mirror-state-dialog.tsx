@@ -1,8 +1,10 @@
 "use client";
 
+import { EmptyState } from "@/components/admin/empty-state";
 import { apiFetch } from "@/lib/api";
 import type { ArtifactMirrorStateDto } from "@/modules/releases/schemas";
-import { Banner, Button, Dialog, Label, Text } from "@primer/react";
+import { ServerIcon, SyncIcon } from "@primer/octicons-react";
+import { Banner, Button, Dialog, Label, Spinner, Text } from "@primer/react";
 import { useEffect, useState } from "react";
 
 type MirrorState = ArtifactMirrorStateDto;
@@ -67,78 +69,108 @@ export function MirrorStateDialog(
     return (
         <Dialog
             title="镜像同步状态"
-            width="medium"
+            subtitle="查看该产物在各启用镜像节点的分发状态，可对失败或待同步节点重新发起任务。"
+            width="large"
             onClose={onClose}
             footerButtons={[{ content: "关闭", onClick: onClose }]}
         >
-            <div style={{ display: "grid", gap: 10 }}>
+            <div className="gh-dialog-stack">
                 {error
                     ? <Banner variant="critical" title={error}/>
                     : null}
                 {items === null && !error
-                    ? <Text size="small">正在加载...</Text>
+                    ? (
+                        <div style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 10,
+                            padding: "24px 0",
+                        }}>
+                            <Spinner size="small"/>
+                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                正在加载各镜像节点的同步状态…
+                            </Text>
+                        </div>
+                    )
                     : null}
                 {items?.length === 0
-                    ? <Text size="small">没有启用的镜像</Text>
+                    ? (
+                        <EmptyState
+                            variant="plain"
+                            icon={ServerIcon}
+                            title="暂无启用的存储镜像"
+                            description="请先在项目的存储镜像页面配置并启用镜像节点。"
+                        />
+                    )
                     : null}
-                {items?.map((item) => (
-                    <div
-                        key={item.mirrorId}
-                        style={{
-                            alignItems: "center",
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "flex",
-                            gap: 8,
-                            justifyContent: "space-between",
-                            padding: 10,
-                        }}
-                    >
-                        <span style={{ display: "grid", gap: 2 }}>
-                            <Text weight="semibold">{item.name}</Text>
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                {item.kind.toUpperCase()}
-                                {item.required
-                                    ? " · 必需"
-                                    : ""}
-                            </Text>
-                            {item.errorCode
-                                ? (
-                                    <Text size="small" style={{ color: "var(--fgColor-danger)" }}>
-                                        {item.errorCode}
-                                    </Text>
-                                )
-                                : null}
-                        </span>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                            <Label
-                                variant={
-                                    item.state === "ready"
-                                        ? "success"
-                                        : item.state === "failed"
-                                            ? "danger"
-                                            : item.state === "syncing"
-                                                ? "attention"
-                                                : "secondary"
-                                }
-                            >
-                                {STATE_LABELS[item.state] ?? item.state}
-                            </Label>
-                            {item.state === "failed" || item.state === "pending"
-                                ? (
-                                    <Button
-                                        size="small"
-                                        variant="invisible"
-                                        loading={resyncing === item.mirrorId}
-                                        onClick={() => void resync(item.mirrorId)}
-                                    >
-                                        重新同步
-                                    </Button>
-                                )
-                                : null}
-                        </span>
-                    </div>
-                ))}
+                {items && items.length > 0
+                    ? (
+                        <section className="gh-box">
+                            <div className="gh-box-list">
+                                {items.map((item) => (
+                                    <div key={item.mirrorId} className="gh-box-row">
+                                        <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+                                            <div style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                gap: 6,
+                                                flexWrap: "wrap",
+                                            }}>
+                                                <Text weight="semibold">{item.name}</Text>
+                                                <Label>{item.kind.toUpperCase()}</Label>
+                                                {item.required
+                                                    ? <Label variant="accent">必需</Label>
+                                                    : null}
+                                            </div>
+                                            {item.errorCode
+                                                ? (
+                                                    <Text size="small"
+                                                          style={{ color: "var(--fgColor-danger)" }}>
+                                                        错误码：<code
+                                                        className="gh-code">{item.errorCode}</code>
+                                                    </Text>
+                                                )
+                                                : null}
+                                        </div>
+                                        <span style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 6,
+                                            flexShrink: 0,
+                                        }}>
+                                            <Label
+                                                variant={
+                                                    item.state === "ready"
+                                                        ? "success"
+                                                        : item.state === "failed"
+                                                            ? "danger"
+                                                            : item.state === "syncing"
+                                                                ? "attention"
+                                                                : "secondary"
+                                                }
+                                            >
+                                                {STATE_LABELS[item.state] ?? item.state}
+                                            </Label>
+                                            {item.state === "failed" || item.state === "pending"
+                                                ? (
+                                                    <Button
+                                                        size="small"
+                                                        leadingVisual={SyncIcon}
+                                                        loading={resyncing === item.mirrorId}
+                                                        onClick={() => void resync(item.mirrorId)}
+                                                    >
+                                                        重新同步
+                                                    </Button>
+                                                )
+                                                : null}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )
+                    : null}
             </div>
         </Dialog>
     );

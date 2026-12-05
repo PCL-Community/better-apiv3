@@ -1,13 +1,26 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
-import { LabeledCheckbox } from "@/components/admin/labeled-checkbox";
 import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AnnouncementAction, AnnouncementDetailDto } from "@/modules/announcements/schemas";
-import { CheckIcon, PlusIcon, TrashIcon, XIcon } from "@primer/octicons-react";
+import {
+    AlertIcon,
+    CheckCircleIcon,
+    CheckIcon,
+    ClockIcon,
+    CopyIcon,
+    GlobeIcon,
+    LinkIcon,
+    NoteIcon,
+    PlusIcon,
+    SlidersIcon,
+    TrashIcon,
+    XCircleIcon,
+} from "@primer/octicons-react";
 import {
     Banner,
     Button,
@@ -18,7 +31,6 @@ import {
     SegmentedControl,
     Select,
     Text,
-    Textarea,
     TextInput,
 } from "@primer/react";
 import { useRouter } from "next/navigation";
@@ -41,6 +53,14 @@ function fromLocalInput(value: string): string | null {
 
 const platformScopeValues = ["windows", "linux", "macos"] as const;
 
+const PLATFORM_SCOPE_LABELS: Record<(typeof platformScopeValues)[number], string> = {
+    windows: "Windows",
+    linux: "Linux",
+    macos: "macOS",
+};
+
+const PACKAGE_PRESETS = ["portable", "installer", "deb", "rpm", "appimage", "macos-app"] as const;
+
 function parseList(value: string): string[] {
     return value
         .split(",")
@@ -48,24 +68,24 @@ function parseList(value: string): string[] {
         .filter(Boolean);
 }
 
+function toggleListToken(raw: string, token: string): string {
+    const items = parseList(raw);
+    const next = items.includes(token)
+        ? items.filter((item) => item !== token)
+        : [...items, token];
+    return next.join(", ");
+}
+
 function ChecklistItem({ ok, children }: { ok: boolean; children: React.ReactNode }) {
     return (
-        <span
-            style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                color: ok
-                    ? "var(--fgColor-success)"
-                    : "var(--fgColor-danger)",
-                fontSize: 13,
-            }}
-        >
-      {ok
-          ? <CheckIcon size={16}/>
-          : <XIcon size={16}/>}
-            {children}
-    </span>
+        <span className="gh-checklist-item" data-ok={ok
+            ? "true"
+            : "false"}>
+            {ok
+                ? <CheckCircleIcon size={15}/>
+                : <XCircleIcon size={15}/>}
+            <span>{children}</span>
+        </span>
     );
 }
 
@@ -590,25 +610,14 @@ export function AnnouncementEditor(
         (item) => item.locale === defaultLocale,
     );
 
+    const selectedPlatformSet = new Set(parseList(scopePlatforms));
+    const selectedChannelSet = new Set(channelScope);
+    const selectedPackageSet = new Set(parseList(scopePackages));
+
     return (
         <div style={{ display: "grid", gap: 16 }}>
-            <div
-                style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    padding: 12,
-                    border: "1px solid var(--borderColor-default)",
-                    borderRadius: "var(--borderRadius-medium)",
-                    background: "var(--bgColor-muted)",
-                    position: "sticky",
-                    top: "var(--admin-topbar-height)",
-                    zIndex: 20,
-                }}
-            >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="gh-editor-bar">
+                <div className="gh-editor-bar-meta">
                     <Label
                         variant={
                             detail.state === "published"
@@ -621,19 +630,25 @@ export function AnnouncementEditor(
                         {stateLabel}
                     </Label>
                     {dirty
-                        ? (
-                            <Label variant="attention">未保存的修改</Label>
-                        )
+                        ? <Label variant="attention">未保存的修改</Label>
                         : (
                             <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                已保存
+                                所有更改已保存
                             </Text>
                         )}
+                    {detail.publishedAt
+                        ? (
+                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                · 发布于 {formatDateTime(detail.publishedAt)}
+                            </Text>
+                        )
+                        : null}
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <div className="gh-editor-bar-actions">
                     {canEdit
                         ? (
                             <Button
+                                size="small"
                                 onClick={() => {
                                     void saveAll();
                                 }}
@@ -647,6 +662,7 @@ export function AnnouncementEditor(
                     {canPublish
                         ? (
                             <Button
+                                size="small"
                                 variant="primary"
                                 onClick={() => {
                                     void openPublish();
@@ -666,474 +682,636 @@ export function AnnouncementEditor(
 
             <div className="announcement-editor-grid">
                 <div style={{ display: "grid", gap: 16 }}>
-                    <div
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 16,
-                        }}
-                    >
-                        <FormControl disabled={pending}>
-                            <FormControl.Label>语言</FormControl.Label>
-                            <Select
-                                block
-                                value={activeLocale}
-                                onChange={(event) => requestLocale(event.target.value)}
-                            >
-                                {supportedLocales.map((locale) => (
-                                    <Select.Option key={locale} value={locale}>
-                                        {localeLabel(locale)}
-                                        {locale === defaultLocale
-                                            ? "（源语言）"
-                                            : ""}
-                                        {!availableLocales.has(locale)
-                                            ? " · 缺失"
-                                            : ""}
-                                    </Select.Option>
-                                ))}
-                            </Select>
-                        </FormControl>
-
-                        {!activeTranslation
-                            ? (
-                                activeLocale === defaultLocale
-                                    ? (
-                                        <Banner
-                                            variant="info"
-                                            title="默认语言还没有翻译"
-                                        />
-                                    )
-                                    : (
-                                        <Banner
-                                            variant="warning"
-                                            title="当前语言没有翻译，将回退到默认语言"
-                                            description={
-                                                canEdit
-                                                    ? "可以从默认语言复制，复制后标记为待审阅。"
-                                                    : undefined
-                                            }
-                                            primaryAction={
-                                                canEdit
-                                                    ? (
-                                                        <Button
-                                                            onClick={() => {
-                                                                void copyDefault();
-                                                            }}
-                                                            loading={pending}
-                                                        >
-                                                            从默认语言复制
-                                                        </Button>
-                                                    )
-                                                    : undefined
-                                            }
-                                        />
-                                    )
-                            )
-                            : activeTranslation.stale
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <NoteIcon size={16}/>
+                                <span>公告内容</span>
+                                {activeLocale === defaultLocale
+                                    ? <Label variant="accent">源语言</Label>
+                                    : activeTranslation
+                                        ? <Label variant="success">已翻译</Label>
+                                        : <Label variant="danger">缺失译文</Label>}
+                            </span>
+                            {activeLocale !== defaultLocale && canEdit
                                 ? (
-                                    <Banner
-                                        variant="warning"
-                                        title="默认语言已更新，这条翻译可能陈旧"
-                                        description="保存当前翻译后会更新源版本。"
-                                    />
+                                    <Button
+                                        size="small"
+                                        leadingVisual={CopyIcon}
+                                        onClick={() => {
+                                            void copyDefault();
+                                        }}
+                                        loading={pending}
+                                    >
+                                        从默认语言复制
+                                    </Button>
                                 )
                                 : null}
-
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>标题</FormControl.Label>
-                            <TextInput
-                                block
-                                value={title}
-                                maxLength={120}
-                                onChange={(event) => {
-                                    setTitle(event.target.value);
-                                    setTranslationDirty(true);
-                                }}
-                            />
-                        </FormControl>
-
-                        <div style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                        }}>
-                            <Text weight="semibold">正文</Text>
-                            <SegmentedControl aria-label="正文模式">
-                                <SegmentedControl.Button
-                                    selected={previewMode === "write"}
-                                    onClick={() => setPreviewMode("write")}
-                                >
-                                    编写
-                                </SegmentedControl.Button>
-                                <SegmentedControl.Button
-                                    selected={previewMode === "preview"}
-                                    onClick={() => {
-                                        void preview();
-                                    }}
-                                    disabled={pending || !bodyMarkdown.trim()}
-                                >
-                                    预览
-                                </SegmentedControl.Button>
-                            </SegmentedControl>
                         </div>
 
-                        {previewMode === "write"
-                            ? (
-                                <Textarea
+                        <div className="gh-box-body">
+                            <FormControl disabled={pending}>
+                                <FormControl.Label>语言</FormControl.Label>
+                                <Select
                                     block
-                                    rows={14}
-                                    aria-label="正文"
-                                    value={bodyMarkdown}
+                                    value={activeLocale}
+                                    onChange={(event) => requestLocale(event.target.value)}
+                                >
+                                    {supportedLocales.map((locale) => (
+                                        <Select.Option key={locale} value={locale}>
+                                            {localeLabel(locale)} ({locale})
+                                            {locale === defaultLocale
+                                                ? " · 源语言"
+                                                : ""}
+                                            {!availableLocales.has(locale)
+                                                ? " · 缺失"
+                                                : ""}
+                                        </Select.Option>
+                                    ))}
+                                </Select>
+                            </FormControl>
+
+                            {!activeTranslation
+                                ? (
+                                    activeLocale === defaultLocale
+                                        ? (
+                                            <Banner
+                                                variant="info"
+                                                title="请先完善默认语言内容"
+                                                description="填写默认语言的标题与正文后即可保存并发布此公告。"
+                                            />
+                                        )
+                                        : (
+                                            <Banner
+                                                variant="warning"
+                                                title="当前语言尚未翻译，客户端将回退展示默认语言"
+                                                description={
+                                                    canEdit
+                                                        ? "可直接填写译文，或点击右上角“从默认语言复制”快速起草。"
+                                                        : undefined
+                                                }
+                                            />
+                                        )
+                                )
+                                : activeTranslation.stale
+                                    ? (
+                                        <Banner
+                                            variant="warning"
+                                            title="默认语言已更新，当前译文可能已过时"
+                                            description="核对并保存当前语言译文后，将同步更新源版本号。"
+                                        />
+                                    )
+                                    : null}
+
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>标题</FormControl.Label>
+                                <TextInput
+                                    block
+                                    value={title}
+                                    maxLength={120}
+                                    placeholder="输入清晰简明的公告标题…"
                                     onChange={(event) => {
-                                        setBodyMarkdown(event.target.value);
+                                        setTitle(event.target.value);
                                         setTranslationDirty(true);
                                     }}
-                                    disabled={!canEdit || pending}
                                 />
-                            )
-                            : previewHtml
-                                ? (
-                                    <div
-                                        className="markdown-body"
-                                        style={{
-                                            padding: 16,
-                                            border: "1px solid var(--borderColor-default)",
-                                            borderRadius: "var(--borderRadius-medium)",
-                                            minHeight: 200,
-                                        }}
-                                        dangerouslySetInnerHTML={{ __html: previewHtml }}
-                                    />
-                                )
-                                : (
-                                    <div
-                                        style={{
-                                            alignItems: "center",
-                                            border: "1px solid var(--borderColor-default)",
-                                            borderRadius: "var(--borderRadius-medium)",
-                                            color: "var(--fgColor-muted)",
-                                            display: "flex",
-                                            justifyContent: "center",
-                                            minHeight: 200,
-                                        }}
-                                    >
-                                        <Text size="small">还没有预览</Text>
-                                    </div>
-                                )}
+                                <FormControl.Caption>
+                                    已输入 {title.length} / 120 字
+                                </FormControl.Caption>
+                            </FormControl>
 
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>按钮</FormControl.Label>
-                            <div style={{ display: "grid", gap: 8 }}>
-                                {actions.map((action, index) => (
-                                    <div key={index} style={{ display: "flex", gap: 8 }}>
-                                        <TextInput
-                                            block
-                                            value={action.label}
-                                            placeholder="按钮文字"
-                                            onChange={(event) => {
-                                                const next = [...actions];
-                                                next[index] =
-                                                    { ...next[index]!, label: event.target.value };
-                                                setActions(next);
-                                                setTranslationDirty(true);
-                                            }}
-                                        />
-                                        <TextInput
-                                            block
-                                            value={action.url}
-                                            placeholder="https://..."
-                                            onChange={(event) => {
-                                                const next = [...actions];
-                                                next[index] =
-                                                    { ...next[index]!, url: event.target.value };
-                                                setActions(next);
-                                                setTranslationDirty(true);
-                                            }}
-                                        />
-                                        <IconButton
-                                            aria-label="删除按钮"
-                                            icon={TrashIcon}
-                                            variant="invisible"
+                            <div className="gh-md-composer">
+                                <div className="gh-md-composer-header">
+                                    <Text size="small" weight="semibold">正文</Text>
+                                    <SegmentedControl aria-label="正文模式" size="small">
+                                        <SegmentedControl.Button
+                                            selected={previewMode === "write"}
+                                            onClick={() => setPreviewMode("write")}
+                                        >
+                                            编写
+                                        </SegmentedControl.Button>
+                                        <SegmentedControl.Button
+                                            selected={previewMode === "preview"}
                                             onClick={() => {
-                                                setActions(actions.filter((_, item) => item
-                                                                                       !== index));
-                                                setTranslationDirty(true);
+                                                void preview();
                                             }}
-                                            disabled={!canEdit || pending}
-                                        />
-                                    </div>
-                                ))}
-                                <div>
-                                    <Button
-                                        leadingVisual={PlusIcon}
-                                        onClick={() => {
-                                            setActions([
-                                                ...actions,
-                                                { label: "", url: "https://" },
-                                            ]);
-                                            setTranslationDirty(true);
-                                        }}
-                                        disabled={!canEdit || pending || actions.length >= 3}
-                                    >
-                                        添加按钮
-                                    </Button>
+                                            disabled={pending || !bodyMarkdown.trim()}
+                                        >
+                                            预览
+                                        </SegmentedControl.Button>
+                                    </SegmentedControl>
+                                </div>
+                                <div className="gh-md-composer-body">
+                                    {previewMode === "write"
+                                        ? (
+                                            <textarea
+                                                className="gh-md-textarea"
+                                                rows={14}
+                                                aria-label="正文"
+                                                placeholder="支持 Markdown 语法，例如标题、粗体、列表与链接…"
+                                                value={bodyMarkdown}
+                                                onChange={(event) => {
+                                                    setBodyMarkdown(event.target.value);
+                                                    setTranslationDirty(true);
+                                                }}
+                                                disabled={!canEdit || pending}
+                                            />
+                                        )
+                                        : previewHtml
+                                            ? (
+                                                <div
+                                                    className="gh-md-preview-pane markdown-body"
+                                                    style={{ minHeight: 280 }}
+                                                    dangerouslySetInnerHTML={{ __html: previewHtml }}
+                                                />
+                                            )
+                                            : (
+                                                <div
+                                                    className="gh-md-preview-pane"
+                                                    style={{
+                                                        alignItems: "center",
+                                                        color: "var(--fgColor-muted)",
+                                                        display: "flex",
+                                                        justifyContent: "center",
+                                                        minHeight: 280,
+                                                    }}
+                                                >
+                                                    <Text size="small">暂无可预览的正文内容</Text>
+                                                </div>
+                                            )}
+                                </div>
+                                <div className="gh-md-composer-footer">
+                                    <span>支持 GitHub 风格 Markdown，原始 HTML 会被安全过滤</span>
+                                    <span>{bodyMarkdown.length} 字符</span>
                                 </div>
                             </div>
-                        </FormControl>
 
-                        <LabeledCheckbox
-                            checked={reviewed}
-                            onChange={(checked) => {
-                                setReviewed(checked);
-                                setTranslationDirty(true);
-                            }}
-                            disabled={!canEdit || pending}
-                        >
-                            已审阅
-                        </LabeledCheckbox>
-                    </div>
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>
+                                    操作按钮（{actions.length} / 3）
+                                </FormControl.Label>
+                                <div style={{ display: "grid", gap: 8, width: "100%" }}>
+                                    {actions.map((action, index) => (
+                                        <div key={index} className="gh-action-row">
+                                            <TextInput
+                                                block
+                                                value={action.label}
+                                                placeholder="按钮文案，如 查看详情"
+                                                onChange={(event) => {
+                                                    const next = [...actions];
+                                                    next[index] =
+                                                        {
+                                                            ...next[index]!,
+                                                            label: event.target.value,
+                                                        };
+                                                    setActions(next);
+                                                    setTranslationDirty(true);
+                                                }}
+                                            />
+                                            <TextInput
+                                                block
+                                                leadingVisual={LinkIcon}
+                                                value={action.url}
+                                                placeholder="https://example.com"
+                                                onChange={(event) => {
+                                                    const next = [...actions];
+                                                    next[index] =
+                                                        {
+                                                            ...next[index]!,
+                                                            url: event.target.value,
+                                                        };
+                                                    setActions(next);
+                                                    setTranslationDirty(true);
+                                                }}
+                                            />
+                                            <IconButton
+                                                aria-label="删除按钮"
+                                                title="删除按钮"
+                                                icon={TrashIcon}
+                                                variant="invisible"
+                                                onClick={() => {
+                                                    setActions(actions.filter((_, item) => item
+                                                                                           !== index));
+                                                    setTranslationDirty(true);
+                                                }}
+                                                disabled={!canEdit || pending}
+                                            />
+                                        </div>
+                                    ))}
+                                    <div>
+                                        <Button
+                                            size="small"
+                                            leadingVisual={PlusIcon}
+                                            onClick={() => {
+                                                setActions([
+                                                    ...actions,
+                                                    { label: "", url: "https://" },
+                                                ]);
+                                                setTranslationDirty(true);
+                                            }}
+                                            disabled={!canEdit || pending || actions.length >= 3}
+                                        >
+                                            添加操作按钮
+                                        </Button>
+                                    </div>
+                                </div>
+                                <FormControl.Caption>
+                                    最多附带 3 个外链操作按钮，将展示在客户端公告底部。
+                                </FormControl.Caption>
+                            </FormControl>
+
+                            <div className="gh-dialog-option-list">
+                                <DialogOptionRow
+                                    title="标记当前译文已审阅"
+                                    description="确认此语言内容核对无误后勾选；从默认语言复制的内容默认标记为待审阅。"
+                                    checked={reviewed}
+                                    disabled={!canEdit || pending}
+                                    onChange={(checked) => {
+                                        setReviewed(checked);
+                                        setTranslationDirty(true);
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    </section>
                 </div>
 
                 <aside style={{ display: "grid", gap: 16 }}>
-                    <div
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 12,
-                        }}
-                    >
-                        <Text weight="semibold">发布检查</Text>
-                        <ChecklistItem ok={Boolean(defaultTranslation)}>默认语言翻译</ChecklistItem>
-                        <ChecklistItem
-                            ok={Boolean(checklistTitle.trim())}>默认语言标题</ChecklistItem>
-                        <ChecklistItem
-                            ok={Boolean(checklistBody.trim())}>默认语言正文</ChecklistItem>
-                        <ChecklistItem ok={!timeInvalid}>时间窗口</ChecklistItem>
-                        {dirty
-                            ? (
-                                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    还有未保存的修改；发布会先保存当前内容。
-                                </Text>
-                            )
-                            : null}
-                        {detail.publishedAt
-                            ? (
-                                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    发布于 {formatDateTime(detail.publishedAt)}
-                                </Text>
-                            )
-                            : null}
-                    </div>
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <CheckCircleIcon size={16}/>
+                                <span>发布前检查</span>
+                            </span>
+                        </div>
+                        <div className="gh-box-body" style={{ gap: 10 }}>
+                            <div className="gh-checklist">
+                                <ChecklistItem ok={Boolean(defaultTranslation)}>
+                                    默认语言翻译已创建
+                                </ChecklistItem>
+                                <ChecklistItem ok={Boolean(checklistTitle.trim())}>
+                                    默认语言标题已填写
+                                </ChecklistItem>
+                                <ChecklistItem ok={Boolean(checklistBody.trim())}>
+                                    默认语言正文已填写
+                                </ChecklistItem>
+                                <ChecklistItem ok={!timeInvalid}>
+                                    展示时间窗口有效
+                                </ChecklistItem>
+                            </div>
+                            {dirty
+                                ? (
+                                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                        存在未保存修改，点击“发布”时会自动先保存。
+                                    </Text>
+                                )
+                                : null}
+                        </div>
+                    </section>
 
-                    <div
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 12,
-                        }}
-                    >
-                        <Text weight="semibold">设置</Text>
-                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            范围留空表示不限制，多个值用逗号分隔。
-                        </Text>
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>开始时间</FormControl.Label>
-                            <TextInput
-                                block
-                                type="datetime-local"
-                                value={startsAt}
-                                onChange={(event) => {
-                                    setStartsAt(event.target.value);
-                                    setMetaDirty(true);
-                                }}
-                            />
-                        </FormControl>
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>结束时间</FormControl.Label>
-                            <TextInput
-                                block
-                                type="datetime-local"
-                                value={endsAt}
-                                onChange={(event) => {
-                                    setEndsAt(event.target.value);
-                                    setMetaDirty(true);
-                                }}
-                            />
-                            {timeInvalid
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <ClockIcon size={16}/>
+                                <span>展示时间</span>
+                            </span>
+                            {(
+                                 startsAt || endsAt
+                             ) && canEdit
                                 ? (
-                                    <FormControl.Validation variant="error">
-                                        结束时间必须晚于开始时间
-                                    </FormControl.Validation>
-                                )
-                                : null}
-                        </FormControl>
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>频道范围</FormControl.Label>
-                            <TextInput
-                                block
-                                value={scopeChannels}
-                                placeholder="stable, beta"
-                                onChange={(event) => {
-                                    setScopeChannels(event.target.value);
-                                    setMetaDirty(true);
-                                }}
-                            />
-                            {invalidChannels.length > 0
-                                ? (
-                                    <FormControl.Validation variant="error">
-                                        频道不存在：{invalidChannels.join(", ")}
-                                    </FormControl.Validation>
-                                )
-                                : null}
-                        </FormControl>
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>平台范围</FormControl.Label>
-                            <TextInput
-                                block
-                                value={scopePlatforms}
-                                placeholder="windows, linux"
-                                onChange={(event) => {
-                                    setScopePlatforms(event.target.value);
-                                    setMetaDirty(true);
-                                }}
-                            />
-                            {invalidPlatforms.length > 0
-                                ? (
-                                    <FormControl.Validation variant="error">
-                                        平台必须是 {platformScopeValues.join("、")}
-                                    </FormControl.Validation>
-                                )
-                                : null}
-                        </FormControl>
-                        <FormControl disabled={!canEdit || pending}>
-                            <FormControl.Label>安装包范围</FormControl.Label>
-                            <TextInput
-                                block
-                                value={scopePackages}
-                                placeholder="portable, deb"
-                                onChange={(event) => {
-                                    setScopePackages(event.target.value);
-                                    setMetaDirty(true);
-                                }}
-                            />
-                        </FormControl>
-                        <LabeledCheckbox
-                            checked={pinned}
-                            onChange={(checked) => {
-                                setPinned(checked);
-                                setMetaDirty(true);
-                            }}
-                            disabled={!canEdit || pending}
-                        >
-                            置顶
-                        </LabeledCheckbox>
-                    </div>
-
-                    <div
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 8,
-                        }}
-                    >
-                        <Text weight="semibold">翻译覆盖</Text>
-                        {supportedLocales.map((locale) => {
-                            const translation = detail.translations.find((item) => item.locale
-                                                                                   === locale);
-                            return (
-                                <div
-                                    key={locale}
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        gap: 8,
-                                    }}
-                                >
                                     <Button
+                                        size="small"
                                         variant="invisible"
-                                        onClick={() => requestLocale(locale)}
                                         disabled={pending}
+                                        onClick={() => {
+                                            setStartsAt("");
+                                            setEndsAt("");
+                                            setMetaDirty(true);
+                                        }}
                                     >
-                                        {localeLabel(locale)}
+                                        清空
                                     </Button>
-                                    {!translation
-                                        ? (
-                                            <Label variant="danger">缺失</Label>
-                                        )
-                                        : translation.sourceVersion < detail.sourceVersion
-                                            ? (
-                                                <Label variant="attention">陈旧</Label>
-                                            )
-                                            : translation.reviewedAt === null
-                                                ? (
-                                                    <Label variant="attention">待审阅</Label>
-                                                )
-                                                : (
-                                                    <Label variant="success">完成</Label>
-                                                )}
-                                </div>
-                            );
-                        })}
-                    </div>
+                                )
+                                : null}
+                        </div>
+                        <div className="gh-box-body" style={{ gap: 12 }}>
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>开始时间</FormControl.Label>
+                                <TextInput
+                                    block
+                                    type="datetime-local"
+                                    value={startsAt}
+                                    onChange={(event) => {
+                                        setStartsAt(event.target.value);
+                                        setMetaDirty(true);
+                                    }}
+                                />
+                                <FormControl.Caption>留空表示发布后立即生效。</FormControl.Caption>
+                            </FormControl>
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>结束时间</FormControl.Label>
+                                <TextInput
+                                    block
+                                    type="datetime-local"
+                                    value={endsAt}
+                                    onChange={(event) => {
+                                        setEndsAt(event.target.value);
+                                        setMetaDirty(true);
+                                    }}
+                                />
+                                {timeInvalid
+                                    ? (
+                                        <FormControl.Validation variant="error">
+                                            结束时间必须晚于开始时间
+                                        </FormControl.Validation>
+                                    )
+                                    : (
+                                        <FormControl.Caption>留空表示长期展示。</FormControl.Caption>
+                                    )}
+                            </FormControl>
+                        </div>
+                    </section>
 
-                    {canEdit
-                        ? (
-                            <div
-                                style={{
-                                    padding: 16,
-                                    border: "1px solid var(--borderColor-danger-muted)",
-                                    borderRadius: "var(--borderRadius-medium)",
-                                    display: "grid",
-                                    gap: 8,
-                                }}
-                            >
-                                <Text weight="semibold">危险区</Text>
-                                {canArchive
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <SlidersIcon size={16}/>
+                                <span>受众与置顶</span>
+                            </span>
+                        </div>
+                        <div className="gh-box-body" style={{ gap: 14 }}>
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>频道范围</FormControl.Label>
+                                {availableChannels.length > 0
                                     ? (
-                                        <Button
-                                            variant="danger"
-                                            onClick={() => {
-                                                setError(null);
-                                                setArchiveOpen(true);
-                                            }}
-                                            disabled={pending || dirty || detail.state
-                                                      === "archived"}
-                                        >
-                                            归档公告
-                                        </Button>
+                                        <div className="gh-chip-group">
+                                            {availableChannels.map((channelSlug) => {
+                                                const selected = selectedChannelSet.has(channelSlug);
+                                                return (
+                                                    <button
+                                                        key={channelSlug}
+                                                        type="button"
+                                                        className="gh-toggle-chip"
+                                                        data-selected={selected
+                                                            ? "true"
+                                                            : undefined}
+                                                        disabled={!canEdit || pending}
+                                                        onClick={() => {
+                                                            setScopeChannels((current) =>
+                                                                toggleListToken(
+                                                                    current,
+                                                                    channelSlug,
+                                                                ),
+                                                            );
+                                                            setMetaDirty(true);
+                                                        }}
+                                                    >
+                                                        {selected
+                                                            ? <CheckIcon size={12}/>
+                                                            : null}
+                                                        <span>{channelSlug}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     )
-                                    : null}
-                                {canDeleteDraft && detail.state === "draft"
-                                    ? (
-                                        <Button
-                                            variant="danger"
-                                            onClick={() => {
-                                                setError(null);
-                                                setDeleteOpen(true);
-                                            }}
-                                            disabled={pending}
-                                        >
-                                            删除草稿
-                                        </Button>
-                                    )
-                                    : null}
-                                {dirty
-                                    ? (
+                                    : (
                                         <Text size="small"
                                               style={{ color: "var(--fgColor-muted)" }}>
-                                            有未保存修改时不能归档。
+                                            该项目暂无可选频道。
                                         </Text>
+                                    )}
+                                {invalidChannels.length > 0
+                                    ? (
+                                        <FormControl.Validation variant="error">
+                                            频道不存在：{invalidChannels.join(", ")}
+                                        </FormControl.Validation>
                                     )
-                                    : null}
+                                    : (
+                                        <FormControl.Caption>
+                                            {channelScope.length === 0
+                                                ? "未选择时对所有频道生效。"
+                                                : `仅对 ${channelScope.join("、")} 频道生效。`}
+                                        </FormControl.Caption>
+                                    )}
+                            </FormControl>
+
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>平台范围</FormControl.Label>
+                                <div className="gh-chip-group">
+                                    {platformScopeValues.map((platform) => {
+                                        const selected = selectedPlatformSet.has(platform);
+                                        return (
+                                            <button
+                                                key={platform}
+                                                type="button"
+                                                className="gh-toggle-chip"
+                                                data-selected={selected
+                                                    ? "true"
+                                                    : undefined}
+                                                disabled={!canEdit || pending}
+                                                onClick={() => {
+                                                    setScopePlatforms((current) =>
+                                                        toggleListToken(current, platform),
+                                                    );
+                                                    setMetaDirty(true);
+                                                }}
+                                            >
+                                                {selected
+                                                    ? <CheckIcon size={12}/>
+                                                    : null}
+                                                <span>{PLATFORM_SCOPE_LABELS[platform]}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {invalidPlatforms.length > 0
+                                    ? (
+                                        <FormControl.Validation variant="error">
+                                            平台必须是 {platformScopeValues.join("、")}
+                                        </FormControl.Validation>
+                                    )
+                                    : (
+                                        <FormControl.Caption>
+                                            {selectedPlatformSet.size === 0
+                                                ? "未选择时对所有操作系统生效。"
+                                                : `仅对 ${Array.from(selectedPlatformSet).join("、")} 生效。`}
+                                        </FormControl.Caption>
+                                    )}
+                            </FormControl>
+
+                            <FormControl disabled={!canEdit || pending}>
+                                <FormControl.Label>安装包范围</FormControl.Label>
+                                <TextInput
+                                    block
+                                    value={scopePackages}
+                                    placeholder="留空表示不限制，例如 portable, deb"
+                                    onChange={(event) => {
+                                        setScopePackages(event.target.value);
+                                        setMetaDirty(true);
+                                    }}
+                                />
+                                <div className="gh-chip-group" style={{ marginTop: 6 }}>
+                                    {PACKAGE_PRESETS.map((preset) => {
+                                        const selected = selectedPackageSet.has(preset);
+                                        return (
+                                            <button
+                                                key={preset}
+                                                type="button"
+                                                className="gh-toggle-chip"
+                                                data-selected={selected
+                                                    ? "true"
+                                                    : undefined}
+                                                disabled={!canEdit || pending}
+                                                onClick={() => {
+                                                    setScopePackages((current) =>
+                                                        toggleListToken(current, preset),
+                                                    );
+                                                    setMetaDirty(true);
+                                                }}
+                                            >
+                                                {selected
+                                                    ? <CheckIcon size={12}/>
+                                                    : null}
+                                                <span>{preset}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </FormControl>
+
+                            <div className="gh-dialog-option-list">
+                                <DialogOptionRow
+                                    title="置顶公告"
+                                    description="在客户端公告列表顶部优先展示。"
+                                    checked={pinned}
+                                    disabled={!canEdit || pending}
+                                    onChange={(checked) => {
+                                        setPinned(checked);
+                                        setMetaDirty(true);
+                                    }}
+                                />
                             </div>
+                        </div>
+                    </section>
+
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <GlobeIcon size={16}/>
+                                <span>翻译覆盖</span>
+                            </span>
+                            <Label variant="secondary">
+                                {detail.translations.length} / {supportedLocales.length}
+                            </Label>
+                        </div>
+                        <div className="gh-box-list">
+                            {supportedLocales.map((locale) => {
+                                const translation = detail.translations.find(
+                                    (item) => item.locale === locale,
+                                );
+                                const isActive = locale === activeLocale;
+                                return (
+                                    <div
+                                        key={locale}
+                                        className="gh-locale-row"
+                                        data-active={isActive
+                                            ? "true"
+                                            : undefined}
+                                    >
+                                        <Button
+                                            size="small"
+                                            variant="invisible"
+                                            onClick={() => requestLocale(locale)}
+                                            disabled={pending}
+                                        >
+                                            {localeLabel(locale)}
+                                            {locale === defaultLocale
+                                                ? "（源）"
+                                                : ""}
+                                        </Button>
+                                        {!translation
+                                            ? <Label variant="danger">缺失</Label>
+                                            : translation.sourceVersion < detail.sourceVersion
+                                                ? <Label variant="attention">陈旧</Label>
+                                                : translation.reviewedAt === null
+                                                    ? <Label variant="attention">待审阅</Label>
+                                                    : <Label variant="success">完成</Label>}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                    {canEdit && (
+                        canArchive || (
+                            canDeleteDraft && detail.state === "draft"
+                        )
+                    )
+                        ? (
+                            <section className="gh-box gh-danger-box">
+                                <div className="gh-box-header">
+                                    <span className="gh-box-title">
+                                        <AlertIcon size={16}/>
+                                        <span>危险区</span>
+                                    </span>
+                                </div>
+                                <div className="gh-box-list">
+                                    {canArchive
+                                        ? (
+                                            <div className="gh-danger-row">
+                                                <div className="gh-danger-copy">
+                                                    <Text size="small"
+                                                          weight="semibold">归档此公告</Text>
+                                                    <Text size="small"
+                                                          style={{ color: "var(--fgColor-muted)" }}>
+                                                        {dirty
+                                                            ? "请先保存更改后再归档。"
+                                                            : "归档后公开接口不再返回此公告。"}
+                                                    </Text>
+                                                </div>
+                                                <Button
+                                                    size="small"
+                                                    variant="danger"
+                                                    onClick={() => {
+                                                        setError(null);
+                                                        setArchiveOpen(true);
+                                                    }}
+                                                    disabled={pending || dirty || detail.state
+                                                              === "archived"}
+                                                >
+                                                    归档公告
+                                                </Button>
+                                            </div>
+                                        )
+                                        : null}
+                                    {canDeleteDraft && detail.state === "draft"
+                                        ? (
+                                            <div className="gh-danger-row">
+                                                <div className="gh-danger-copy">
+                                                    <Text size="small"
+                                                          weight="semibold">删除公告草稿</Text>
+                                                    <Text size="small"
+                                                          style={{ color: "var(--fgColor-muted)" }}>
+                                                        永久删除草稿及其所有语言翻译。
+                                                    </Text>
+                                                </div>
+                                                <Button
+                                                    size="small"
+                                                    variant="danger"
+                                                    onClick={() => {
+                                                        setError(null);
+                                                        setDeleteOpen(true);
+                                                    }}
+                                                    disabled={pending}
+                                                >
+                                                    删除草稿
+                                                </Button>
+                                            </div>
+                                        )
+                                        : null}
+                                </div>
+                            </section>
                         )
                         : null}
                 </aside>
@@ -1143,6 +1321,7 @@ export function AnnouncementEditor(
                 ? (
                     <Dialog
                         title="切换语言"
+                        subtitle="当前语言存在尚未保存的更改。"
                         width="medium"
                         onClose={() => {
                             if (!pending) {
@@ -1172,7 +1351,20 @@ export function AnnouncementEditor(
                             },
                         ]}
                     >
-                        <Text>当前语言有未保存的修改。切换语言前要保存还是放弃这些修改？</Text>
+                        <div className="gh-dialog-confirm-body">
+                            <div className="gh-dialog-summary">
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">目标语言</span>
+                                    <span className="gh-dialog-kv-value">
+                                        {localeLabel(pendingLocale)} (<code
+                                        className="gh-code">{pendingLocale}</code>)
+                                    </span>
+                                </div>
+                            </div>
+                            <Text>
+                                切换前可以选择保存当前修改，或直接放弃未保存内容。
+                            </Text>
+                        </div>
                     </Dialog>
                 )
                 : null}
@@ -1181,6 +1373,7 @@ export function AnnouncementEditor(
                 ? (
                     <Dialog
                         title="未保存的修改"
+                        subtitle="离开当前编辑页将丢失尚未保存的内容。"
                         width="medium"
                         onClose={() => {
                             if (!pending) {
@@ -1210,7 +1403,11 @@ export function AnnouncementEditor(
                             },
                         ]}
                     >
-                        <Text>离开此页面前，要保存当前公告的修改吗？</Text>
+                        <div className="gh-dialog-confirm-body">
+                            <Text>
+                                离开此页面前，需要先保存当前公告的修改吗？
+                            </Text>
+                        </div>
                     </Dialog>
                 )
                 : null}
@@ -1232,31 +1429,45 @@ export function AnnouncementEditor(
                             void transition("publish", publishRowVersion ?? detail.rowVersion);
                         }}
                     >
-                        <div style={{ display: "grid", gap: 8 }}>
-                            <Text weight="semibold">{publishTranslation?.title
-                                                     ?? "缺少默认语言内容"}</Text>
-                            <Text>发布后公开内容最多 60 秒后生效。</Text>
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                默认语言：{localeLabel(defaultLocale)} · 已翻译{" "}
-                                {(
-                                    publishDetail ?? detail
-                                ).translations.length} / {supportedLocales.length} 种
-                                {(
-                                     publishDetail ?? detail
-                                 ).translations.length < supportedLocales.length
-                                    ? "，缺失语言会回退到默认语言"
-                                    : ""}
-                            </Text>
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                范围：频道 {scopeChannels || "不限制"} · 平台 {scopePlatforms
-                                                                              || "不限制"} ·
-                                安装包{" "}
-                                {scopePackages || "不限制"}
-                            </Text>
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                时间窗口：{startsAt || "不限"} → {endsAt || "不限"}
-                            </Text>
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">公告标题</span>
+                                <span className="gh-dialog-kv-value">
+                                    {publishTranslation?.title ?? "缺少默认语言内容"}
+                                </span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">语言覆盖</span>
+                                <span className="gh-dialog-kv-value">
+                                    {(
+                                        publishDetail ?? detail
+                                    ).translations.length} / {supportedLocales.length} 种
+                                    （默认 {localeLabel(defaultLocale)}）
+                                </span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">生效范围</span>
+                                <span className="gh-dialog-kv-value">
+                                    频道 {scopeChannels || "不限"} · 平台 {scopePlatforms
+                                                                           || "不限"} · 安装包 {scopePackages
+                                                                                                || "不限"}
+                                </span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">展示时间</span>
+                                <span className="gh-dialog-kv-value">
+                                    {startsAt || "立即"} → {endsAt || "长期有效"}
+                                </span>
+                            </div>
                         </div>
+                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                            发布后公开接口最多 60 秒内生效
+                            {(
+                                 publishDetail ?? detail
+                             ).translations.length < supportedLocales.length
+                                ? "；尚未翻译的语言将自动回退到默认语言展示。"
+                                : "。"}
+                        </Text>
                     </ConfirmDialog>
                 )
                 : null}
@@ -1276,7 +1487,9 @@ export function AnnouncementEditor(
                             void transition("archive", detail.rowVersion);
                         }}
                     >
-                        <Text>归档后公开接口不再返回这条公告。</Text>
+                        <Text>
+                            归档后公开接口将不再向客户端返回此公告；归档记录仍会保留在后台供查阅。
+                        </Text>
                     </ConfirmDialog>
                 )
                 : null}
@@ -1296,7 +1509,9 @@ export function AnnouncementEditor(
                             void deleteDraft();
                         }}
                     >
-                        <Text>删除后无法恢复。</Text>
+                        <Text>
+                            确定永久删除此公告草稿及其所有语言翻译吗？删除后无法恢复。
+                        </Text>
                     </ConfirmDialog>
                 )
                 : null}

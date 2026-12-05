@@ -17,11 +17,11 @@ import {
 import {
     BroadcastIcon,
     DatabaseIcon,
+    GitBranchIcon,
     MegaphoneIcon,
-    ProjectIcon,
     TagIcon,
 } from "@primer/octicons-react";
-import { Label, Link, Text } from "@primer/react";
+import { CounterLabel, Label, Link } from "@primer/react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -114,7 +114,7 @@ export default async function ProjectOverviewPage(
                         label="频道"
                         value={channels.length}
                         href={`${projectBase}/channels`}
-                        icon={ProjectIcon}
+                        icon={GitBranchIcon}
                     />
                     <StatCard
                         label="已发布公告"
@@ -137,96 +137,114 @@ export default async function ProjectOverviewPage(
                 </div>
 
                 <div className="overview-split">
-                    <section
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 10,
-                        }}
-                    >
-                        <Text weight="semibold">频道</Text>
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <GitBranchIcon size={16}/>
+                                <span>频道</span>
+                                <CounterLabel>{channels.length}</CounterLabel>
+                            </span>
+                            <Link href={`${projectBase}/channels`} style={{ fontSize: 12 }}>
+                                管理频道
+                            </Link>
+                        </div>
                         {channels.length === 0
                             ? (
                                 <EmptyState variant="plain" title="还没有频道"/>
                             )
                             : (
-                                channels.map((channel) => (
-                                    <div key={channel.id} style={{
-                                        display: "flex",
-                                        justifyContent: "space-between",
-                                    }}>
-                  <span>
-                    <Text weight="semibold">{channel.name}</Text>{" "}
-                      <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                      {channel.slug}
-                    </Text>
-                  </span>
-                                        <Label variant={channel.currentDeploymentId
-                                            ? "success"
-                                            : "secondary"}>
-                                            {channel.currentDeploymentId
-                                                ? "已部署"
-                                                : "未部署"}
-                                        </Label>
-                                    </div>
-                                ))
+                                <div className="gh-box-list">
+                                    {channels.map((channel) => (
+                                        <div
+                                            key={channel.id}
+                                            className="gh-box-row gh-box-row-interactive"
+                                        >
+                                            <span style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 8,
+                                                minWidth: 0,
+                                            }}>
+                                                <Link
+                                                    href={`${projectBase}/channels/${channel.id}`}
+                                                    style={{ fontWeight: 600 }}
+                                                >
+                                                    {channel.name}
+                                                </Link>
+                                                <code className="gh-code">{channel.slug}</code>
+                                            </span>
+                                            <Label variant={channel.currentDeploymentId
+                                                ? "success"
+                                                : "secondary"}>
+                                                {channel.currentDeploymentId
+                                                    ? "已部署"
+                                                    : "未部署"}
+                                            </Label>
+                                        </div>
+                                    ))}
+                                </div>
                             )}
                     </section>
 
-                    <section
-                        style={{
-                            padding: 16,
-                            border: "1px solid var(--borderColor-default)",
-                            borderRadius: "var(--borderRadius-medium)",
-                            display: "grid",
-                            gap: 10,
-                        }}
-                    >
-                        <Text weight="semibold">最近公告</Text>
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <MegaphoneIcon size={16}/>
+                                <span>最近公告</span>
+                                <CounterLabel>{announcements.length}</CounterLabel>
+                            </span>
+                            <Link href={`${projectBase}/announcements`} style={{ fontSize: 12 }}>
+                                查看全部
+                            </Link>
+                        </div>
                         {announcements.length === 0
                             ? (
                                 <EmptyState variant="plain" title="还没有公告"/>
                             )
                             : (
-                                announcements.slice(0, 4).map((announcement) => {
-                                    const title = announcement.translations.find(
-                                        (translation) => translation.locale
-                                                         === project.defaultLocale,
-                                    )?.title;
-                                    return (
-                                        <div
-                                            key={announcement.id}
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                gap: 8,
-                                            }}
-                                        >
-                                            <Link
-                                                href={`${projectBase}/announcements/${announcement.id}`}>
-                                                {title ?? "缺少默认语言内容"}
-                                            </Link>
-                                            <span style={{ display: "inline-flex", gap: 4 }}>
-                      {!title
-                          ? <Label variant="attention">缺少默认语言</Label>
-                          : null}
-                                                <Label
-                                                    variant={
-                                                        announcement.state === "published"
-                                                            ? "success"
-                                                            : announcement.state === "archived"
-                                                                ? "secondary"
-                                                                : "attention"
-                                                    }
+                                <div className="gh-box-list">
+                                    {announcements.slice(0, 4).map((announcement) => {
+                                        const title = announcement.translations.find(
+                                            (translation) => translation.locale
+                                                             === project.defaultLocale,
+                                        )?.title;
+                                        return (
+                                            <div
+                                                key={announcement.id}
+                                                className="gh-box-row gh-box-row-interactive"
+                                            >
+                                                <Link
+                                                    href={`${projectBase}/announcements/${announcement.id}`}
+                                                    style={{ fontWeight: 500, minWidth: 0 }}
                                                 >
-                        {STATE_LABELS[announcement.state] ?? announcement.state}
-                      </Label>
-                    </span>
-                                        </div>
-                                    );
-                                })
+                                                    {title ?? "缺少默认语言内容"}
+                                                </Link>
+                                                <span style={{
+                                                    display: "inline-flex",
+                                                    gap: 4,
+                                                    flexShrink: 0,
+                                                }}>
+                                                    {!title
+                                                        ? <Label
+                                                            variant="attention">缺少默认语言</Label>
+                                                        : null}
+                                                    <Label
+                                                        variant={
+                                                            announcement.state === "published"
+                                                                ? "success"
+                                                                : announcement.state === "archived"
+                                                                    ? "secondary"
+                                                                    : "attention"
+                                                        }
+                                                    >
+                                                        {STATE_LABELS[announcement.state]
+                                                         ?? announcement.state}
+                                                    </Label>
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             )}
                     </section>
                 </div>

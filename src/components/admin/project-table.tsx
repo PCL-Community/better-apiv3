@@ -46,7 +46,7 @@ export function ProjectTable(
         {
             id: "slug",
             header: "slug",
-            renderCell: (project) => <code style={{ fontSize: 12 }}>{project.slug}</code>,
+            renderCell: (project) => <code className="gh-code">{project.slug}</code>,
         },
         {
             id: "languages",

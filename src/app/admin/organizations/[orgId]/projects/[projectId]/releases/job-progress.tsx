@@ -155,8 +155,16 @@ export function JobProgress(
             >
                 <div
                     style={{
-                        background: "var(--bgColor-success-emphasis)",
+                        background:
+                            job.state === "failed"
+                                ? "var(--bgColor-danger-emphasis)"
+                                : job.state === "cancelled"
+                                    ? "var(--bgColor-neutral-emphasis)"
+                                    : job.state === "succeeded"
+                                        ? "var(--bgColor-success-emphasis)"
+                                        : "var(--bgColor-accent-emphasis)",
                         height: "100%",
+                        transition: "width 200ms ease",
                         width: `${job.progress ?? 0}%`,
                     }}
                 />

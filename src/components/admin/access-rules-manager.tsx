@@ -8,7 +8,12 @@ import { ListToolbar } from "@/components/admin/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { ORG_ROLE_LABELS, type OrgRole, orgRoleValues } from "@/modules/access/roles";
+import {
+    ORG_ROLE_DESCRIPTIONS,
+    ORG_ROLE_LABELS,
+    type OrgRole,
+    orgRoleValues,
+} from "@/modules/access/roles";
 import type { AccessRuleDto } from "@/modules/organizations/schemas";
 import { PlusIcon, SearchIcon, TrashIcon } from "@primer/octicons-react";
 import {
@@ -261,6 +266,7 @@ export function AccessRulesManager(
                 ? (
                     <FormDialog
                         title="新建登录规则"
+                        subtitle="自动匹配 GitHub 身份并授予对应组织角色；若匹配多条规则，取最高权限角色。"
                         confirmLabel="创建规则"
                         pending={pending}
                         confirmDisabled={!targetValid}
@@ -280,35 +286,47 @@ export function AccessRulesManager(
                             void createRule();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
                             <FormControl disabled={pending}>
-                                <FormControl.Label>规则类型</FormControl.Label>
-                                <SegmentedControl aria-label="规则类型">
-                                    <SegmentedControl.Button
-                                        selected={kind === "github_team"}
-                                        onClick={() => setKind("github_team")}
-                                        disabled={pending}
-                                    >
+                                <FormControl.Label>匹配类型</FormControl.Label>
+                                <SegmentedControl
+                                    aria-label="规则类型"
+                                    fullWidth
+                                    onChange={(index) => {
+                                        if (pending) {
+                                            return;
+                                        }
+                                        const kinds: AccessRuleDto["kind"][] = [
+                                            "github_team",
+                                            "github_org",
+                                            "github_user",
+                                        ];
+                                        const nextKind = kinds[index];
+                                        if (nextKind) {
+                                            setKind(nextKind);
+                                        }
+                                    }}
+                                >
+                                    <SegmentedControl.Button selected={kind === "github_team"}>
                                         GitHub Team
                                     </SegmentedControl.Button>
-                                    <SegmentedControl.Button
-                                        selected={kind === "github_org"}
-                                        onClick={() => setKind("github_org")}
-                                        disabled={pending}
-                                    >
+                                    <SegmentedControl.Button selected={kind === "github_org"}>
                                         GitHub 组织
                                     </SegmentedControl.Button>
-                                    <SegmentedControl.Button
-                                        selected={kind === "github_user"}
-                                        onClick={() => setKind("github_user")}
-                                        disabled={pending}
-                                    >
+                                    <SegmentedControl.Button selected={kind === "github_user"}>
                                         GitHub 用户
                                     </SegmentedControl.Button>
                                 </SegmentedControl>
+                                <FormControl.Caption>
+                                    {kind === "github_team"
+                                        ? "授予指定 GitHub 组织下某个 Team 的全部成员访问权限。"
+                                        : kind === "github_org"
+                                            ? "授予加入指定 GitHub 组织的全部成员访问权限。"
+                                            : "按 GitHub 数字 ID 精确授权单个账号登录访问。"}
+                                </FormControl.Caption>
                             </FormControl>
 
                             {kind === "github_user"
@@ -322,10 +340,13 @@ export function AccessRulesManager(
                                             value={githubUserId}
                                             onChange={(event) => setGithubUserId(event.target.value)}
                                         />
+                                        <FormControl.Caption>
+                                            GitHub 账号的唯一数值 ID（非用户名）。
+                                        </FormControl.Caption>
                                     </FormControl>
                                 )
-                                : (
-                                    <div className="dialog-grid-2">
+                                : kind === "github_org"
+                                    ? (
                                         <FormControl disabled={pending}>
                                             <FormControl.Label>组织 slug</FormControl.Label>
                                             <TextInput
@@ -334,18 +355,41 @@ export function AccessRulesManager(
                                                 value={githubOrgSlug}
                                                 onChange={(event) => setGithubOrgSlug(event.target.value)}
                                             />
+                                            <FormControl.Caption>
+                                                GitHub 组织 URL 中的短名，如 <code
+                                                className="gh-code">github.com/acme</code> 中的 <code
+                                                className="gh-code">acme</code>。
+                                            </FormControl.Caption>
                                         </FormControl>
-                                        <FormControl disabled={pending || kind !== "github_team"}>
-                                            <FormControl.Label>Team slug</FormControl.Label>
-                                            <TextInput
-                                                block
-                                                placeholder="release"
-                                                value={githubTeamSlug}
-                                                onChange={(event) => setGithubTeamSlug(event.target.value)}
-                                            />
-                                        </FormControl>
-                                    </div>
-                                )}
+                                    )
+                                    : (
+                                        <div className="dialog-grid-2">
+                                            <FormControl disabled={pending}>
+                                                <FormControl.Label>组织 slug</FormControl.Label>
+                                                <TextInput
+                                                    block
+                                                    placeholder="acme"
+                                                    value={githubOrgSlug}
+                                                    onChange={(event) => setGithubOrgSlug(event.target.value)}
+                                                />
+                                                <FormControl.Caption>
+                                                    所属 GitHub 组织名称。
+                                                </FormControl.Caption>
+                                            </FormControl>
+                                            <FormControl disabled={pending}>
+                                                <FormControl.Label>Team slug</FormControl.Label>
+                                                <TextInput
+                                                    block
+                                                    placeholder="release"
+                                                    value={githubTeamSlug}
+                                                    onChange={(event) => setGithubTeamSlug(event.target.value)}
+                                                />
+                                                <FormControl.Caption>
+                                                    Team 页面 URL 中的短名。
+                                                </FormControl.Caption>
+                                            </FormControl>
+                                        </div>
+                                    )}
 
                             <FormControl disabled={pending}>
                                 <FormControl.Label>映射角色</FormControl.Label>
@@ -360,6 +404,9 @@ export function AccessRulesManager(
                                         </Select.Option>
                                     ))}
                                 </Select>
+                                <FormControl.Caption>
+                                    {ORG_ROLE_DESCRIPTIONS[role]}
+                                </FormControl.Caption>
                             </FormControl>
                         </div>
                     </FormDialog>
@@ -375,6 +422,7 @@ export function AccessRulesManager(
                         onCancel={() => {
                             if (!pending) {
                                 setDeleteTarget(null);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
@@ -384,9 +432,27 @@ export function AccessRulesManager(
                         {error
                             ? <Banner variant="critical" title={error}/>
                             : null}
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">规则类型</span>
+                                <span
+                                    className="gh-dialog-kv-value">{kindLabels[deleteTarget.kind]}</span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">匹配目标</span>
+                                <span className="gh-dialog-kv-value">
+                                    <code className="gh-code">{ruleTarget(deleteTarget)}</code>
+                                </span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">映射角色</span>
+                                <span className="gh-dialog-kv-value">
+                                    <RoleBadge role={deleteTarget.role}/>
+                                </span>
+                            </div>
+                        </div>
                         <Text>
-                            删除 {kindLabels[deleteTarget.kind]} 规则 {ruleTarget(deleteTarget)}？匹配该规则的
-                            用户下次登录时将不再获得授权。
+                            删除后，仅通过此规则获得授权的用户下次登录时将不再自动获取对应角色。
                         </Text>
                     </ConfirmDialog>
                 )

@@ -4,7 +4,8 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
-import { LinkButton } from "@primer/react";
+import { KeyIcon } from "@primer/octicons-react";
+import { LinkButton, Text } from "@primer/react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -62,17 +63,36 @@ export default async function ProjectSettingsPage(
             ]}
             title="项目设置"
         >
-            <div style={{ display: "grid", gap: 16 }}>
+            <div className="gh-settings-stack">
                 <ProjectSettingsForm
                     project={project}
                     canManage={role !== "viewer"}
                     canManageLocales={role === "maintainer" || role === "owner"}
                 />
-                <LinkButton
-                    href={`/admin/organizations/${orgId}/projects/${projectId}/settings/signing-keys`}
-                >
-                    管理签名公钥
-                </LinkButton>
+                <section className="gh-box">
+                    <div className="gh-box-header">
+                        <span className="gh-box-title">
+                            <KeyIcon size={16}/>
+                            <span>签名与安全</span>
+                        </span>
+                    </div>
+                    <div className="gh-box-row">
+                        <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+                            <Text weight="semibold" size="small">
+                                离线清单签名公钥
+                            </Text>
+                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                                管理用于校验 ML-DSA-87 与 RSA-4096 双签名的项目公钥，私钥保留在离线环境。
+                            </Text>
+                        </div>
+                        <LinkButton
+                            size="small"
+                            href={`/admin/organizations/${orgId}/projects/${projectId}/settings/signing-keys`}
+                        >
+                            管理签名公钥
+                        </LinkButton>
+                    </div>
+                </section>
             </div>
         </ProjectPage>
     );

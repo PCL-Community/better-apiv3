@@ -1,3 +1,4 @@
+import { ChevronRightIcon } from "@primer/octicons-react";
 import { Link, Text } from "@primer/react";
 import React from "react";
 
@@ -7,25 +8,27 @@ function Content(
         value,
         detail,
         icon: IconComponent,
+        clickable,
     }: {
         label: string;
         value: string | number;
         detail?: string;
         icon?: React.ComponentType<{ size?: number }>;
+        clickable?: boolean;
     },
 ) {
     return (
         <>
-            <div style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: "var(--fgColor-muted)",
-            }}>
-                {IconComponent
-                    ? <IconComponent size={16}/>
+            <div className="stat-card-header">
+                <span className="stat-card-label">
+                    {IconComponent
+                        ? <IconComponent size={16}/>
+                        : null}
+                    <Text size="small">{label}</Text>
+                </span>
+                {clickable
+                    ? <ChevronRightIcon size={14}/>
                     : null}
-                <Text size="small">{label}</Text>
             </div>
             <span className="stat-card-value">{value}</span>
             {detail
@@ -57,7 +60,7 @@ export function StatCard(
     return href
         ? (
             <Link href={href} className="stat-card">
-                <Content label={label} value={value} detail={detail} icon={icon}/>
+                <Content label={label} value={value} detail={detail} icon={icon} clickable/>
             </Link>
         )
         : (

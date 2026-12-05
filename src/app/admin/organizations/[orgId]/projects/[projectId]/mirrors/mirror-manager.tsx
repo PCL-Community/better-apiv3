@@ -2,16 +2,24 @@
 
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
-import { LabeledCheckbox } from "@/components/admin/labeled-checkbox";
 import { LabeledToggle } from "@/components/admin/labeled-toggle";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import type { StorageMirrorDto } from "@/modules/mirrors/schemas";
 import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
-import { Banner, Button, FormControl, IconButton, Select, Text, TextInput } from "@primer/react";
+import {
+    Banner,
+    Button,
+    FormControl,
+    IconButton,
+    SegmentedControl,
+    Text,
+    TextInput,
+} from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -362,9 +370,10 @@ export function MirrorManager({
                         title={editing
                             ? "修改镜像"
                             : "添加镜像"}
+                        subtitle="配置产物分发镜像源。调度优先级数值越小越靠前，公开下载地址将写入更新清单。"
                         confirmLabel={editing
-                            ? "保存"
-                            : "添加"}
+                            ? "保存修改"
+                            : "添加镜像"}
                         pending={pending}
                         confirmDisabled={
                             !form.name.trim() ||
@@ -387,110 +396,149 @@ export function MirrorManager({
                             void submitForm();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
-                            <div className="dialog-grid-2">
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>名称</FormControl.Label>
+
+                            <div className="gh-dialog-section">
+                                <span className="gh-dialog-section-title">基础信息</span>
+                                <div className="dialog-grid-2">
+                                    <FormControl disabled={pending} required>
+                                        <FormControl.Label>镜像名称</FormControl.Label>
+                                        <TextInput
+                                            block
+                                            placeholder="例如 华东 CDN 主镜像"
+                                            value={form.name}
+                                            onChange={(event) => setForm({
+                                                ...form,
+                                                name: event.target.value,
+                                            })}
+                                        />
+                                    </FormControl>
+                                    <FormControl disabled={pending || Boolean(editing)}>
+                                        <FormControl.Label>同步协议</FormControl.Label>
+                                        <SegmentedControl aria-label="同步协议" fullWidth>
+                                            <SegmentedControl.Button
+                                                selected={form.kind === "ftp"}
+                                                disabled={pending || Boolean(editing)}
+                                                onClick={() => setForm({ ...form, kind: "ftp" })}
+                                            >
+                                                FTPS / SFTP
+                                            </SegmentedControl.Button>
+                                            <SegmentedControl.Button
+                                                selected={form.kind === "http"}
+                                                disabled={pending || Boolean(editing)}
+                                                onClick={() => setForm({ ...form, kind: "http" })}
+                                            >
+                                                HTTP / HTTPS
+                                            </SegmentedControl.Button>
+                                        </SegmentedControl>
+                                    </FormControl>
+                                </div>
+                            </div>
+
+                            <div className="gh-dialog-section">
+                                <span className="gh-dialog-section-title">端点与调度</span>
+                                <FormControl disabled={pending} required={form.kind === "ftp"}>
+                                    <FormControl.Label>
+                                        {form.kind === "ftp"
+                                            ? "同步上传地址"
+                                            : "上游源地址（可选）"}
+                                    </FormControl.Label>
                                     <TextInput
                                         block
-                                        value={form.name}
+                                        value={form.endpoint}
+                                        placeholder={form.kind === "ftp"
+                                            ? "sftp://mirror.example.com/releases"
+                                            : "https://origin.example.com/releases"}
                                         onChange={(event) => setForm({
                                             ...form,
-                                            name: event.target.value,
+                                            endpoint: event.target.value,
                                         })}
                                     />
+                                    <FormControl.Caption>
+                                        {form.kind === "ftp"
+                                            ? "仅允许加密传输协议 ftps:// 或 sftp://；账号凭据会安全加密存储。"
+                                            : "留空时仅通过公开地址提供静态分发，不执行主动推送。"}
+                                    </FormControl.Caption>
                                 </FormControl>
-                                <FormControl disabled={pending || Boolean(editing)}>
-                                    <FormControl.Label>类型</FormControl.Label>
-                                    <Select
-                                        block
-                                        value={form.kind}
-                                        onChange={(event) =>
-                                            setForm({
-                                                ...form,
-                                                kind: event.target.value as MirrorKind,
-                                            })
-                                        }
-                                    >
-                                        <Select.Option value="ftp">FTP</Select.Option>
-                                        <Select.Option value="http">HTTP</Select.Option>
-                                    </Select>
-                                </FormControl>
-                            </div>
-                            <FormControl>
-                                <FormControl.Label>下载地址</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={form.endpoint}
-                                    placeholder="ftps://..."
-                                    onChange={(event) => setForm({
-                                        ...form,
-                                        endpoint: event.target.value,
-                                    })}
-                                />
-                                {form.kind === "ftp"
-                                    ? (
-                                        <FormControl.Caption>FTP 镜像只允许 ftps:// 或
-                                            sftp://。</FormControl.Caption>
-                                    )
-                                    : null}
-                            </FormControl>
-                            <FormControl>
-                                <FormControl.Label>公开地址</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={form.publicBaseUrl}
-                                    placeholder="https://..."
-                                    onChange={(event) => setForm({
-                                        ...form,
-                                        publicBaseUrl: event.target.value,
-                                    })}
-                                />
-                            </FormControl>
-                            <div className="dialog-grid-2">
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>组</FormControl.Label>
+                                <FormControl disabled={pending} required>
+                                    <FormControl.Label>公开下载地址</FormControl.Label>
                                     <TextInput
                                         block
-                                        value={form.groupName}
+                                        value={form.publicBaseUrl}
+                                        placeholder="https://cdn.example.com/releases"
                                         onChange={(event) => setForm({
                                             ...form,
-                                            groupName: event.target.value,
+                                            publicBaseUrl: event.target.value,
                                         })}
                                     />
+                                    <FormControl.Caption>
+                                        必须以 https:// 开头，客户端将从此基址拉取产物文件。
+                                    </FormControl.Caption>
                                 </FormControl>
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>优先级</FormControl.Label>
-                                    <TextInput
-                                        block
-                                        type="number"
-                                        value={String(form.priority)}
-                                        onChange={(event) =>
-                                            setForm({
+                                <div className="dialog-grid-2">
+                                    <FormControl disabled={pending} required>
+                                        <FormControl.Label>镜像分组</FormControl.Label>
+                                        <TextInput
+                                            block
+                                            placeholder="global"
+                                            value={form.groupName}
+                                            onChange={(event) => setForm({
                                                 ...form,
-                                                priority: Number(event.target.value),
-                                            })
-                                        }
-                                    />
-                                </FormControl>
+                                                groupName: event.target.value,
+                                            })}
+                                        />
+                                        <FormControl.Caption>
+                                            如 global、cn-mainland，用于按区域归类。
+                                        </FormControl.Caption>
+                                    </FormControl>
+                                    <FormControl disabled={pending}>
+                                        <FormControl.Label>调度优先级</FormControl.Label>
+                                        <TextInput
+                                            block
+                                            type="number"
+                                            value={String(form.priority)}
+                                            onChange={(event) =>
+                                                setForm({
+                                                    ...form,
+                                                    priority: Number(event.target.value),
+                                                })
+                                            }
+                                        />
+                                        <FormControl.Caption>
+                                            数值越小优先级越高（默认 100）。
+                                        </FormControl.Caption>
+                                    </FormControl>
+                                </div>
                             </div>
-                            <LabeledCheckbox
-                                checked={form.required}
-                                onChange={(checked) => setForm({ ...form, required: checked })}
-                                disabled={pending}
-                            >
-                                必填
-                            </LabeledCheckbox>
-                            <LabeledCheckbox
-                                checked={form.enabled}
-                                onChange={(checked) => setForm({ ...form, enabled: checked })}
-                                disabled={pending}
-                            >
-                                启用
-                            </LabeledCheckbox>
+
+                            <div className="gh-dialog-section">
+                                <span className="gh-dialog-section-title">分发策略</span>
+                                <div className="gh-dialog-option-list">
+                                    <DialogOptionRow
+                                        title="必需镜像"
+                                        description="开启后，该镜像同步成功前将阻塞对应版本的发布准备。"
+                                        checked={form.required}
+                                        disabled={pending}
+                                        onChange={(checked) => setForm({
+                                            ...form,
+                                            required: checked,
+                                        })}
+                                    />
+                                    <DialogOptionRow
+                                        title="启用此镜像"
+                                        description="启用后自动参与新产物同步，并将公开地址写入更新清单。"
+                                        checked={form.enabled}
+                                        disabled={pending}
+                                        onChange={(checked) => setForm({
+                                            ...form,
+                                            enabled: checked,
+                                        })}
+                                    />
+                                </div>
+                            </div>
                         </div>
                     </FormDialog>
                 )
@@ -500,7 +548,7 @@ export function MirrorManager({
                 ? (
                     <ConfirmDialog
                         title="删除镜像"
-                        confirmLabel="删除"
+                        confirmLabel="删除镜像"
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
@@ -514,7 +562,21 @@ export function MirrorManager({
                         {error
                             ? <Banner variant="critical" title={error}/>
                             : null}
-                        <Text>删除镜像 {deleteTarget.name}？</Text>
+                        <Text>
+                            确认移除该镜像配置？移除后将不再向此镜像同步新产物。
+                        </Text>
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">镜像名称</span>
+                                <span className="gh-dialog-kv-value">{deleteTarget.name}</span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">公开地址</span>
+                                <span className="gh-dialog-kv-value">
+                                    <code className="gh-code">{deleteTarget.publicBaseUrl}</code>
+                                </span>
+                            </div>
+                        </div>
                     </ConfirmDialog>
                 )
                 : null}

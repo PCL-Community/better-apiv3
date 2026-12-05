@@ -9,7 +9,12 @@ import { ListToolbar } from "@/components/admin/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { ORG_ROLE_LABELS, type OrgRole, orgRoleValues } from "@/modules/access/roles";
+import {
+    ORG_ROLE_DESCRIPTIONS,
+    ORG_ROLE_LABELS,
+    type OrgRole,
+    orgRoleValues,
+} from "@/modules/access/roles";
 import type { MemberDto } from "@/modules/organizations/schemas";
 import { KebabHorizontalIcon, PlusIcon, SearchIcon } from "@primer/octicons-react";
 import {
@@ -456,7 +461,7 @@ export function MembersManager(
                 ? (
                     <FormDialog
                         title="添加成员"
-                        subtitle="该 GitHub 账号必须至少登录过一次。"
+                        subtitle="按 GitHub 数字 ID 直接授予组织角色；该账号需至少登录过本平台一次。"
                         confirmLabel="添加成员"
                         pending={pending}
                         confirmDisabled={!/^\d+$/.test(githubId.trim())}
@@ -472,7 +477,7 @@ export function MembersManager(
                             void addMember();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
@@ -485,6 +490,9 @@ export function MembersManager(
                                     value={githubId}
                                     onChange={(event) => setGithubId(event.target.value)}
                                 />
+                                <FormControl.Caption>
+                                    GitHub 账号的唯一数值 ID（非用户名），可在 GitHub API 用户信息中查询。
+                                </FormControl.Caption>
                             </FormControl>
                             <FormControl disabled={pending}>
                                 <FormControl.Label>角色</FormControl.Label>
@@ -499,6 +507,9 @@ export function MembersManager(
                                         </Select.Option>
                                     ))}
                                 </Select>
+                                <FormControl.Caption>
+                                    {ORG_ROLE_DESCRIPTIONS[addRole]}
+                                </FormControl.Caption>
                             </FormControl>
                         </div>
                     </FormDialog>
@@ -508,22 +519,40 @@ export function MembersManager(
             {roleTarget
                 ? (
                     <FormDialog
-                        title={`修改 ${roleTarget.name} 的角色`}
+                        title="修改成员角色"
+                        subtitle="调整该成员的显式组织角色；最终权限取显式角色与登录规则授权的较高者。"
                         confirmLabel="保存角色"
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
                                 setRoleTarget(null);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
                             void updateRole();
                         }}
                     >
-                        <div style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-stack">
                             {error
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
+                            <div className="gh-dialog-summary">
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">成员</span>
+                                    <span className="gh-dialog-kv-value">{roleTarget.name}</span>
+                                </div>
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">邮箱</span>
+                                    <span className="gh-dialog-kv-value">{roleTarget.email}</span>
+                                </div>
+                                <div className="gh-dialog-kv">
+                                    <span className="gh-dialog-kv-label">当前生效角色</span>
+                                    <span className="gh-dialog-kv-value">
+                                        <RoleBadge role={roleTarget.effectiveRole}/>
+                                    </span>
+                                </div>
+                            </div>
                             <FormControl disabled={pending}>
                                 <FormControl.Label>显式角色</FormControl.Label>
                                 <Select
@@ -538,7 +567,7 @@ export function MembersManager(
                                     ))}
                                 </Select>
                                 <FormControl.Caption>
-                                    最终角色取显式角色和 GitHub 授权中的最高值。
+                                    {ORG_ROLE_DESCRIPTIONS[roleValue]}
                                 </FormControl.Caption>
                             </FormControl>
                         </div>
@@ -550,15 +579,19 @@ export function MembersManager(
                 ? (
                     <ConfirmDialog
                         title={disableTarget.disabledAt
-                            ? "恢复成员"
-                            : "禁用成员"}
+                            ? "恢复成员访问"
+                            : "禁用成员访问"}
                         confirmLabel={disableTarget.disabledAt
-                            ? "恢复"
-                            : "禁用"}
+                            ? "恢复访问"
+                            : "确认禁用"}
+                        confirmButtonType={disableTarget.disabledAt
+                            ? "primary"
+                            : "danger"}
                         pending={pending}
                         onCancel={() => {
                             if (!pending) {
                                 setDisableTarget(null);
+                                setError(null);
                             }
                         }}
                         onConfirm={() => {
@@ -568,10 +601,22 @@ export function MembersManager(
                         {error
                             ? <Banner variant="critical" title={error}/>
                             : null}
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">成员</span>
+                                <span className="gh-dialog-kv-value">{disableTarget.name}</span>
+                            </div>
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">当前角色</span>
+                                <span className="gh-dialog-kv-value">
+                                    <RoleBadge role={disableTarget.effectiveRole}/>
+                                </span>
+                            </div>
+                        </div>
                         <Text>
                             {disableTarget.disabledAt
-                                ? `恢复 ${disableTarget.name} 的访问权限？`
-                                : `禁用 ${disableTarget.name} 后，该账号将失去通过此组织访问后台的权限。最后一个 Owner 不能被禁用。`}
+                                ? "恢复后，该成员将立即重新获得通过此组织访问管理后台的权限。"
+                                : "禁用后，该成员将无法再通过此组织访问后台（组织内最后一位所有者不可禁用）。"}
                         </Text>
                     </ConfirmDialog>
                 )

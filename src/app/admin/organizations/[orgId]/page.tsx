@@ -1,4 +1,5 @@
 import { AdminPage } from "@/components/admin-page";
+import { EmptyState } from "@/components/admin/empty-state";
 import { StatCard } from "@/components/admin/stat-card";
 import { RoleBadge } from "@/components/role-badge";
 import { requireServerSession } from "@/infrastructure/auth/server";
@@ -6,7 +7,7 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganization, listAccessRules, listMembers } from "@/modules/organizations/service";
 import { listOrganizationProjects } from "@/modules/projects/service";
 import { PeopleIcon, ProjectIcon, ShieldLockIcon } from "@primer/octicons-react";
-import { Link, Text } from "@primer/react";
+import { CounterLabel, Label, Link } from "@primer/react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -48,19 +49,13 @@ export default async function OrganizationPage(
             title={organization.name}
         >
             <div style={{ display: "grid", gap: 16 }}>
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        color: "var(--fgColor-muted)",
-                    }}
-                >
-                    <Text size="small">当前角色</Text>
-                    <RoleBadge role={organization.role}/>
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        策略版本 {organization.policyVersion}
-                    </Text>
+                <div className="gh-meta-strip">
+                    <code className="gh-code">{organization.slug}</code>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <span>当前角色</span>
+                        <RoleBadge role={organization.role}/>
+                    </span>
+                    <span>策略版本 {organization.policyVersion}</span>
                 </div>
 
                 <div className="stat-grid">
@@ -84,49 +79,46 @@ export default async function OrganizationPage(
                     />
                 </div>
 
-                <section
-                    style={{
-                        display: "grid",
-                        gap: 12,
-                        padding: 16,
-                        border: "1px solid var(--borderColor-default)",
-                        borderRadius: "var(--borderRadius-medium)",
-                    }}
-                >
-                    <Text weight="semibold">最近项目</Text>
+                <section className="gh-box">
+                    <div className="gh-box-header">
+                        <span className="gh-box-title">
+                            <ProjectIcon size={16}/>
+                            <span>最近项目</span>
+                            <CounterLabel>{projects.length}</CounterLabel>
+                        </span>
+                        <Link href={`/admin/organizations/${orgId}/projects`}
+                              style={{ fontSize: 12 }}>
+                            查看全部
+                        </Link>
+                    </div>
                     {projects.length === 0
                         ? (
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                还没有项目。进入项目页创建第一个项目。
-                            </Text>
+                            <EmptyState
+                                variant="plain"
+                                title="还没有项目"
+                                description="进入项目页创建第一个项目。"
+                            />
                         )
                         : (
-                            <div style={{ display: "grid", gap: 8 }}>
+                            <div className="gh-box-list">
                                 {projects.slice(0, 5).map((project) => (
                                     <div
                                         key={project.id}
-                                        style={{
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "space-between",
-                                            gap: 12,
-                                            padding: "8px 0",
-                                            borderTop: "1px solid var(--borderColor-muted)",
-                                        }}
+                                        className="gh-box-row gh-box-row-interactive"
                                     >
-                                        <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
+                                        <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
                                             <Link
                                                 href={`/admin/organizations/${orgId}/projects/${project.id}`}
                                                 style={{ fontWeight: 600 }}
                                             >
                                                 {project.name}
                                             </Link>
-                                            <Text size="small"
-                                                  style={{ color: "var(--fgColor-muted)" }}>
-                                                {project.slug} · {project.defaultLocale} ·{" "}
-                                                {project.supportedLocales.length} 种语言
-                                            </Text>
+                                            <div className="gh-meta-strip">
+                                                <code className="gh-code">{project.slug}</code>
+                                                <span>{project.supportedLocales.length} 种语言</span>
+                                            </div>
                                         </div>
+                                        <Label variant="secondary">{project.defaultLocale}</Label>
                                     </div>
                                 ))}
                             </div>

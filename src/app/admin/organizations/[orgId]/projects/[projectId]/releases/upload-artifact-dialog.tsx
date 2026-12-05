@@ -1,12 +1,13 @@
 "use client";
 
+import { FileDropzone } from "@/components/admin/file-dropzone";
 import { useFlash } from "@/components/admin/flash";
 import { detectArtifactFormat } from "@/infrastructure/storage/formats";
 import { apiFetch } from "@/lib/api";
 import type { JobResponse } from "@/modules/jobs/schemas";
 import type { TargetDto } from "@/modules/projects/schemas";
 import type { ReleaseDetailDto } from "@/modules/releases/schemas";
-import { Banner, Button, Dialog, FormControl, Select, Text } from "@primer/react";
+import { Banner, Dialog, FormControl, Select, Text } from "@primer/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -16,12 +17,12 @@ import { sha256File, uploadSessionFile, type UploadSessionResponse } from "./upl
 type Stage = "idle" | "hashing" | "creating" | "uploading" | "verifying" | "done";
 
 const STAGE_LABELS: Record<Stage, string> = {
-    idle: "选择文件",
-    hashing: "计算 SHA-256",
+    idle: "等待上传",
+    hashing: "计算文件 SHA-256",
     creating: "创建上传会话",
-    uploading: "上传分片",
-    verifying: "服务端校验",
-    done: "完成",
+    uploading: "上传文件分片",
+    verifying: "等待服务端校验",
+    done: "上传与校验完成",
 };
 
 export function UploadArtifactDialog(
@@ -30,19 +31,29 @@ export function UploadArtifactDialog(
         projectId,
         release,
         targets,
+        initialTargetId,
         onClose,
     }: {
         organizationId: string;
         projectId: string;
         release: ReleaseDetailDto;
         targets: TargetDto[];
+        initialTargetId?: string;
         onClose: () => void;
     },
 ) {
     const router = useRouter();
     const { showFlash } = useFlash();
     const directTargets = targets.filter((target) => target.delivery === "direct");
-    const [targetId, setTargetId] = useState(directTargets[0]?.id ?? "");
+    const firstMissingTarget = directTargets.find(
+        (target) =>
+            !release.artifacts.some(
+                (artifact) => artifact.targetId === target.id && artifact.state === "verified",
+            ),
+    );
+    const [targetId, setTargetId] = useState(
+        initialTargetId ?? firstMissingTarget?.id ?? directTargets[0]?.id ?? "",
+    );
     const [file, setFile] = useState<File | null>(null);
     const [stage, setStage] = useState<Stage>("idle");
     const [progress, setProgress] = useState(0);
@@ -130,21 +141,40 @@ export function UploadArtifactDialog(
     return (
         <Dialog
             title="上传产物"
+            subtitle="浏览器会先计算文件校验和，再分片直传至对象存储并触发服务端校验。"
             width="large"
             onClose={() => {
                 if (!busy) {
                     onClose();
                 }
             }}
-            footerButtons={[
-                {
-                    content: "关闭",
-                    onClick: onClose,
-                    disabled: busy,
-                },
-            ]}
+            footerButtons={
+                job
+                    ? [
+                        {
+                            content: "关闭",
+                            buttonType: "primary",
+                            onClick: onClose,
+                            disabled: busy,
+                        },
+                    ]
+                    : [
+                        {
+                            content: "关闭",
+                            onClick: onClose,
+                            disabled: busy,
+                        },
+                        {
+                            content: "开始上传",
+                            buttonType: "primary",
+                            loading: busy,
+                            disabled: busy || !file || !targetId,
+                            onClick: () => void upload(),
+                        },
+                    ]
+            }
         >
-            <div style={{ display: "grid", gap: 16 }}>
+            <div className="gh-dialog-stack">
                 {error
                     ? <Banner variant="critical" title={error}/>
                     : null}
@@ -158,42 +188,57 @@ export function UploadArtifactDialog(
                         {directTargets.map((target) => (
                             <Select.Option key={target.id} value={target.id}>
                                 {target.platform} / {target.arch} / {target.packageFormat}
+                                {target.label
+                                    ? ` (${target.label})`
+                                    : ""}
                             </Select.Option>
                         ))}
                     </Select>
+                    <FormControl.Caption>
+                        仅显示采用直接分发模式的构建目标。
+                    </FormControl.Caption>
                 </FormControl>
                 <FormControl disabled={busy || Boolean(job)}>
-                    <FormControl.Label>文件</FormControl.Label>
-                    <input
-                        type="file"
-                        onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                    <FormControl.Label>产物文件</FormControl.Label>
+                    <FileDropzone
+                        file={file}
                         disabled={busy || Boolean(job)}
+                        placeholder="点击选择产物文件，或拖拽到此处"
+                        hint="系统会自动检测安装包格式并计算 SHA-256"
+                        onChange={setFile}
                     />
                 </FormControl>
-                <div style={{ display: "grid", gap: 6 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <Text size="small">{STAGE_LABELS[stage]}</Text>
-                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            {progress}%
-                        </Text>
-                    </div>
-                    <div
-                        style={{
-                            background: "var(--bgColor-neutral-muted)",
-                            borderRadius: 999,
-                            height: 6,
-                            overflow: "hidden",
-                        }}
-                    >
-                        <div
-                            style={{
-                                background: "var(--bgColor-accent-emphasis)",
-                                height: "100%",
-                                width: `${progress}%`,
-                            }}
-                        />
-                    </div>
-                </div>
+                {stage !== "idle"
+                    ? (
+                        <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">{STAGE_LABELS[stage]}</span>
+                                <span className="gh-dialog-kv-value">{progress}%</span>
+                            </div>
+                            <div
+                                style={{
+                                    background: "var(--bgColor-neutral-muted)",
+                                    borderRadius: 999,
+                                    height: 6,
+                                    overflow: "hidden",
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        background: stage === "done"
+                                            ? "var(--bgColor-success-emphasis)"
+                                            : "var(--bgColor-accent-emphasis)",
+                                        height: "100%",
+                                        transition: "width 120ms ease",
+                                        width: `${stage === "done"
+                                            ? 100
+                                            : progress}%`,
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    )
+                    : null}
                 {job
                     ? (
                         <JobProgress
@@ -210,11 +255,9 @@ export function UploadArtifactDialog(
                         />
                     )
                     : (
-                        <div>
-                            <Button variant="primary" loading={busy} onClick={() => void upload()}>
-                                开始上传
-                            </Button>
-                        </div>
+                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                            上传过程中请勿关闭当前页面；校验通过后产物状态将更新为已验证。
+                        </Text>
                     )}
             </div>
         </Dialog>

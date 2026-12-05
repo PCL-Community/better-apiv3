@@ -88,6 +88,7 @@ export default async function ReleaseDetailPage(
                 release={release}
                 targets={targets}
                 channels={channels}
+                defaultLocale={project.defaultLocale}
                 supportedLocales={project.supportedLocales}
                 baseArtifacts={baseArtifacts}
                 canManage={role !== "viewer"}

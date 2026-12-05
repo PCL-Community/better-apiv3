@@ -1,7 +1,7 @@
 "use client";
 
 import { authClient } from "@/infrastructure/auth/client";
-import { SignInIcon } from "@primer/octicons-react";
+import { MarkGithubIcon } from "@primer/octicons-react";
 import { Banner, Button } from "@primer/react";
 import { useState } from "react";
 
@@ -17,9 +17,9 @@ export function LoginForm() {
             <Button
                 type="button"
                 variant="primary"
-                size="large"
+                size="medium"
                 block
-                leadingVisual={SignInIcon}
+                leadingVisual={MarkGithubIcon}
                 loading={pending}
                 onClick={async () => {
                     setPending(true);
