@@ -1,0 +1,348 @@
+import { getDb } from "@/infrastructure/db";
+import {
+    artifacts,
+    channels,
+    jobs,
+    projectTargets,
+    releases,
+    signingKeys,
+} from "@/infrastructure/db/schema";
+import { signManifest } from "@/infrastructure/signing/manifest";
+import { claimJob, completeJob } from "@/modules/jobs/service";
+import { getPublicManifest } from "@/modules/publishing/public-service";
+import {
+    createManifestImport,
+    createPausePreparation,
+    createReleasePreparation,
+    deployRelease,
+    getPublicationContent,
+    listPreparationPublications,
+    renewManifestPublication,
+    submitManifestSignatures,
+    withdrawDeployment,
+} from "@/modules/publishing/service";
+import { createSigningKey } from "@/modules/signing/service";
+import { createPublicApp } from "@/server/public-app";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { generateKeyPairSync } from "node:crypto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { processPrepareManifest } from "../../worker/processors/prepare-manifest";
+
+import {
+    addChannel,
+    addMember,
+    addTarget,
+    createOrganization,
+    createProject,
+    createUser,
+    truncateAll,
+} from "../helpers/db";
+
+const ORG_ID = "66666666-6666-4666-8666-666666666666";
+const PROJECT_ID = "77777777-7777-4777-8777-777777777777";
+const OWNER = "publishing_owner";
+
+const ml = generateKeyPairSync("ml-dsa-87");
+const rsa = generateKeyPairSync("rsa", { modulusLength: 4096 });
+const privateKeys = new Map([
+    ["ml-dsa-87", ml.privateKey] as const,
+    ["rsa-4096", rsa.privateKey] as const,
+]);
+
+async function seed() {
+    await createUser({ id: OWNER, name: "Owner", email: "publishing@example.com" });
+    await createOrganization({ id: ORG_ID, slug: "publish-org", name: "Publish Org" });
+    await addMember({ organizationId: ORG_ID, userId: OWNER, role: "owner" });
+    await createProject({
+        id: PROJECT_ID,
+        organizationId: ORG_ID,
+        slug: "publish-project",
+        name: "Publish Project",
+    });
+    const target = await addTarget({
+        organizationId: ORG_ID,
+        projectId: PROJECT_ID,
+        platform: "windows",
+        arch: "x64",
+        packageFormat: "portable",
+        delivery: "direct",
+    });
+    const channel = await addChannel({
+        organizationId: ORG_ID,
+        projectId: PROJECT_ID,
+        slug: "stable",
+        name: "稳定版",
+    });
+    const [release] = await getDb()
+        .insert(releases)
+        .values({
+            organizationId: ORG_ID,
+            projectId: PROJECT_ID,
+            version: "1.0.0",
+            versionCode: 100,
+            notes: "First release",
+        })
+        .returning();
+    const [artifact] = await getDb()
+        .insert(artifacts)
+        .values({
+            organizationId: ORG_ID,
+            projectId: PROJECT_ID,
+            releaseId: release!.id,
+            targetId: target.id,
+            fileName: "app.exe",
+            objectKey: `published/${PROJECT_ID}/${"a".repeat(64)}/app.exe`,
+            declaredSha256: "a".repeat(64),
+            verifiedSha256: "a".repeat(64),
+            declaredSize: 1024,
+            verifiedSize: 1024,
+            format: "single_file",
+            state: "verified",
+            verifiedAt: new Date(),
+        })
+        .returning();
+    await createSigningKey(
+        OWNER,
+        ORG_ID,
+        PROJECT_ID,
+        {
+            scheme: "ml-dsa-87",
+            publicKey: ml.publicKey.export({ type: "spki", format: "pem" }).toString(),
+        },
+        null,
+    );
+    await createSigningKey(
+        OWNER,
+        ORG_ID,
+        PROJECT_ID,
+        {
+            scheme: "rsa-4096",
+            publicKey: rsa.publicKey.export({ type: "spki", format: "pem" }).toString(),
+        },
+        null,
+    );
+    return { target, channel, release: release!, artifact: artifact! };
+}
+
+async function runPrepareJob(preparationId: string) {
+    const db = getDb();
+    const [job] = await db
+        .select()
+        .from(jobs)
+        .where(and(
+            eq(jobs.projectId, PROJECT_ID),
+            eq(jobs.kind, "prepare_manifest"),
+            sql`${jobs.payload}->>'preparationId' = ${preparationId}`,
+        ))
+        .orderBy(desc(jobs.createdAt))
+        .limit(1);
+    expect(job).toBeTruthy();
+    const claimed = await claimJob({ jobId: job!.id, generation: 1, workerId: "test" });
+    expect(claimed).not.toBeNull();
+    const result = await processPrepareManifest({
+        jobId: job!.id,
+        generation: 1,
+        workerId: "test",
+        projectId: PROJECT_ID,
+        organizationId: ORG_ID,
+        payload: job!.payload,
+    });
+    await completeJob({ jobId: job!.id, generation: 1, result });
+    return result;
+}
+
+async function keys() {
+    return getDb()
+        .select()
+        .from(signingKeys)
+        .where(and(eq(signingKeys.projectId, PROJECT_ID), eq(signingKeys.state, "active")));
+}
+
+async function signPublication(publicationId: string) {
+    const content = await getPublicationContent(OWNER, ORG_ID, PROJECT_ID, publicationId);
+    const active = await keys();
+    const signatures = active.map((key) => (
+        {
+            scheme: key.scheme as "ml-dsa-87" | "rsa-4096",
+            keyId: key.keyId,
+            signature: signManifest({
+                bytes: content.bytes,
+                scheme: key.scheme as "ml-dsa-87" | "rsa-4096",
+                privateKey: privateKeys.get(key.scheme as "ml-dsa-87" | "rsa-4096")!,
+            }).toString("base64"),
+        }
+    ));
+    return submitManifestSignatures(
+        OWNER,
+        ORG_ID,
+        PROJECT_ID,
+        publicationId,
+        signatures,
+        null,
+    );
+}
+
+describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
+    beforeEach(async () => {
+        await truncateAll();
+        await seed();
+    });
+
+    it("prepares, signs, deploys, renews, and pauses a channel", async () => {
+        const db = getDb();
+        const prep = await createReleasePreparation(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            (
+                await db.select().from(releases).where(eq(releases.projectId, PROJECT_ID)).limit(1)
+            )[0]!.id,
+            (
+                await db.select().from(channels).where(eq(channels.projectId, PROJECT_ID)).limit(1)
+            )[0]!.id,
+            null,
+        );
+        const prepared = await runPrepareJob(prep.id);
+        const publicationId = String(prepared.publicationId);
+        const [awaiting] = await listPreparationPublications(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            prep.id,
+        );
+        expect(awaiting?.state).toBe("awaiting_signature");
+        await signPublication(publicationId);
+
+        const deployment = await deployRelease(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            prep.channelId,
+            prep.releaseId!,
+            prep.id,
+            null,
+        );
+        expect(deployment.kind).toBe("release");
+
+        const publicApp = createPublicApp();
+        const publicResponse = await publicApp.request(
+            "/v3/publish-org/publish-project/updates/stable?platform=windows&arch=x64&package_format=portable",
+        );
+        expect(publicResponse.status).toBe(200);
+        expect(publicResponse.headers.get("link")).toContain(".mldsa");
+        expect(publicResponse.headers.get("content-digest")).toMatch(/^sha-256=:/);
+        const publicBytes = new Uint8Array(await publicResponse.arrayBuffer());
+        const publicManifest = await getPublicManifest({
+            org: "publish-org",
+            project: "publish-project",
+            channel: "stable",
+            platform: "windows",
+            arch: "x64",
+            packageFormat: "portable",
+        });
+        expect(publicBytes).toEqual(publicManifest.bytes);
+        const signatureResponse = await publicApp.request(
+            `/v3/publish-org/publish-project/manifests/${publicManifest.sha256}.json.mldsa`,
+        );
+        expect(signatureResponse.status).toBe(200);
+        expect((
+            await signatureResponse.arrayBuffer()
+        ).byteLength).toBeGreaterThan(0);
+        const notesResponse = await publicApp.request(
+            `/v3/publish-org/publish-project/releases/${prep.releaseId}/notes`,
+        );
+        expect(notesResponse.status).toBe(200);
+        expect((
+            (
+                await notesResponse.json()
+            ) as { notesMarkdown: string }
+        ).notesMarkdown).toBe(
+            "First release",
+        );
+        const parsed = JSON.parse(new TextDecoder().decode(publicManifest.bytes)) as {
+            schemaVersion: number;
+            paused?: boolean;
+            assets: Array<{ sha256: string }>;
+        };
+        expect(parsed.schemaVersion).toBe(2);
+        expect(parsed.assets[0]?.sha256).toBe("a".repeat(64));
+
+        const compatResponse = await publicApp.request(
+            "/v3/publish-org/publish-project/compat/updates/stable?platform=windows&arch=x64&package_format=portable",
+        );
+        expect(compatResponse.status).toBe(200);
+        const compat = (
+            await compatResponse.json()
+        ) as { assets: Array<{ sha256: string }> };
+        expect(compat.assets[0]?.sha256).toBe("a".repeat(64));
+        const [target] = await getDb()
+            .select()
+            .from(projectTargets)
+            .where(eq(projectTargets.projectId, PROJECT_ID))
+            .limit(1);
+        const imported = await createManifestImport(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            {
+                channelId: prep.channelId,
+                targetId: target!.id,
+                manifest: compat,
+            },
+            null,
+        );
+        expect(imported.state).toBe("validated");
+
+        const renewed = await renewManifestPublication(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            publicationId,
+            null,
+        );
+        expect(renewed.kind).toBe("renewal");
+        await signPublication(renewed.id);
+        const afterRenew = await getPublicManifest({
+            org: "publish-org",
+            project: "publish-project",
+            channel: "stable",
+            platform: "windows",
+            arch: "x64",
+            packageFormat: "portable",
+        });
+        expect(afterRenew.sha256).not.toBe(publicManifest.sha256);
+
+        const pause = await createPausePreparation(OWNER, ORG_ID, PROJECT_ID, prep.channelId, null);
+        await runPrepareJob(pause.id);
+        const [pausePublication] = await listPreparationPublications(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            pause.id,
+        );
+        expect(pausePublication?.state).toBe("awaiting_signature");
+        await signPublication(pausePublication!.id);
+        await withdrawDeployment(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            deployment.id,
+            { pausePreparationId: pause.id, reason: "test pause" },
+            null,
+        );
+        const paused = await getPublicManifest({
+            org: "publish-org",
+            project: "publish-project",
+            channel: "stable",
+            platform: "windows",
+            arch: "x64",
+            packageFormat: "portable",
+        });
+        const pausedManifest = JSON.parse(new TextDecoder().decode(paused.bytes)) as {
+            paused?: boolean;
+            assets: unknown[];
+        };
+        expect(pausedManifest.paused).toBe(true);
+        expect(pausedManifest.assets).toEqual([]);
+    });
+});

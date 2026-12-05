@@ -3,7 +3,7 @@
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { formatDateTime } from "@/lib/format";
-import type { TargetDto } from "@/modules/projects/schemas";
+import type { ChannelDto, TargetDto } from "@/modules/projects/schemas";
 import type { ReleaseDetailDto } from "@/modules/releases/schemas";
 import type { VerifiedArtifactCandidate } from "@/modules/releases/service";
 import { PlusIcon } from "@primer/octicons-react";
@@ -13,6 +13,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { MirrorStateDialog } from "./mirror-state-dialog";
+import { PublishingPanel } from "./publishing-panel";
+import { ReleaseNotesEditor } from "./release-notes-editor";
 import { UploadArtifactDialog } from "./upload-artifact-dialog";
 import { UploadPatchDialog } from "./upload-patch-dialog";
 
@@ -45,6 +47,8 @@ export function ReleaseDetailView(
         projectId,
         release,
         targets,
+        channels,
+        supportedLocales,
         baseArtifacts,
         canManage,
     }: {
@@ -52,6 +56,8 @@ export function ReleaseDetailView(
         projectId: string;
         release: ReleaseDetailDto;
         targets: TargetDto[];
+        channels: ChannelDto[];
+        supportedLocales: string[];
         baseArtifacts: VerifiedArtifactCandidate[];
         canManage: boolean;
     },
@@ -234,6 +240,32 @@ export function ReleaseDetailView(
                 columns={columns}
                 emptyTitle="还没有产物"
                 emptyDescription="上传第一个目标产物后，服务端会开始校验。"
+            />
+
+            <PublishingPanel
+                organizationId={organizationId}
+                projectId={projectId}
+                releaseId={release.id}
+                releaseState={release.state}
+                channels={channels}
+                targets={targets}
+                missingTargets={targets.filter(
+                    (target) =>
+                        target.delivery === "direct" &&
+                        !release.artifacts.some(
+                            (artifact) =>
+                        artifact.targetId === target.id && artifact.state === "verified",
+                        ),
+                )}
+                canManage={canManage}
+            />
+
+            <ReleaseNotesEditor
+                organizationId={organizationId}
+                projectId={projectId}
+                releaseId={release.id}
+                supportedLocales={supportedLocales}
+                canManage={canManage}
             />
 
             {release.patches.length > 0

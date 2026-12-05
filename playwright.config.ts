@@ -51,6 +51,11 @@ export default defineConfig(
                 BETTER_AUTH_URL: `http://localhost:${port}`,
                 E2E_AUTH_BYPASS: "1",
                 NEXT_DIST_DIR: ".next-e2e",
+                S3_PUBLIC_BASE_URL:
+                    process.env.S3_PUBLIC_BASE_URL || "https://cdn.e2e.test",
+                BSDIFF_PATH: process.env.BSDIFF_PATH || "bsdiff",
+                BSPATCH_PATH: process.env.BSPATCH_PATH || "bspatch",
+                ENABLE_COMPAT_PROJECTION: "true",
             },
         },
     },

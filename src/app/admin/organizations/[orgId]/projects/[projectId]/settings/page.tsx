@@ -4,6 +4,7 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
+import { LinkButton } from "@primer/react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -61,11 +62,18 @@ export default async function ProjectSettingsPage(
             ]}
             title="项目设置"
         >
-            <ProjectSettingsForm
-                project={project}
-                canManage={role !== "viewer"}
-                canManageLocales={role === "maintainer" || role === "owner"}
-            />
+            <div style={{ display: "grid", gap: 16 }}>
+                <ProjectSettingsForm
+                    project={project}
+                    canManage={role !== "viewer"}
+                    canManageLocales={role === "maintainer" || role === "owner"}
+                />
+                <LinkButton
+                    href={`/admin/organizations/${orgId}/projects/${projectId}/settings/signing-keys`}
+                >
+                    管理签名公钥
+                </LinkButton>
+            </div>
         </ProjectPage>
     );
 }

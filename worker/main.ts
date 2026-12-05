@@ -18,6 +18,7 @@ import { hostname } from "node:os";
 import { CancelledJobError, JobError } from "./lib/errors";
 import { processCleanupUploadSessions } from "./processors/cleanup-upload-sessions";
 import { processMirrorObject } from "./processors/mirror-object";
+import { processPrepareManifest } from "./processors/prepare-manifest";
 import { processVerifyArtifact } from "./processors/verify-artifact";
 import { processVerifyDelta } from "./processors/verify-delta";
 
@@ -122,6 +123,9 @@ async function main(): Promise<void> {
                         break;
                     case "cleanup_upload_sessions":
                         result = await processCleanupUploadSessions();
+                        break;
+                    case "prepare_manifest":
+                        result = await processPrepareManifest(context);
                         break;
                     default:
                         throw new JobError("JOB_KIND_UNSUPPORTED", "不支持的任务类型", false);

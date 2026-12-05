@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const ORG_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const PROJECT_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 const SERVICE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const CHANNEL_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ANNOUNCEMENT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const RELEASE_ID = "99999999-9999-4999-8999-999999999999";
 
@@ -36,6 +37,16 @@ const routes = [
     {
         name: "release-detail",
         path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases/${RELEASE_ID}`,
+        scope: "project",
+    },
+    {
+        name: "channel-deployments",
+        path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels/${CHANNEL_ID}`,
+        scope: "project",
+    },
+    {
+        name: "signing-keys",
+        path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings/signing-keys`,
         scope: "project",
     },
     {
@@ -95,6 +106,8 @@ const shortRoutes = new Set([
     "announcements",
     "releases",
     "release-detail",
+    "channel-deployments",
+    "signing-keys",
     "lobby",
     "mirrors",
     "project-settings",

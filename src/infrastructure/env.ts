@@ -38,7 +38,13 @@ const envSchema = z.object({
     WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
     JOB_LEASE_SECONDS: z.coerce.number().int().positive().default(60),
     JOB_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
+    BSDIFF_PATH: z.string().min(1).default("bsdiff"),
     BSPATCH_PATH: z.string().min(1).default("bspatch"),
+    MANIFEST_EXPIRY_DAYS: z.coerce.number().int().positive().max(365).default(30),
+    ENABLE_COMPAT_PROJECTION: z
+        .enum(["true", "false"])
+        .optional()
+        .transform((value) => value === "true"),
 
     MIRROR_VERIFY_READBACK: z
         .enum(["true", "false"])

@@ -3,7 +3,11 @@ import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";
-import { getOrganizationProject, listProjectTargets } from "@/modules/projects/service";
+import {
+    getOrganizationProject,
+    listProjectChannels,
+    listProjectTargets,
+} from "@/modules/projects/service";
 import { getProjectRelease, listVerifiedArtifacts } from "@/modules/releases/service";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -35,16 +39,19 @@ export default async function ReleaseDetailPage(
     let project;
     let release;
     let targets;
+    let channels;
     let baseArtifacts;
     try {
-        [organization, role, project, release, targets, baseArtifacts] = await Promise.all([
-            getOrganization(session.user.id, orgId),
-            getOrganizationRole(session.user.id, orgId),
-            getOrganizationProject(session.user.id, orgId, projectId),
-            getProjectRelease(session.user.id, orgId, projectId, releaseId),
-            listProjectTargets(session.user.id, orgId, projectId),
-            listVerifiedArtifacts(session.user.id, orgId, projectId),
-        ]);
+        [organization, role, project, release, targets, channels, baseArtifacts] =
+            await Promise.all([
+                getOrganization(session.user.id, orgId),
+                getOrganizationRole(session.user.id, orgId),
+                getOrganizationProject(session.user.id, orgId, projectId),
+                getProjectRelease(session.user.id, orgId, projectId, releaseId),
+                listProjectTargets(session.user.id, orgId, projectId),
+                listProjectChannels(session.user.id, orgId, projectId),
+                listVerifiedArtifacts(session.user.id, orgId, projectId),
+            ]);
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
             notFound();
@@ -80,6 +87,8 @@ export default async function ReleaseDetailPage(
                 projectId={projectId}
                 release={release}
                 targets={targets}
+                channels={channels}
+                supportedLocales={project.supportedLocales}
                 baseArtifacts={baseArtifacts}
                 canManage={role !== "viewer"}
             />

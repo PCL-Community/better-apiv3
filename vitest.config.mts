@@ -22,6 +22,8 @@ export default defineConfig({
         env: {
             NODE_ENV: "test",
             DATABASE_URL: testDatabaseUrl,
+            S3_PUBLIC_BASE_URL: process.env.S3_PUBLIC_BASE_URL || "https://cdn.test",
+            ENABLE_COMPAT_PROJECTION: "true",
         },
         testTimeout: 20_000,
         hookTimeout: 30_000,

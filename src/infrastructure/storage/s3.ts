@@ -232,11 +232,29 @@ export async function readObjectHead(input: {
         new GetObjectCommand({
             Bucket: input.bucket ?? config.bucket,
             Key: input.key,
-            Range: `bytes=0-${Math.max(0,
+            Range: `bytes=0-${Math.max(
+                0,
                 (
                     input.bytes ?? 512
                 ) - 1,
             )}`,
+        }),
+    );
+    if (!result.Body) {
+        throw new Error("S3 object has no body");
+    }
+    return result.Body.transformToByteArray();
+}
+
+export async function readObjectBytes(input: {
+    bucket?: string;
+    key: string;
+}): Promise<Uint8Array> {
+    const config = readConfig();
+    const result = await getInternalClient().send(
+        new GetObjectCommand({
+            Bucket: input.bucket ?? config.bucket,
+            Key: input.key,
         }),
     );
     if (!result.Body) {

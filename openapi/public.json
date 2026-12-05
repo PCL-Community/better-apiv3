@@ -672,14 +672,37 @@
                             "maxLength": 32,
                             "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                         },
-                        "required": true,
+                        "required": false,
+                        "name": "package_format",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32,
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                        },
+                        "required": false,
                         "name": "package",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "direct",
+                                "package_repo"
+                            ]
+                        },
+                        "required": false,
+                        "name": "delivery",
                         "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "更新清单",
+                        "description": "签名更新清单原始字节",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -758,7 +781,7 @@
                     "Manifests"
                 ],
                 "operationId": "getProjectManifestObject",
-                "summary": "获取不可变清单对象（文件名包含 .json）",
+                "summary": "获取不可变清单或签名对象",
                 "parameters": [
                     {
                         "schema": {
@@ -783,7 +806,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "pattern": "^[0-9a-f]{64}\\.json$"
+                            "pattern": "^[0-9a-f]{64}\\.json(?:\\.mldsa|\\.rsa)?$"
                         },
                         "required": true,
                         "name": "file",
@@ -792,12 +815,347 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "清单对象",
+                        "description": "清单或签名原始字节",
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v3/{org}/{project}/compat/updates/{channel}": {
+            "get": {
+                "tags": [
+                    "Compatibility"
+                ],
+                "operationId": "getLegacyUpdateManifest",
+                "summary": "获取无签名的 APIv2 兼容清单投影",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "channel",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "windows",
+                                "linux",
+                                "macos"
+                            ]
+                        },
+                        "required": true,
+                        "name": "platform",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "x64",
+                                "arm64",
+                                "universal"
+                            ]
+                        },
+                        "required": true,
+                        "name": "arch",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32,
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                        },
+                        "required": false,
+                        "name": "package_format",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32,
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                        },
+                        "required": false,
+                        "name": "package",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "direct",
+                                "package_repo"
+                            ]
+                        },
+                        "required": false,
+                        "name": "delivery",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "兼容清单",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "type": "object",
                                     "additionalProperties": {}
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v3/{org}/{project}/releases/{releaseId}/notes": {
+            "get": {
+                "tags": [
+                    "Releases"
+                ],
+                "operationId": "getPublicReleaseNotes",
+                "summary": "获取本地化发布说明",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true,
+                        "name": "releaseId",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 2,
+                            "maxLength": 16
+                        },
+                        "required": false,
+                        "name": "locale",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "发布说明",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "releaseId": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                        },
+                                        "version": {
+                                            "type": "string"
+                                        },
+                                        "versionCode": {
+                                            "type": "integer"
+                                        },
+                                        "requestedLocale": {
+                                            "type": "string"
+                                        },
+                                        "locale": {
+                                            "type": "string"
+                                        },
+                                        "fallbackUsed": {
+                                            "type": "boolean"
+                                        },
+                                        "availableLocales": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "notesMarkdown": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "releaseId",
+                                        "version",
+                                        "versionCode",
+                                        "requestedLocale",
+                                        "locale",
+                                        "fallbackUsed",
+                                        "availableLocales",
+                                        "notesMarkdown"
+                                    ]
                                 }
                             }
                         }

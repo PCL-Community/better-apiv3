@@ -9,7 +9,16 @@ import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ChannelDto } from "@/modules/projects/schemas";
 import { PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
-import { Banner, Button, FormControl, IconButton, Label, Text, TextInput } from "@primer/react";
+import {
+    Banner,
+    Button,
+    FormControl,
+    IconButton,
+    Label,
+    Link,
+    Text,
+    TextInput,
+} from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -120,7 +129,13 @@ export function ChannelManager(
             id: "slug",
             header: "slug",
             rowHeader: true,
-            renderCell: (channel) => <code style={{ fontSize: 12 }}>{channel.slug}</code>,
+            renderCell: (channel) => (
+                <Link
+                    href={`/admin/organizations/${organizationId}/projects/${projectId}/channels/${channel.id}`}
+                >
+                    <code style={{ fontSize: 12 }}>{channel.slug}</code>
+                </Link>
+            ),
         },
         {
             id: "name",

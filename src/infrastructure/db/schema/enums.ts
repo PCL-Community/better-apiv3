@@ -30,6 +30,7 @@ export const artifactStateValues = [
     "verifying",
     "verified",
     "rejected",
+    "skipped",
 ] as const;
 export type ArtifactState = (typeof artifactStateValues)[number];
 
@@ -52,6 +53,7 @@ export const jobKindValues = [
     "verify_delta",
     "mirror_object",
     "cleanup_upload_sessions",
+    "prepare_manifest",
 ] as const;
 export type JobKind = (typeof jobKindValues)[number];
 
@@ -63,3 +65,45 @@ export type MirrorState = (typeof mirrorStateValues)[number];
 
 export const signatureSchemeValues = ["ml-dsa-87", "rsa-4096"] as const;
 export type SignatureScheme = (typeof signatureSchemeValues)[number];
+
+export const preparationKindValues = ["release", "pause"] as const;
+export type PreparationKind = (typeof preparationKindValues)[number];
+
+export const preparationStateValues = [
+    "processing",
+    "awaiting_signature",
+    "ready",
+    "failed",
+    "stale",
+    "deployed",
+] as const;
+export type PreparationState = (typeof preparationStateValues)[number];
+
+export const publicationKindValues = ["release", "pause", "renewal"] as const;
+export type PublicationKind = (typeof publicationKindValues)[number];
+
+export const publicationStateValues = [
+    "draft",
+    "awaiting_signature",
+    "verified",
+    "rejected",
+    "superseded",
+] as const;
+export type PublicationState = (typeof publicationStateValues)[number];
+
+export const publicationSourceValues = [
+    "prepared",
+    "imported",
+    "pause",
+    "renewal",
+] as const;
+export type PublicationSource = (typeof publicationSourceValues)[number];
+
+export const deploymentKindValues = ["release", "pause"] as const;
+export type DeploymentKind = (typeof deploymentKindValues)[number];
+
+export const signingKeyStateValues = ["active", "retired", "revoked"] as const;
+export type SigningKeyState = (typeof signingKeyStateValues)[number];
+
+export const manifestImportStateValues = ["validated", "rejected"] as const;
+export type ManifestImportState = (typeof manifestImportStateValues)[number];

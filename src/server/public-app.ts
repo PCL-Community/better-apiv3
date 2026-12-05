@@ -3,6 +3,7 @@ import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/htt
 import { createAnnouncementPublicRoutes } from "@/modules/announcements/public-routes";
 import { createLobbyPublicRoutes } from "@/modules/lobby/public-routes";
 import { createProjectPublicRoutes } from "@/modules/projects/public-routes";
+import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { cors } from "hono/cors";
 import { etag } from "hono/etag";
@@ -60,6 +61,7 @@ export function createPublicApp() {
     });
 
     app.route("/", createProjectPublicRoutes());
+    app.route("/", createPublishingPublicRoutes());
     app.route("/", createAnnouncementPublicRoutes());
     app.route("/", createLobbyPublicRoutes());
 

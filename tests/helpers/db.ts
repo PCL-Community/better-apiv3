@@ -22,6 +22,15 @@ export async function truncateAll(): Promise<void> {
     await getDb().execute(
         sql`
             TRUNCATE TABLE
+                channel_manifest_pointers,
+                withdrawals,
+                object_signatures,
+                manifest_publications,
+                deployments,
+                release_preparations,
+                signing_keys,
+                release_notes,
+                manifest_imports,
                 idempotency_records,
                 job_attempts,
                 job_dispatches,

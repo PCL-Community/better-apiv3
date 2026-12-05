@@ -2,7 +2,8 @@
 
 Multi-organization project and release management platform. Includes a Primer-based Next.js admin
 UI, Better Auth GitHub sign-in, organization and project roles, announcements, lobby status, storage
-mirrors, release artifacts, presigned multipart uploads, persistent jobs, and OpenAPI 3.1 docs.
+mirrors, release artifacts, presigned multipart uploads, persistent jobs, signed manifests,
+deployments, and OpenAPI 3.1 docs.
 
 ## Tech Stack
 
@@ -12,6 +13,7 @@ mirrors, release artifacts, presigned multipart uploads, persistent jobs, and Op
 * PostgreSQL 18, Drizzle ORM, drizzle-kit
 * Better Auth 1.7, GitHub OAuth
 * S3-compatible object storage, BullMQ, Redis
+* ML-DSA-87 and RSA-4096 manifest signatures (Node 24 crypto)
 * pino, Vitest, Playwright, GitHub Actions
 * Dev environment: podman + podman-compose, PostgreSQL, Redis, SeaweedFS
 
@@ -21,6 +23,7 @@ mirrors, release artifacts, presigned multipart uploads, persistent jobs, and Op
 * Bun 1.4.5
 * podman and `podman-compose`
 * A GitHub OAuth App
+* `bsdiff` and `bspatch` on `PATH`, or explicit `BSDIFF_PATH` and `BSPATCH_PATH` values
 
 GitHub OAuth App callback URL:
 
@@ -38,7 +41,8 @@ podman-compose up -d
 
 # 2. Prepare environment variables
 cp .env.example .env.local
-# Fill in BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, BOOTSTRAP_OWNER_GITHUB_ID
+# Fill in BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+# BOOTSTRAP_OWNER_GITHUB_ID, and an HTTPS S3_PUBLIC_BASE_URL for manifest downloads
 
 # 3. Install dependencies, run migrations, initialize buckets and CORS
 bun install
@@ -86,7 +90,10 @@ and does not automatically make the first person who signs in an admin.
 | `bun run bootstrap:owner`         | Create an organization and grant the initial Owner role |
 | `bun run worker`                  | Start the background job worker                         |
 | `bun run worker:build`            | Build the worker for production                         |
+| `bun run worker:start`            | Run the built worker bundle                             |
 | `bun run storage:init`            | Create S3 buckets and configure CORS                    |
+| `bun run signing-key:generate`    | Generate a local signing key pair                       |
+| `bun run sign:manifest`           | Sign a downloaded manifest for a scheme                 |
 | `bun run infra:up` / `infra:down` | Start or stop local infrastructure                      |
 
 ## API and Docs
@@ -98,8 +105,43 @@ and does not automatically make the first person who signs in an admin.
 * Admin API: `/api/v3`
 * Admin OpenAPI: `GET /api/v3/openapi.json` (requires session)
 * Admin docs: `/admin/docs` (requires session)
+* Public current manifest: `GET /v3/{org}/{project}/updates/{channel}`
+* Public immutable manifest: `GET /v3/{org}/{project}/manifests/{sha256}.json`
+* Public signatures: `.mldsa` and `.rsa` suffixes
+* Public release notes: `GET /v3/{org}/{project}/releases/{releaseId}/notes?locale=...`
 
 Admin API errors consistently use `application/problem+json` and include `code` and `requestId`.
+
+## Signing and Deployment
+
+Manifest signing uses two independent signatures. The application only stores public keys and
+verifies signatures; private keys must stay in CI or an offline signer.
+
+1. Register an ML-DSA-87 public key and an RSA-4096 public key under project settings.
+2. Open a release and choose a channel, then create a release preparation.
+3. Download each candidate manifest. Sign the exact bytes with both private keys.
+4. Upload both signatures. The server verifies them against the stored public keys.
+5. Deploy the prepared release. Required mirrors must be ready first.
+
+Example local signing:
+
+```bash
+bun run signing-key:generate -- --scheme ml-dsa-87 --out-dir ./ml
+bun run signing-key:generate -- --scheme rsa-4096 --out-dir ./rsa
+bun run sign:manifest -- \
+  --manifest ./manifest.json \
+  --scheme ml-dsa-87 \
+  --key ./ml/ml-dsa-87.private.pem \
+  --out ./manifest.json.mldsa
+bun run sign:manifest -- \
+  --manifest ./manifest.json \
+  --scheme rsa-4096 \
+  --key ./rsa/rsa-4096.private.pem \
+  --out ./manifest.json.rsa
+```
+
+The signature context is fixed to `apiv3-manifest-v1`. RSA uses PSS with SHA-512 and a 64-byte salt.
+Never commit private keys.
 
 ## Auth and Authorization Model
 
@@ -139,8 +181,9 @@ openapi/                    Exported OpenAPI specs
 
 Integration tests run against a real PostgreSQL instance. `bun run test` resets the database pointed
 to by `TEST_DATABASE_URL` and applies migrations. End-to-end tests start Next.js and the worker
-through Playwright. Release uploads additionally need Redis, SeaweedFS/MinIO, and a reachable
-`BSPATCH_PATH` for patch verification.
+through Playwright. Release uploads, signing, manifests, and deployments additionally need Redis,
+SeaweedFS/MinIO, `S3_PUBLIC_BASE_URL`, and `BSDIFF_PATH`/`BSPATCH_PATH`. Tests skip the S3-backed
+publishing integration test when `S3_ENDPOINT` is not configured.
 
 ```bash
 bun run test
@@ -149,10 +192,10 @@ bun run test
 
 ## Current Scope
 
-P3 covers organizations, projects, targets, channels, announcements, lobby status, mirrors, release
-artifacts, presigned multipart uploads, upload verification and promotion, persistent jobs with SSE,
-external bsdiff patch verification, and FTP/HTTP mirror sync.
+P4 covers organizations, projects, targets, channels, announcements, lobby status, mirrors, release
+artifacts, presigned multipart uploads, verification and promotion, persistent jobs with SSE,
+external and generated bsdiff patches, FTP/HTTP mirror sync, signing-key management, manifest
+generation and signing, deployments, withdrawal, pause manifests, renewal, release notes, and an
+optional unsigned APIv2 compatibility projection.
 
-Manifest generation, signing, deployment, withdrawal, APIv2 projection, and diff generation belong
-to
-P4 and are not implemented yet.
+P5 covers load testing, production diagnostics, backup drills, and final launch hardening.

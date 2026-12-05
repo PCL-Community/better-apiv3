@@ -124,6 +124,7 @@ export const channels = pgTable(
     },
     (table) => [
         uniqueIndex("channels_project_slug_idx").on(table.projectId, table.slug),
+        uniqueIndex("channels_organization_id_unique_idx").on(table.organizationId, table.id),
         index("channels_project_idx").on(table.projectId),
         foreignKey({
             columns: [table.organizationId, table.projectId],

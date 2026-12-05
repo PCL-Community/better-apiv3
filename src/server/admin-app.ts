@@ -13,7 +13,9 @@ import { createLobbyRoutes } from "@/modules/lobby/routes";
 import { createMirrorRoutes } from "@/modules/mirrors/routes";
 import { createOrganizationRoutes } from "@/modules/organizations/routes";
 import { createProjectRoutes } from "@/modules/projects/routes";
+import { createPublishingRoutes } from "@/modules/publishing/routes";
 import { createReleaseRoutes } from "@/modules/releases/routes";
+import { createSigningKeyRoutes } from "@/modules/signing/routes";
 import { createUploadRoutes } from "@/modules/uploads/routes";
 import { OpenAPIHono } from "@hono/zod-openapi";
 
@@ -52,6 +54,8 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
     app.route("/organizations", createReleaseRoutes());
     app.route("/organizations", createUploadRoutes());
     app.route("/organizations", createJobRoutes());
+    app.route("/organizations", createSigningKeyRoutes());
+    app.route("/organizations", createPublishingRoutes());
     app.get("/openapi.json", (c) =>
         c.json(
             finalizeAdminDocument(

@@ -7,6 +7,7 @@ import {
     GitBranchIcon,
     HomeIcon,
     MegaphoneIcon,
+    PackageIcon,
     TagIcon,
     ThreeBarsIcon,
 } from "@primer/octicons-react";
@@ -18,6 +19,7 @@ const items = [
     { slug: "", label: "概览", icon: HomeIcon, nested: false },
     { slug: "targets", label: "目标", icon: TagIcon, nested: false },
     { slug: "channels", label: "频道", icon: GitBranchIcon, nested: false },
+    { slug: "releases", label: "版本", icon: PackageIcon, nested: true },
     { slug: "announcements", label: "公告", icon: MegaphoneIcon, nested: true },
     { slug: "lobby", label: "大厅", icon: BroadcastIcon, nested: true },
     { slug: "mirrors", label: "镜像", icon: DatabaseIcon, nested: false },

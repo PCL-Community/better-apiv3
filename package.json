@@ -26,7 +26,9 @@
         "worker:build": "bun build worker/main.ts --target=node --outdir=dist-worker --packages external",
         "worker:start": "node dist-worker/main.js",
         "storage:init": "tsx scripts/init-storage.ts",
-        "e2e:server:process": "tsx scripts/e2e-server.ts"
+        "e2e:server:process": "tsx scripts/e2e-server.ts",
+        "sign:manifest": "tsx scripts/sign-manifest.ts",
+        "signing-key:generate": "tsx scripts/generate-signing-key.ts"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.1184.0",
