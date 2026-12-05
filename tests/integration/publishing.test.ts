@@ -132,7 +132,9 @@ async function runPrepareJob(preparationId: string) {
         .where(and(
             eq(jobs.projectId, PROJECT_ID),
             eq(jobs.kind, "prepare_manifest"),
-            sql`${jobs.payload}->>'preparationId' = ${preparationId}`,
+            sql`${jobs.payload}
+            ->>'preparationId' =
+            ${preparationId}`,
         ))
         .orderBy(desc(jobs.createdAt))
         .limit(1);
@@ -345,4 +347,320 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
         expect(pausedManifest.paused).toBe(true);
         expect(pausedManifest.assets).toEqual([]);
     });
+
+    it(
+        "rejects forged/missing signatures, enforces signing key state machine, and audits failures",
+        async () => {
+            const { auditLogs } = await import("@/infrastructure/db/schema");
+            const { updateSigningKey } = await import("@/modules/signing/service");
+            const db = getDb();
+            const [release] = await db.select().from(releases).where(eq(
+                releases.projectId,
+                PROJECT_ID,
+            )).limit(1);
+            const [channel] = await db.select().from(channels).where(eq(
+                channels.projectId,
+                PROJECT_ID,
+            )).limit(1);
+            const prep = await createReleasePreparation(
+                OWNER,
+                ORG_ID,
+                PROJECT_ID,
+                release!.id,
+                channel!.id,
+                null,
+            );
+            const prepared = await runPrepareJob(prep.id);
+            const publicationId = String(prepared.publicationId);
+            const content = await getPublicationContent(OWNER, ORG_ID, PROJECT_ID, publicationId);
+            const active = await keys();
+            const mlKey = active.find((k) => k.scheme === "ml-dsa-87")!;
+            const rsaKey = active.find((k) => k.scheme === "rsa-4096")!;
+
+            const validMlSig = signManifest({
+                bytes: content.bytes,
+                scheme: "ml-dsa-87",
+                privateKey: ml.privateKey,
+            }).toString("base64");
+            const validRsaSig = signManifest({
+                bytes: content.bytes,
+                scheme: "rsa-4096",
+                privateKey: rsa.privateKey,
+            }).toString("base64");
+
+            // 1. Single signature rejected
+            await expect(
+                submitManifestSignatures(
+                    OWNER,
+                    ORG_ID,
+                    PROJECT_ID,
+                    publicationId,
+                    [{ scheme: "ml-dsa-87", keyId: mlKey.keyId, signature: validMlSig }],
+                    null,
+                ),
+            ).rejects.toMatchObject({ status: 409, code: "SIGNATURE_REQUIRED" });
+
+            // 2. Forged ML-DSA signature rejected
+            await expect(
+                submitManifestSignatures(
+                    OWNER,
+                    ORG_ID,
+                    PROJECT_ID,
+                    publicationId,
+                    [
+                        {
+                            scheme: "ml-dsa-87",
+                            keyId: mlKey.keyId,
+                            signature: Buffer.from("forged-mldsa-signature").toString("base64"),
+                        },
+                        { scheme: "rsa-4096", keyId: rsaKey.keyId, signature: validRsaSig },
+                    ],
+                    null,
+                ),
+            ).rejects.toMatchObject({ status: 400, code: "SIGNATURE_INVALID" });
+
+            // 3. Forged RSA signature rejected
+            await expect(
+                submitManifestSignatures(
+                    OWNER,
+                    ORG_ID,
+                    PROJECT_ID,
+                    publicationId,
+                    [
+                        { scheme: "ml-dsa-87", keyId: mlKey.keyId, signature: validMlSig },
+                        {
+                            scheme: "rsa-4096",
+                            keyId: rsaKey.keyId,
+                            signature: Buffer.from("forged-rsa-signature").toString("base64"),
+                        },
+                    ],
+                    null,
+                ),
+            ).rejects.toMatchObject({ status: 400, code: "SIGNATURE_INVALID" });
+
+            // Failed attempts must be recorded in audit_logs
+            const failedAudits = await db
+                .select()
+                .from(auditLogs)
+                .where(
+                    and(
+                        eq(auditLogs.organizationId, ORG_ID),
+                        eq(auditLogs.action, "manifest.signature_verification_failed"),
+                    ),
+                );
+            expect(failedAudits.length).toBeGreaterThanOrEqual(3);
+
+            // 4. Signing key state machine: active -> retired -> revoked; reverse transitions
+            // forbidden
+            await updateSigningKey(OWNER, ORG_ID, PROJECT_ID, rsaKey.keyId, "retired", null);
+            await expect(
+                updateSigningKey(OWNER, ORG_ID, PROJECT_ID, rsaKey.keyId, "active", null),
+            ).rejects.toMatchObject({ status: 409, code: "SIGNING_KEY_STATE_INVALID" });
+
+            await updateSigningKey(OWNER, ORG_ID, PROJECT_ID, rsaKey.keyId, "revoked", null);
+            await expect(
+                updateSigningKey(OWNER, ORG_ID, PROJECT_ID, rsaKey.keyId, "active", null),
+            ).rejects.toMatchObject({ status: 409, code: "SIGNING_KEY_STATE_INVALID" });
+            await expect(
+                updateSigningKey(OWNER, ORG_ID, PROJECT_ID, rsaKey.keyId, "retired", null),
+            ).rejects.toMatchObject({ status: 409, code: "SIGNING_KEY_STATE_INVALID" });
+
+            // 5. Revoked key cannot sign
+            await expect(
+                submitManifestSignatures(
+                    OWNER,
+                    ORG_ID,
+                    PROJECT_ID,
+                    publicationId,
+                    [
+                        { scheme: "ml-dsa-87", keyId: mlKey.keyId, signature: validMlSig },
+                        { scheme: "rsa-4096", keyId: rsaKey.keyId, signature: validRsaSig },
+                    ],
+                    null,
+                ),
+            ).rejects.toMatchObject({ status: 409, code: "SIGNING_KEY_REVOKED" });
+        },
+    );
+
+    it(
+        "enforces stale preparation, required mirror gate, missing signature 503, audit log API, and /v3/ready + CORS",
+        async () => {
+            const {
+                objectSignatures,
+                storageMirrors,
+            } = await import("@/infrastructure/db/schema");
+            const { createTestAdminApp, makeSession } = await import("../helpers/app");
+            const db = getDb();
+            const [release] = await db.select().from(releases).where(eq(
+                releases.projectId,
+                PROJECT_ID,
+            )).limit(1);
+            const [channel] = await db.select().from(channels).where(eq(
+                channels.projectId,
+                PROJECT_ID,
+            )).limit(1);
+
+            // Add a required mirror whose state is not ready -> blocks deploy
+            const [mirror] = await db
+                .insert(storageMirrors)
+                .values({
+                    organizationId: ORG_ID,
+                    projectId: PROJECT_ID,
+                    name: "required-cn",
+                    kind: "http",
+                    publicBaseUrl: "https://mirror.example.com",
+                    groupName: "cn",
+                    required: true,
+                })
+                .returning();
+
+            const prep = await createReleasePreparation(
+                OWNER,
+                ORG_ID,
+                PROJECT_ID,
+                release!.id,
+                channel!.id,
+                null,
+            );
+            await expect(runPrepareJob(prep.id)).rejects.toMatchObject({ code: "MIRROR_NOT_READY" });
+
+            // Mark mirror non-required and prepare cleanly
+            await db
+                .update(storageMirrors)
+                .set({ required: false })
+                .where(eq(storageMirrors.id, mirror!.id));
+            const [jobRow] = await db
+                .select()
+                .from(jobs)
+                .where(and(eq(jobs.projectId, PROJECT_ID), eq(jobs.kind, "prepare_manifest")))
+                .orderBy(desc(jobs.createdAt))
+                .limit(1);
+            const prepared = await processPrepareManifest({
+                jobId: jobRow!.id,
+                generation: 1,
+                workerId: "test",
+                projectId: PROJECT_ID,
+                organizationId: ORG_ID,
+                payload: jobRow!.payload,
+            });
+            await completeJob({ jobId: jobRow!.id, generation: 1, result: prepared });
+            const publicationId = String(prepared.publicationId);
+            await signPublication(publicationId);
+
+            // Bump channel revision to simulate concurrent deploy -> PREPARATION_STALE
+            await db
+                .update(channels)
+                .set({ revision: channel!.revision + 1 })
+                .where(eq(channels.id, channel!.id));
+
+            await expect(
+                deployRelease(
+                    OWNER,
+                    ORG_ID,
+                    PROJECT_ID,
+                    prep.channelId,
+                    prep.releaseId!,
+                    prep.id,
+                    null,
+                ),
+            ).rejects.toMatchObject({ status: 409, code: "PREPARATION_STALE" });
+
+            // Reset channel revision and deploy cleanly
+            await db
+                .update(channels)
+                .set({ revision: channel!.revision })
+                .where(eq(channels.id, channel!.id));
+            await deployRelease(
+                OWNER,
+                ORG_ID,
+                PROJECT_ID,
+                prep.channelId,
+                prep.releaseId!,
+                prep.id,
+                null,
+            );
+
+            // Verify /v3/ready and CORS exposed headers
+            const publicApp = createPublicApp();
+            const readyRes = await publicApp.request("/v3/ready");
+            expect(readyRes.status).toBe(200);
+            const readyJson = (
+                await readyRes.json()
+            ) as {
+                status: string;
+                checks: { postgres: string };
+            };
+            expect(readyJson.status).toBe("ready");
+            expect(readyJson.checks.postgres).toBe("ok");
+
+            const corsRes = await publicApp.request(
+                "/v3/publish-org/publish-project/updates/stable?platform=windows&arch=x64&package_format=portable",
+                { headers: { Origin: "https://client.example.com" } },
+            );
+            expect(corsRes.status).toBe(200);
+            const exposed = corsRes.headers.get("access-control-expose-headers") ?? "";
+            expect(exposed).toContain("Content-Digest");
+            expect(exposed).toContain("Link");
+
+            // Deleting detached signature on verified publication must return 503
+            // SIGNATURE_UNAVAILABLE (not 404)
+            const manifest = await getPublicManifest({
+                org: "publish-org",
+                project: "publish-project",
+                channel: "stable",
+                platform: "windows",
+                arch: "x64",
+                packageFormat: "portable",
+            });
+            await db
+                .delete(objectSignatures)
+                .where(
+                    and(
+                        eq(objectSignatures.publicationId, publicationId),
+                        eq(objectSignatures.scheme, "ml-dsa-87"),
+                    ),
+                );
+            const missingSigRes = await publicApp.request(
+                `/v3/publish-org/publish-project/manifests/${manifest.sha256}.json.mldsa`,
+            );
+            expect(missingSigRes.status).toBe(503);
+            const missingSigBody = (
+                await missingSigRes.json()
+            ) as { code: string };
+            expect(missingSigBody.code).toBe("SIGNATURE_UNAVAILABLE");
+
+            // Audit log query API returns organization records and enforces cross-tenant isolation
+            const ownerApp = createTestAdminApp(
+                makeSession({ userId: OWNER, name: "Owner", email: "publishing@example.com" }),
+            );
+            const auditRes = await ownerApp.request(
+                `/api/v3/organizations/${ORG_ID}/audit-logs?action=deployment.created&limit=10`,
+            );
+            expect(auditRes.status).toBe(200);
+            const auditData = (
+                await auditRes.json()
+            ) as { items: Array<{ action: string }> };
+            expect(auditData.items.length).toBeGreaterThanOrEqual(1);
+            expect(auditData.items.every((item) => item.action
+                                                   === "deployment.created")).toBe(true);
+
+            // Unrelated user gets 404 (no existence leak)
+            await createUser({
+                id: "outsider_user",
+                name: "Outsider",
+                email: "outsider@example.com",
+            });
+            const outsiderApp = createTestAdminApp(
+                makeSession({
+                    userId: "outsider_user",
+                    name: "Outsider",
+                    email: "outsider@example.com",
+                }),
+            );
+            const outsiderRes = await outsiderApp.request(
+                `/api/v3/organizations/${ORG_ID}/audit-logs`,
+            );
+            expect(outsiderRes.status).toBe(404);
+        },
+    );
 });

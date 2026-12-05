@@ -125,4 +125,63 @@ describe("storage mirrors API", () => {
         );
         expect(response.status).toBe(403);
     });
+
+    it(
+        "encrypts FTPS/SFTP endpoint credentials at rest and never leaks them to API callers",
+        async () => {
+            const { getDb } = await import("@/infrastructure/db");
+            const { storageMirrors } = await import("@/infrastructure/db/schema");
+            const { eq } = await import("drizzle-orm");
+            const project = await createProject({
+                organizationId: ORG_ID,
+                slug: "secret-mirror-proj",
+            });
+            const editorApp = createTestAdminApp(editorSession);
+            const created = await editorApp.request(
+                `/api/v3/organizations/${ORG_ID}/projects/${project.id}/mirrors`,
+                {
+                    method: "POST",
+                    headers: jsonHeaders,
+                    body: JSON.stringify({
+                        name: "sftp-cn",
+                        kind: "ftp",
+                        endpoint: "sftp://deploy:TopSecret123!@mirror.example.com:22/pub",
+                        publicBaseUrl: "https://mirror.example.com/pub",
+                        groupName: "cn",
+                    }),
+                },
+            );
+            expect(created.status).toBe(201);
+            const createdDto = (
+                await created.json()
+            ) as {
+                id: string;
+                endpoint: string | null;
+                hasCredentials: boolean;
+            };
+            expect(createdDto.endpoint).toBe("sftp://mirror.example.com:22/pub");
+            expect(createdDto.hasCredentials).toBe(true);
+            expect(JSON.stringify(createdDto)).not.toContain("TopSecret123!");
+
+            // Viewer listing mirrors must also never see credentials
+            const viewerApp = createTestAdminApp(viewerSession);
+            const listed = await viewerApp.request(
+                `/api/v3/organizations/${ORG_ID}/projects/${project.id}/mirrors`,
+            );
+            expect(listed.status).toBe(200);
+            const listBody = await listed.text();
+            expect(listBody).not.toContain("TopSecret123!");
+            expect(listBody).not.toContain("deploy:");
+
+            // Database stores sanitized endpoint + AES-256-GCM ciphertext
+            const [dbRow] = await getDb()
+                .select()
+                .from(storageMirrors)
+                .where(eq(storageMirrors.id, createdDto.id))
+                .limit(1);
+            expect(dbRow?.endpoint).toBe("sftp://mirror.example.com:22/pub");
+            expect(dbRow?.endpointCredentialsEncrypted).toMatch(/^enc:v1:/);
+            expect(dbRow?.endpointCredentialsEncrypted).not.toContain("TopSecret123!");
+        },
+    );
 });

@@ -6,6 +6,7 @@ import { requireProjectRole } from "@/modules/projects/service";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 
+import { acquireSseSlot, subscribeJobEvents } from "./events";
 import { JobParamsSchema, type JobResponse, JobSchema } from "./schemas";
 import { cancelJob, getJob, retryJob, toJobDto } from "./service";
 
@@ -119,38 +120,85 @@ export function createJobRoutes() {
             throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
         }
 
+        const releaseSlot = acquireSseSlot(session.user.id);
         c.header("cache-control", "no-store");
         c.header("x-accel-buffering", "no");
-        return streamSSE(c, async (stream) => {
-            let lastRevision = 0;
-            let lastHeartbeat = Date.now();
-            while (!stream.aborted) {
-                const job = await getJob(db, projectId, jobId);
-                if (!job) {
-                    await stream.writeSSE({
-                        event: "error",
-                        data: JSON.stringify({ code: "JOB_NOT_FOUND" }),
+
+        try {
+            return streamSSE(c, async (stream) => {
+                let wakeResolver: (() => void) | null = null;
+                let hasPendingWake = false;
+
+                const triggerWake = () => {
+                    if (wakeResolver) {
+                        const resolve = wakeResolver;
+                        wakeResolver = null;
+                        resolve();
+                    } else {
+                        hasPendingWake = true;
+                    }
+                };
+
+                const unsubscribe = subscribeJobEvents(jobId, triggerWake);
+                stream.onAbort(() => {
+                    triggerWake();
+                });
+
+                const waitForNextSignal = (timeoutMs: number) => {
+                    if (hasPendingWake || stream.aborted) {
+                        hasPendingWake = false;
+                        return Promise.resolve();
+                    }
+                    return new Promise<void>((resolve) => {
+                        const timer = setTimeout(() => {
+                            wakeResolver = null;
+                            resolve();
+                        }, timeoutMs);
+                        wakeResolver = () => {
+                            clearTimeout(timer);
+                            resolve();
+                        };
                     });
-                    return;
+                };
+
+                try {
+                    let lastRevision = 0;
+                    let lastHeartbeat = Date.now();
+                    while (!stream.aborted) {
+                        const job = await getJob(db, projectId, jobId);
+                        if (!job) {
+                            await stream.writeSSE({
+                                event: "error",
+                                data: JSON.stringify({ code: "JOB_NOT_FOUND" }),
+                            });
+                            return;
+                        }
+                        if (job.revision !== lastRevision) {
+                            lastRevision = job.revision;
+                            await stream.writeSSE({
+                                event: "snapshot",
+                                id: String(job.revision),
+                                data: JSON.stringify(toJobDto(job) satisfies JobResponse),
+                            });
+                        }
+                        if (["succeeded", "failed", "cancelled"].includes(job.state)) {
+                            return;
+                        }
+                        if (Date.now() - lastHeartbeat >= 15_000) {
+                            lastHeartbeat = Date.now();
+                            await stream.write(": ping\n\n");
+                        }
+                        await waitForNextSignal(5_000);
+                    }
+                } finally {
+                    unsubscribe();
+                    releaseSlot();
                 }
-                if (job.revision !== lastRevision) {
-                    lastRevision = job.revision;
-                    await stream.writeSSE({
-                        event: "snapshot",
-                        id: String(job.revision),
-                        data: JSON.stringify(toJobDto(job) satisfies JobResponse),
-                    });
-                }
-                if (["succeeded", "failed", "cancelled"].includes(job.state)) {
-                    return;
-                }
-                if (Date.now() - lastHeartbeat > 15_000) {
-                    lastHeartbeat = Date.now();
-                    await stream.write(": ping\n\n");
-                }
-                await stream.sleep(1_000);
-            }
-        });
+            });
+        } catch (error) {
+            releaseSlot();
+            throw error;
+        }
     });
 
     return app;

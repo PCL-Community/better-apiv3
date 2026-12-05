@@ -6,14 +6,21 @@ export async function runProcess(input: {
     cwd: string;
     timeoutMs: number;
     maxOutputBytes?: number;
+    signal?: AbortSignal;
 }): Promise<void> {
+    if (input.signal?.aborted) {
+        throw new Error("PROCESS_ABORTED");
+    }
     await new Promise<void>((resolve, reject) => {
         const child = spawn(input.command, input.args, {
             cwd: input.cwd,
             shell: false,
             env: {
-                ...process.env,
+                NODE_ENV: process.env.NODE_ENV ?? "production",
+                PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
                 HOME: input.cwd,
+                TMPDIR: input.cwd,
+                LANG: "C.UTF-8",
             },
             stdio: "pipe",
         });
@@ -27,9 +34,26 @@ export async function runProcess(input: {
         };
         child.stdout?.on("data", append);
         child.stderr?.on("data", append);
+
+        const cleanup = () => {
+            clearTimeout(timer);
+            input.signal?.removeEventListener("abort", onAbort);
+        };
+
+        const onAbort = () => {
+            if (!settled) {
+                settled = true;
+                cleanup();
+                child.kill("SIGKILL");
+                reject(new Error("PROCESS_ABORTED"));
+            }
+        };
+        input.signal?.addEventListener("abort", onAbort, { once: true });
+
         const timer = setTimeout(() => {
             if (!settled) {
                 settled = true;
+                cleanup();
                 child.kill("SIGKILL");
                 reject(new Error(`PROCESS_TIMEOUT: ${output.slice(-1000)}`));
             }
@@ -37,7 +61,7 @@ export async function runProcess(input: {
         child.on("error", (error) => {
             if (!settled) {
                 settled = true;
-                clearTimeout(timer);
+                cleanup();
                 reject(error);
             }
         });
@@ -46,7 +70,7 @@ export async function runProcess(input: {
                 return;
             }
             settled = true;
-            clearTimeout(timer);
+            cleanup();
             if (code === 0) {
                 resolve();
                 return;

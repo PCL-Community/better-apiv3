@@ -1,3 +1,7 @@
+import {
+    invalidateChannelManifestCache,
+    invalidateReleaseNotesCache,
+} from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
     artifacts,
@@ -8,6 +12,7 @@ import {
     manifestPublications,
     objectMirrorStates,
     objectSignatures,
+    organizations,
     projects,
     projectTargets,
     releaseNotes,
@@ -20,6 +25,7 @@ import {
 import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { normalizeLocale } from "@/infrastructure/i18n/locales";
+import { getMetrics } from "@/infrastructure/metrics";
 import { verifyManifestSignature } from "@/infrastructure/signing/manifest";
 import {
     getPublicBaseUrl,
@@ -27,12 +33,13 @@ import {
     putObject,
     readObjectBytes,
 } from "@/infrastructure/storage/s3";
-import { recordAudit } from "@/modules/audit/service";
+import { recordAudit, recordAuditSafe } from "@/modules/audit/service";
 import { createJob } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 
+import { validateImportedManifest } from "./import-validator";
 import { ManifestSchema } from "./manifest";
 import type {
     DeploymentDto,
@@ -41,6 +48,39 @@ import type {
     PublicationDto,
     ReleaseNoteDto,
 } from "./schemas";
+
+async function invalidateProjectChannelCache(
+    projectId: string,
+    channelId?: string,
+): Promise<void> {
+    const db = getDb();
+    const [row] = await db
+        .select({
+            orgSlug: organizations.slug,
+            projectSlug: projects.slug,
+        })
+        .from(projects)
+        .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+        .where(eq(projects.id, projectId))
+        .limit(1);
+    if (!row) {
+        return;
+    }
+    let channelSlug: string | undefined;
+    if (channelId) {
+        const [channel] = await db
+            .select({ slug: channels.slug })
+            .from(channels)
+            .where(eq(channels.id, channelId))
+            .limit(1);
+        channelSlug = channel?.slug;
+    }
+    await invalidateChannelManifestCache({
+        orgSlug: row.orgSlug,
+        projectSlug: row.projectSlug,
+        channelSlug,
+    });
+}
 
 type PreparationRow = typeof releasePreparations.$inferSelect;
 type PublicationRow = typeof manifestPublications.$inferSelect;
@@ -270,12 +310,14 @@ export async function createReleasePreparation(
         }
 
         const [maxDeploymentSequence] = await tx
-            .select({ value: sql<number>`coalesce(max(${deployments.sequence}), 0)::int` })
+            .select({
+                value: sql<number>`cast(coalesce(max(${deployments.sequence}), 0) as int)`,
+            })
             .from(deployments)
             .where(eq(deployments.channelId, channelId));
         const [maxPreparationSequence] = await tx
             .select({
-                value: sql<number>`coalesce(max(${releasePreparations.deploymentSequence}), 0)::int`,
+                value: sql<number>`cast(coalesce(max(${releasePreparations.deploymentSequence}), 0) as int)`,
             })
             .from(releasePreparations)
             .where(eq(releasePreparations.channelId, channelId));
@@ -340,7 +382,7 @@ export async function createReleasePreparation(
             const artifact = verifiedByTarget.get(target.id)!;
             const [maxPublication] = await tx
                 .select({
-                    value: sql<number>`coalesce(max(${manifestPublications.publicationSequence}), 0)::int`,
+                    value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
                 })
                 .from(manifestPublications)
                 .where(and(
@@ -432,12 +474,14 @@ export async function createPausePreparation(
             throw ApiError.conflict("DEPLOYMENT_CHANGED", "频道部署已变化，请重试");
         }
         const [maxDeploymentSequence] = await tx
-            .select({ value: sql<number>`coalesce(max(${deployments.sequence}), 0)::int` })
+            .select({
+                value: sql<number>`cast(coalesce(max(${deployments.sequence}), 0) as int)`,
+            })
             .from(deployments)
             .where(eq(deployments.channelId, channelId));
         const [maxPreparationSequence] = await tx
             .select({
-                value: sql<number>`coalesce(max(${releasePreparations.deploymentSequence}), 0)::int`,
+                value: sql<number>`cast(coalesce(max(${releasePreparations.deploymentSequence}), 0) as int)`,
             })
             .from(releasePreparations)
             .where(eq(releasePreparations.channelId, channelId));
@@ -468,7 +512,7 @@ export async function createPausePreparation(
         for (const { publication } of currentPublications) {
             const [maxPublication] = await tx
                 .select({
-                    value: sql<number>`coalesce(max(${manifestPublications.publicationSequence}), 0)::int`,
+                    value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
                 })
                 .from(manifestPublications)
                 .where(and(
@@ -614,9 +658,28 @@ export async function submitManifestSignatures(
         `${signature.scheme}:${signature.keyId}`,
         signature,
     ]));
+    const metrics = getMetrics();
     for (const requirement of required) {
         const providedSignature = provided.get(`${requirement.scheme}:${requirement.keyId}`);
         if (!providedSignature) {
+            metrics.signatureVerificationsTotal.inc({
+                scheme: requirement.scheme,
+                outcome: "missing",
+            });
+            await recordAuditSafe(db, {
+                organizationId,
+                actorUserId: userId,
+                action: "manifest.signature_verification_failed",
+                targetType: "manifest_publication",
+                targetId: publicationId,
+                metadata: {
+                    projectId,
+                    scheme: requirement.scheme,
+                    keyId: requirement.keyId,
+                    reason: "SIGNATURE_REQUIRED",
+                },
+                requestId,
+            });
             throw ApiError.conflict(
                 "SIGNATURE_REQUIRED",
                 `缺少 ${requirement.scheme} 签名`,
@@ -632,6 +695,24 @@ export async function submitManifestSignatures(
             ))
             .limit(1);
         if (!key || key.state !== "active") {
+            metrics.signatureVerificationsTotal.inc({
+                scheme: requirement.scheme,
+                outcome: "key_invalid",
+            });
+            await recordAuditSafe(db, {
+                organizationId,
+                actorUserId: userId,
+                action: "manifest.signature_verification_failed",
+                targetType: "manifest_publication",
+                targetId: publicationId,
+                metadata: {
+                    projectId,
+                    scheme: requirement.scheme,
+                    keyId: requirement.keyId,
+                    reason: "SIGNING_KEY_REVOKED",
+                },
+                requestId,
+            });
             throw ApiError.conflict("SIGNING_KEY_REVOKED", "签名公钥不存在或不是 active");
         }
         const valid = verifyManifestSignature({
@@ -641,6 +722,24 @@ export async function submitManifestSignatures(
             signatureBase64: providedSignature.signature,
         });
         if (!valid) {
+            metrics.signatureVerificationsTotal.inc({
+                scheme: requirement.scheme,
+                outcome: "invalid",
+            });
+            await recordAuditSafe(db, {
+                organizationId,
+                actorUserId: userId,
+                action: "manifest.signature_verification_failed",
+                targetType: "manifest_publication",
+                targetId: publicationId,
+                metadata: {
+                    projectId,
+                    scheme: requirement.scheme,
+                    keyId: requirement.keyId,
+                    reason: "SIGNATURE_INVALID",
+                },
+                requestId,
+            });
             throw ApiError.badRequest("SIGNATURE_INVALID", `${requirement.scheme} 签名无效`);
         }
     }
@@ -667,6 +766,12 @@ export async function submitManifestSignatures(
                 key: `signatures/${publication.sha256}.json.${suffix}`,
                 body: Buffer.from(providedSignature.signature, "base64"),
                 contentType: "application/octet-stream",
+                cacheControl: "public, max-age=31536000, immutable",
+                ifNoneMatch: true,
+            });
+            metrics.signatureVerificationsTotal.inc({
+                scheme: requirement.scheme,
+                outcome: "verified",
             });
         }
         const [updated] = await tx
@@ -748,6 +853,9 @@ export async function submitManifestSignatures(
         });
         return updated;
     });
+    if (publication.kind === "renewal") {
+        await invalidateProjectChannelCache(projectId, publication.channelId);
+    }
     return toPublicationDto(verified);
 }
 
@@ -790,7 +898,7 @@ export async function renewManifestPublication(
     return db.transaction(async (tx) => {
         const [maxPublication] = await tx
             .select({
-                value: sql<number>`coalesce(max(${manifestPublications.publicationSequence}), 0)::int`,
+                value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
             })
             .from(manifestPublications)
             .where(and(
@@ -817,6 +925,8 @@ export async function renewManifestPublication(
             key: objectKey,
             body: nextBytes,
             contentType: "application/json",
+            cacheControl: "public, max-age=31536000, immutable",
+            ifNoneMatch: true,
         });
         const [created] = await tx
             .insert(manifestPublications)
@@ -867,7 +977,7 @@ export async function deployRelease(
 ): Promise<DeploymentDto> {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    return db.transaction(async (tx) => {
+    const dto = await db.transaction(async (tx) => {
         const [channel] = await tx
             .select()
             .from(channels)
@@ -1022,6 +1132,8 @@ export async function deployRelease(
         });
         return toDeploymentDto(deployment);
     });
+    await invalidateProjectChannelCache(projectId, channelId);
+    return dto;
 }
 
 export async function listChannelDeployments(
@@ -1053,7 +1165,7 @@ export async function withdrawDeployment(
 ): Promise<void> {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    await db.transaction(async (tx) => {
+    const withdrawnChannelId = await db.transaction(async (tx) => {
         const [deployment] = await tx
             .select()
             .from(deployments)
@@ -1249,7 +1361,9 @@ export async function withdrawDeployment(
             },
             requestId,
         });
+        return deployment.channelId;
     });
+    await invalidateProjectChannelCache(projectId, withdrawnChannelId);
 }
 
 export async function listReleaseNotes(
@@ -1326,6 +1440,7 @@ export async function upsertReleaseNote(
         metadata: { projectId, locale: normalized },
         requestId,
     });
+    await invalidateReleaseNotesCache(releaseId);
     return {
         releaseId: row.releaseId,
         locale: row.locale,
@@ -1354,6 +1469,7 @@ export async function deleteReleaseNote(
             eq(releaseNotes.releaseId, releaseId),
             eq(releaseNotes.locale, normalized),
         ));
+    await invalidateReleaseNotesCache(releaseId);
 }
 
 function toManifestImportDto(row: typeof manifestImports.$inferSelect): ManifestImportDto {
@@ -1416,15 +1532,7 @@ export async function createManifestImport(
     if (bytes.byteLength > 2 * 1024 * 1024) {
         throw ApiError.badRequest("MANIFEST_TOO_LARGE", "清单不能超过 2 MiB");
     }
-    const errors: Array<{ path: string; message: string }> = [];
-    try {
-        const parsed = JSON.parse(raw) as { assets?: unknown };
-        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.assets)) {
-            errors.push({ path: "assets", message: "assets 必须是数组" });
-        }
-    } catch {
-        errors.push({ path: "", message: "不是合法 JSON" });
-    }
+    const errors = validateImportedManifest(raw);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const objectKey = `imports/${sha256}.json`;
     if (errors.length === 0) {
@@ -1433,6 +1541,8 @@ export async function createManifestImport(
             key: objectKey,
             body: bytes,
             contentType: "application/json",
+            cacheControl: "public, max-age=31536000, immutable",
+            ifNoneMatch: true,
         });
     }
     const [existing] = await db

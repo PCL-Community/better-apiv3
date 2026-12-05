@@ -5,6 +5,8 @@ import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { and, eq, sql } from "drizzle-orm";
 
+import { publishJobUpdate } from "./events";
+
 export type JobExecutor = Pick<Database, "insert">;
 
 export type JobDto = {
@@ -237,7 +239,7 @@ export async function claimJob(input: {
 }): Promise<Job | null> {
     const db = getDb();
     const leaseSeconds = getEnv().JOB_LEASE_SECONDS;
-    return db.transaction(async (tx) => {
+    const claimed = await db.transaction(async (tx) => {
         const [job] = await tx
             .update(jobs)
             .set({
@@ -276,6 +278,10 @@ export async function claimJob(input: {
         });
         return job;
     });
+    if (claimed) {
+        publishJobUpdate(claimed.id);
+    }
+    return claimed;
 }
 
 export async function heartbeatJob(input: {
@@ -342,6 +348,9 @@ export async function updateJobProgress(input: {
             ),
         )
         .returning({ id: jobs.id });
+    if (result.length > 0) {
+        publishJobUpdate(input.jobId);
+    }
     return result.length > 0;
 }
 
@@ -383,6 +392,7 @@ export async function completeJob(input: {
                     eq(jobAttempts.attempt, result[0].attempt),
                 ),
             );
+        publishJobUpdate(input.jobId);
     }
     return result.length > 0;
 }
@@ -424,6 +434,7 @@ export async function markJobCancelled(input: {
                 ),
             );
     }
+    publishJobUpdate(input.jobId);
 }
 
 export async function failJob(input: {
@@ -509,6 +520,7 @@ export async function failJob(input: {
                 ),
             );
     });
+    publishJobUpdate(input.jobId);
 }
 
 export async function cancelJob(input: {
@@ -546,6 +558,7 @@ export async function cancelJob(input: {
     if (!updated) {
         throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务状态已变化");
     }
+    publishJobUpdate(updated.id);
     return toJobDto(updated);
 }
 
@@ -554,7 +567,7 @@ export async function retryJob(input: {
     jobId: string;
 }): Promise<JobDto> {
     const db = getDb();
-    return db.transaction(async (tx) => {
+    const dto = await db.transaction(async (tx) => {
         const [job] = await tx
             .select()
             .from(jobs)
@@ -601,4 +614,6 @@ export async function retryJob(input: {
         });
         return toJobDto(updated);
     });
+    publishJobUpdate(dto.id);
+    return dto;
 }

@@ -32,6 +32,7 @@ export const storageMirrors = pgTable(
         name: text("name").notNull(),
         kind: mirrorKind("kind").notNull(),
         endpoint: text("endpoint"),
+        endpointCredentialsEncrypted: text("endpoint_credentials_encrypted"),
         publicBaseUrl: text("public_base_url").notNull(),
         groupName: text("group_name").notNull(),
         priority: integer("priority").default(100).notNull(),

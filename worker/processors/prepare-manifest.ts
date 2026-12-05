@@ -14,6 +14,8 @@ import {
     storageMirrors,
 } from "@/infrastructure/db/schema";
 import { getEnv } from "@/infrastructure/env";
+import { getLogger } from "@/infrastructure/http/logger";
+import { getMetrics } from "@/infrastructure/metrics";
 import { patchObjectKey, publicObjectUrl } from "@/infrastructure/storage/keys";
 import {
     getPublicBaseUrl,
@@ -162,16 +164,52 @@ async function loadPatchesForTarget(
                 ))
                 .limit(1);
             let patch: typeof deltaPatches.$inferSelect | null = existing ?? null;
-            if (patch?.state === "skipped") {
+            if (patch?.state === "skipped" || patch?.state === "rejected") {
                 continue;
             }
             if (!patch) {
-                patch = await generatePatch({
-                    context,
-                    base,
-                    target: targetArtifact,
-                    workDir,
-                });
+                try {
+                    patch = await generatePatch({
+                        context,
+                        base,
+                        target: targetArtifact,
+                        workDir,
+                    });
+                } catch (error) {
+                    if (error instanceof CancelledJobError) {
+                        throw error;
+                    }
+                    const errorCode =
+                        error instanceof JobError
+                            ? error.code
+                            : "PATCH_GENERATION_FAILED";
+                    getLogger().warn(
+                        {
+                            err: error,
+                            jobId: context.jobId,
+                            baseArtifactId: base.id,
+                            targetArtifactId: targetArtifact.id,
+                            errorCode,
+                        },
+                        "delta patch generation failed; falling back to full artifact download",
+                    );
+                    await db
+                        .insert(deltaPatches)
+                        .values({
+                            organizationId: context.organizationId,
+                            projectId: context.projectId,
+                            baseArtifactId: base.id,
+                            targetArtifactId: targetArtifact.id,
+                            fileName: `${base.verifiedSha256}_${targetArtifact.verifiedSha256}.patch`,
+                            declaredSha256: "0".repeat(64),
+                            size: 0,
+                            source: "generated",
+                            state: "rejected",
+                            errorCode,
+                        })
+                        .onConflictDoNothing();
+                    continue;
+                }
             }
             if (!patch || patch.state !== "verified" || !patch.verifiedSha256 || !patch.objectKey) {
                 continue;
@@ -210,6 +248,34 @@ async function generatePatch(input: {
         return null;
     }
     const fileName = `${base.verifiedSha256}_${target.verifiedSha256}.patch`;
+    const maxFileBytes = getEnv().DELTA_MAX_FILE_BYTES;
+    if (
+        (
+            base.verifiedSize ?? 0
+        ) > maxFileBytes ||
+        (
+            target.verifiedSize ?? 0
+        ) > maxFileBytes
+    ) {
+        const [skipped] = await db
+            .insert(deltaPatches)
+            .values({
+                organizationId: context.organizationId,
+                projectId: context.projectId,
+                baseArtifactId: base.id,
+                targetArtifactId: target.id,
+                fileName,
+                declaredSha256: "0".repeat(64),
+                size: 0,
+                source: "generated",
+                state: "skipped",
+                errorCode: "PATCH_SIZE_LIMIT_EXCEEDED",
+            })
+            .onConflictDoNothing()
+            .returning();
+        return skipped ?? null;
+    }
+
     const basePath = join(workDir, "base");
     const targetPath = join(workDir, "target");
     const patchPath = join(workDir, fileName);
@@ -235,6 +301,9 @@ async function generatePatch(input: {
     });
     const patchStat = await stat(patchPath);
     const patchHash = await hashFile(patchPath);
+    if (target.verifiedSize && target.verifiedSize > 0) {
+        getMetrics().deltaPatchRatio.observe(patchStat.size / target.verifiedSize);
+    }
     if (patchStat.size >= target.verifiedSize! * 0.8) {
         const [skipped] = await db
             .insert(deltaPatches)
@@ -278,6 +347,9 @@ async function generatePatch(input: {
         key: objectKey,
         body: createReadStream(patchPath),
         contentType: "application/octet-stream",
+        contentDisposition: "attachment",
+        cacheControl: "public, max-age=31536000, immutable",
+        ifNoneMatch: true,
     });
     const [created] = await db
         .insert(deltaPatches)
@@ -466,6 +538,8 @@ export async function processPrepareManifest(
         key: objectKey,
         body: manifest.bytes,
         contentType: "application/json",
+        cacheControl: "public, max-age=31536000, immutable",
+        ifNoneMatch: true,
     });
     const publication = await db.transaction(async (tx) => {
         const [created] = await tx
@@ -584,6 +658,8 @@ async function processPauseManifest(
         key: objectKey,
         body: manifest.bytes,
         contentType: "application/json",
+        cacheControl: "public, max-age=31536000, immutable",
+        ifNoneMatch: true,
     });
     const publication = await db.transaction(async (tx) => {
         const [created] = await tx

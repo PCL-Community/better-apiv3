@@ -1,10 +1,16 @@
+import { getDb } from "@/infrastructure/db";
+import { getEnv } from "@/infrastructure/env";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/http/middleware";
+import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
+import { getRedis } from "@/infrastructure/redis";
+import { headBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { createAnnouncementPublicRoutes } from "@/modules/announcements/public-routes";
 import { createLobbyPublicRoutes } from "@/modules/lobby/public-routes";
 import { createProjectPublicRoutes } from "@/modules/projects/public-routes";
 import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { sql } from "drizzle-orm";
 import { cors } from "hono/cors";
 import { etag } from "hono/etag";
 
@@ -31,6 +37,34 @@ const healthRoute = createRoute({
     },
 });
 
+const readySchema = z.object({
+    status: z.enum(["ready", "degraded"]),
+    checks: z.object({
+        postgres: z.enum(["ok", "error"]),
+        redis: z.enum(["ok", "skipped", "error"]),
+        storage: z.enum(["ok", "skipped", "error"]),
+    }),
+    time: z.iso.datetime(),
+});
+
+const readyRoute = createRoute({
+    method: "get",
+    path: "/ready",
+    tags: ["System"],
+    operationId: "getPublicReadiness",
+    summary: "公共 API 就绪探针",
+    responses: {
+        200: {
+            description: "所有必需依赖就绪",
+            content: { "application/json": { schema: readySchema } },
+        },
+        503: {
+            description: "部分依赖不可用",
+            content: { "application/json": { schema: readySchema } },
+        },
+    },
+});
+
 export function createPublicApp() {
     const app = new OpenAPIHono<AppEnv>({
         defaultHook: validationHook,
@@ -45,7 +79,15 @@ export function createPublicApp() {
             origin: "*",
             allowMethods: ["GET", "HEAD", "POST", "OPTIONS"],
             allowHeaders: ["Content-Type", "If-None-Match", "X-Request-Id", "Authorization"],
-            exposeHeaders: ["ETag", "Content-Language", "X-Request-Id"],
+            exposeHeaders: ["ETag", "Content-Language", "X-Request-Id", "Content-Digest", "Link"],
+        }),
+    );
+    app.use(
+        "*",
+        rateLimitMiddleware({
+            bucket: "public",
+            limit: () => getEnv().RATE_LIMIT_PUBLIC_RPM,
+            skip: (c) => c.req.path === "/v3/health" || c.req.path === "/v3/ready",
         }),
     );
 
@@ -57,6 +99,53 @@ export function createPublicApp() {
                 time: new Date().toISOString(),
             },
             200,
+        );
+    });
+
+    app.openapi(readyRoute, async (c) => {
+        c.header("cache-control", "no-store");
+        let postgres: "ok" | "error" = "ok";
+        try {
+            await getDb().execute(sql`SELECT 1`);
+        } catch {
+            postgres = "error";
+        }
+
+        let redis: "ok" | "skipped" | "error" = "skipped";
+        const redisClient = getRedis();
+        if (redisClient) {
+            try {
+                await redisClient.ping();
+                redis = "ok";
+            } catch {
+                redis = "error";
+            }
+        }
+
+        let storage: "ok" | "skipped" | "error" = "skipped";
+        if (isStorageConfigured()) {
+            try {
+                await headBucket();
+                storage = "ok";
+            } catch {
+                storage = "error";
+            }
+        }
+
+        const isReady = postgres === "ok" && storage !== "error";
+        const body = {
+            status: (
+                isReady
+                    ? "ready"
+                    : "degraded"
+            ) as "ready" | "degraded",
+            checks: { postgres, redis, storage },
+            time: new Date().toISOString(),
+        };
+        return c.json(body,
+            isReady
+                ? 200
+                : 503,
         );
     });
 

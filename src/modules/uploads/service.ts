@@ -3,6 +3,7 @@ import { artifacts, deltaPatches, uploadSessions } from "@/infrastructure/db/sch
 import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
+import { getMetrics } from "@/infrastructure/metrics";
 import { stagingKey as buildStagingKey } from "@/infrastructure/storage/keys";
 import {
     abortMultipartUpload,
@@ -11,13 +12,15 @@ import {
     deleteObject,
     getStagingBucket,
     isStorageConfigured,
+    listObjects,
     presignUploadParts,
 } from "@/infrastructure/storage/s3";
 
+import { recordAudit } from "@/modules/audit/service";
 import { createJob } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import type { z } from "@hono/zod-openapi";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { CompleteUploadSchema, CreateUploadSessionSchema, UploadSessionDto } from "./schemas";
 
 type CompleteUploadInput = z.infer<typeof CompleteUploadSchema>;
@@ -173,6 +176,33 @@ export async function createUploadSession(input: {
         throw ApiError.badRequest("UPLOAD_TOO_LARGE", "文件超过单次上传的分片上限");
     }
 
+    const [activeSessionCount] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(uploadSessions)
+        .where(
+            and(
+                eq(uploadSessions.projectId, input.projectId),
+                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.expiresAt} > now()`,
+            ),
+        );
+    if ((
+            activeSessionCount?.count ?? 0
+        ) >= env.UPLOAD_MAX_ACTIVE_SESSIONS_PER_PROJECT) {
+        throw ApiError.tooManyRequests("当前项目的并发上传会话数已达上限，请稍后重试", 30);
+    }
+
+    const [storageUsage] = await db
+        .select({
+            bytes: sql<number>`coalesce(sum(${artifacts.verifiedSize}), 0)::bigint`,
+        })
+        .from(artifacts)
+        .where(and(eq(artifacts.projectId, input.projectId), eq(artifacts.state, "verified")));
+    const currentBytes = Number(storageUsage?.bytes ?? 0);
+    if (currentBytes + size > env.PROJECT_MAX_STORAGE_BYTES) {
+        throw new ApiError(413, "PROJECT_STORAGE_QUOTA_EXCEEDED", "项目存储配额已满");
+    }
+
     const sessionId = crypto.randomUUID();
     const stagingKey = buildStagingKey({
         organizationId: input.organizationId,
@@ -225,8 +255,24 @@ export async function createUploadSession(input: {
             if (!session) {
                 throw new Error("Failed to create upload session");
             }
+            await recordAudit(tx, {
+                organizationId: input.organizationId,
+                actorUserId: input.userId,
+                action: "upload.session_created",
+                targetType: "upload_session",
+                targetId: session.id,
+                metadata: {
+                    projectId: input.projectId,
+                    purpose,
+                    fileName,
+                    declaredSize: size,
+                },
+                requestId: input.requestId,
+            });
             return session;
         });
+
+        getMetrics().uploadSessionsCreatedTotal.inc({ purpose });
 
         return {
             session: toSessionDto(created),
@@ -457,6 +503,15 @@ export async function abortUploadSession(input: {
             .update(uploadSessions)
             .set({ state: "aborted", abortedAt: new Date(), updatedAt: new Date() })
             .where(eq(uploadSessions.id, session.id));
+        await recordAudit(tx, {
+            organizationId: input.organizationId,
+            actorUserId: input.userId,
+            action: "upload.session_aborted",
+            targetType: "upload_session",
+            targetId: session.id,
+            metadata: { projectId: input.projectId, fileName: session.fileName },
+            requestId: input.requestId,
+        });
         await deleteObject({ bucket: session.stagingBucket, key: session.stagingKey });
     });
 }
@@ -490,6 +545,54 @@ export async function cleanupExpiredSessions(limit = 25): Promise<number> {
         cleaned += 1;
     }
     return cleaned;
+}
+
+export async function cleanupOrphanStagingObjects(
+    maxAgeHours = 48,
+    limit = 100,
+): Promise<number> {
+    if (!isStorageConfigured()) {
+        return 0;
+    }
+    const stagingBucket = getStagingBucket();
+    const objects = await listObjects({
+        bucket: stagingBucket,
+        prefix: "_staging/",
+        maxKeys: limit,
+    });
+    if (objects.length === 0) {
+        return 0;
+    }
+    const cutoff = Date.now() - maxAgeHours * 60 * 60 * 1000;
+    const oldObjects = objects.filter(
+        (obj) => obj.lastModified && obj.lastModified.getTime() < cutoff,
+    );
+    if (oldObjects.length === 0) {
+        return 0;
+    }
+    const db = getDb();
+    const activeRows = await db
+        .select({ stagingKey: uploadSessions.stagingKey })
+        .from(uploadSessions)
+        .where(
+            and(
+                inArray(
+                    uploadSessions.stagingKey,
+                    oldObjects.map((obj) => obj.key),
+                ),
+                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+            ),
+        );
+    const activeKeys = new Set(activeRows.map((row) => row.stagingKey));
+    let removed = 0;
+    for (const obj of oldObjects) {
+        if (activeKeys.has(obj.key)) {
+            continue;
+        }
+        await deleteObject({ bucket: stagingBucket, key: obj.key });
+        removed += 1;
+    }
+    return removed;
 }
 
 export async function markSessionUploading(sessionId: string): Promise<void> {

@@ -173,6 +173,8 @@ export async function processVerifyDelta(
                 sourceKey: patch.stagingKey,
                 destinationKey: objectKey,
                 contentType: "application/octet-stream",
+                contentDisposition: "attachment",
+                cacheControl: "public, max-age=31536000, immutable",
             });
         }
         await db.transaction(async (tx) => {

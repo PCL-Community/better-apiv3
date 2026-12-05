@@ -68,10 +68,23 @@ export function createAnnouncementPublicRoutes() {
             acceptLanguage: c.req.header("accept-language") ?? null,
         });
 
-        return c.json(result, 200, {
-            "cache-control": "public, max-age=60, stale-while-revalidate=30",
+        const swr = Math.min(30, result.maxAge);
+        const headers: Record<string, string> = {
+            "cache-control": `public, max-age=${result.maxAge}, stale-while-revalidate=${swr}`,
             vary: "Accept-Language",
-        });
+        };
+        if (result.stale) {
+            headers.warning = "110 - \"Response is Stale\"";
+        }
+        return c.json(
+            {
+                items: result.items,
+                nextCursor: result.nextCursor,
+                requestedLocale: result.requestedLocale,
+            },
+            200,
+            headers,
+        );
     });
 
     app.openapi(detailRoute, async (c) => {
@@ -85,17 +98,22 @@ export function createAnnouncementPublicRoutes() {
             acceptLanguage: c.req.header("accept-language") ?? null,
         });
 
+        const swr = Math.min(30, result.maxAge);
+        const headers: Record<string, string> = {
+            "cache-control": `public, max-age=${result.maxAge}, stale-while-revalidate=${swr}`,
+            "content-language": result.announcement.locale,
+            vary: "Accept-Language",
+        };
+        if (result.stale) {
+            headers.warning = "110 - \"Response is Stale\"";
+        }
         return c.json(
             {
                 ...result.announcement,
                 requestedLocale: result.requestedLocale,
             },
             200,
-            {
-                "cache-control": "public, max-age=60, stale-while-revalidate=30",
-                "content-language": result.announcement.locale,
-                vary: "Accept-Language",
-            },
+            headers,
         );
     });
 

@@ -22,6 +22,7 @@ export const StorageMirrorSchema = z
         name: z.string(),
         kind: MirrorKindSchema,
         endpoint: z.string().nullable(),
+        hasCredentials: z.boolean(),
         publicBaseUrl: z.string(),
         groupName: z.string(),
         priority: z.number().int(),

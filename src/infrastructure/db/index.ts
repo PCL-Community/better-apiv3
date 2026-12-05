@@ -11,11 +11,13 @@ const globalForDb = globalThis as typeof globalThis & {
 };
 
 export function createPool(connectionString: string): Pool {
+    const env = getEnv();
     return new Pool({
         connectionString,
-        max: 10,
+        max: env.DB_POOL_MAX,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 5_000,
+        statement_timeout: env.DB_STATEMENT_TIMEOUT_MS,
     });
 }
 
@@ -28,6 +30,18 @@ export function getPool(): Pool {
         globalForDb.__betterApiv3Pool = createPool(getEnv().DATABASE_URL);
     }
     return globalForDb.__betterApiv3Pool;
+}
+
+export function getPoolStats(): { total: number; idle: number; waiting: number } {
+    const pool = globalForDb.__betterApiv3Pool;
+    if (!pool) {
+        return { total: 0, idle: 0, waiting: 0 };
+    }
+    return {
+        total: pool.totalCount,
+        idle: pool.idleCount,
+        waiting: pool.waitingCount,
+    };
 }
 
 export function getDb(): Database {

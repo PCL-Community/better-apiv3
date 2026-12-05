@@ -2,6 +2,7 @@
 
 import {
     GearIcon,
+    HistoryIcon,
     HomeIcon,
     PeopleIcon,
     ProjectIcon,
@@ -15,6 +16,7 @@ const items = [
     { slug: "projects", label: "项目", icon: ProjectIcon },
     { slug: "members", label: "成员", icon: PeopleIcon },
     { slug: "access-rules", label: "登录规则", icon: ShieldLockIcon },
+    { slug: "audit", label: "审计日志", icon: HistoryIcon },
     { slug: "settings", label: "组织设置", icon: GearIcon },
 ];
 

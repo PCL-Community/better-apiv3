@@ -112,7 +112,8 @@ export async function processVerifyArtifact(
         key: artifact.stagingKey,
     });
     const hashed = await hashWebStream(stream, (read) => {
-        const percent = 10 + Math.min(75,
+        const percent = 10 + Math.min(
+            75,
             Math.floor((
                            read / artifact.declaredSize
                        ) * 75),
@@ -157,6 +158,8 @@ export async function processVerifyArtifact(
             sourceKey: artifact.stagingKey,
             destinationKey: objectKey,
             contentType: "application/octet-stream",
+            contentDisposition: "attachment",
+            cacheControl: "public, max-age=31536000, immutable",
         });
     }
 

@@ -1,0 +1,31 @@
+# Release Withdrawal & Incident Response Runbook
+
+## 1. When to Withdraw vs. Pause a Channel
+
+- **Rollback to previous deployment** (`replacementDeploymentId`): Use when a newly deployed release
+  has a severe bug and the previous deployment is known-good.
+- **Pause channel updates** (`mode: pause`): Use when no safe replacement exists (e.g., compromised
+  upstream artifact or active security incident).
+
+## 2. Emergency Withdrawal Procedure
+
+1. Identify the affected `channelId` and active `deploymentId` in Admin UI -> **Deployments**.
+2. Submit withdrawal
+   (`POST /api/v3/organizations/{orgId}/projects/{projectId}/channels/{channelId}/withdraw`) with a
+   clear `reason` for the audit trail:
+    - **Rollback**: Specify `replacementDeploymentId`. The channel pointer switches atomically and
+      public read caches are invalidated immediately.
+    - **Pause**: Create a pause preparation, sign the pause manifest offline with `ml-dsa-87` and
+      `rsa-4096`, upload signatures, and deploy.
+3. Verify public read response:
+    - `GET /v3/projects/{project}/channels/{channel}/targets/{target}/manifest` reflects the
+      replacement version or paused state immediately (no stale manifest served).
+    - Confirm CDN edge purge if a downstream CDN caches beyond `Cache-Control: max-age`.
+
+## 3. Post-Incident Audit
+
+1. Review `/admin/organizations/{orgId}/audit` for `deployment.withdrawn`, `deployment.created`, and
+   related release/signing actions.
+2. Never delete immutable S3 objects referenced by historical publications; keep forensic evidence
+   intact.
+3. Document root cause and preventive actions.

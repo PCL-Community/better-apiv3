@@ -192,3 +192,47 @@ export async function getPublicAnnouncement(
 
     return { announcement, translations };
 }
+
+export async function getNextAnnouncementVisibilityChange(
+    db: Database,
+    projectId: string,
+    now = new Date(),
+): Promise<Date | null> {
+    const result = await db.execute(sql`
+        SELECT LEAST(
+            MIN(CASE WHEN ${announcements.startsAt} > ${now} THEN ${announcements.startsAt} END),
+            MIN(CASE WHEN ${announcements.endsAt} > ${now} THEN ${announcements.endsAt} END)
+        ) AS next_change_at
+        FROM ${announcements}
+        WHERE ${announcements.projectId} = ${projectId}
+          AND ${announcements.state} = 'published'
+          AND (${announcements.startsAt} > ${now} OR ${announcements.endsAt} > ${now})
+    `);
+    const raw = (
+        result.rows[0] as { next_change_at?: Date | string | null } | undefined
+    )
+        ?.next_change_at;
+    if (!raw) {
+        return null;
+    }
+    return raw instanceof Date
+        ? raw
+        : new Date(raw);
+}
+
+export function computeAnnouncementCacheMaxAge(
+    nextChangeAt: Date | null,
+    now = new Date(),
+    defaultMaxAge = 60,
+): number {
+    if (!nextChangeAt) {
+        return defaultMaxAge;
+    }
+    const remainingSeconds = Math.floor((
+                                            nextChangeAt.getTime() - now.getTime()
+                                        ) / 1000);
+    if (remainingSeconds <= 0) {
+        return 1;
+    }
+    return Math.max(1, Math.min(defaultMaxAge, remainingSeconds));
+}

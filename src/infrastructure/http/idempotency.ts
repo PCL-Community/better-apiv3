@@ -1,7 +1,7 @@
 import { getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
 import { idempotencyRecords } from "@/infrastructure/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
 import { ApiError } from "./errors";
@@ -44,7 +44,7 @@ export async function beginIdempotency(input: {
     }
     const requestHash = hashBody(input.body);
     const db = getDb();
-    try {
+    const insertRecord = async () => {
         const [record] = await db
             .insert(idempotencyRecords)
             .values({
@@ -61,7 +61,11 @@ export async function beginIdempotency(input: {
         if (!record) {
             throw new Error("Failed to create idempotency record");
         }
-        return { recordId: record.id, replay: null };
+        return { recordId: record.id, replay: null } satisfies IdempotencyHandle;
+    };
+
+    try {
+        return await insertRecord();
     } catch (error) {
         if (!isUniqueViolation(error)) {
             throw error;
@@ -81,6 +85,10 @@ export async function beginIdempotency(input: {
             .limit(1);
         if (!record) {
             throw error;
+        }
+        if (record.expiresAt <= new Date()) {
+            await db.delete(idempotencyRecords).where(eq(idempotencyRecords.id, record.id));
+            return insertRecord();
         }
         if (record.requestHash !== requestHash) {
             throw ApiError.conflict(
@@ -126,4 +134,12 @@ export async function abortIdempotency(recordId: string): Promise<void> {
         .delete(idempotencyRecords)
         .where(eq(idempotencyRecords.id, recordId))
         .catch(() => undefined);
+}
+
+export async function cleanupExpiredIdempotencyRecords(): Promise<number> {
+    const deleted = await getDb()
+        .delete(idempotencyRecords)
+        .where(lt(idempotencyRecords.expiresAt, new Date()))
+        .returning({ id: idempotencyRecords.id });
+    return deleted.length;
 }

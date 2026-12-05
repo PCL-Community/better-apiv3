@@ -151,7 +151,8 @@ function manifestHeaders(sha256: string, cacheControl: string): Record<string, s
 export function createPublishingPublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
-    app.openapi(updateRoute,
+    app.openapi(
+        updateRoute,
         (
             async (c: Context<AppEnv>) => {
                 const params = c.req.param();
@@ -175,7 +176,7 @@ export function createPublishingPublicRoutes() {
                     delivery: query.delivery ?? null,
                 });
                 const manifestPath = `/v3/${org}/${project}/manifests/${publication.sha256}.json`;
-                return c.body(publication.bytes as Uint8Array<ArrayBuffer>, 200, {
+                const headers: Record<string, string> = {
                     ...manifestHeaders(
                         publication.sha256,
                         "public, max-age=60, stale-while-revalidate=30",
@@ -184,12 +185,17 @@ export function createPublishingPublicRoutes() {
                         `<${manifestPath}.mldsa>; rel="signature"; type="application/octet-stream"`,
                         `<${manifestPath}.rsa>; rel="signature"; type="application/octet-stream"`,
                     ].join(", "),
-                });
+                };
+                if (publication.stale) {
+                    headers.warning = "110 - \"Response is Stale\"";
+                }
+                return c.body(publication.bytes as Uint8Array<ArrayBuffer>, 200, headers);
             }
         ) as never,
     );
 
-    app.openapi(manifestObjectRoute,
+    app.openapi(
+        manifestObjectRoute,
         (
             async (c: Context<AppEnv>) => {
                 const params = c.req.param();
@@ -212,12 +218,16 @@ export function createPublishingPublicRoutes() {
                         : ".json"}"`,
                     "content-digest": digest(object.bytes),
                 };
+                if (object.stale) {
+                    headers.warning = "110 - \"Response is Stale\"";
+                }
                 return c.body(object.bytes as Uint8Array<ArrayBuffer>, 200, headers);
             }
         ) as never,
     );
 
-    app.openapi(compatRoute,
+    app.openapi(
+        compatRoute,
         (
             async (c: Context<AppEnv>) => {
                 if (!getEnv().ENABLE_COMPAT_PROJECTION) {
@@ -240,10 +250,18 @@ export function createPublishingPublicRoutes() {
                     )!,
                     delivery: query.delivery ?? null,
                 });
-                return c.json(projectLegacyManifest(parseManifestBytes(publication.bytes)), 200, {
+                const headers: Record<string, string> = {
                     "cache-control": "public, max-age=60, stale-while-revalidate=30",
                     "x-compat-projection": "unsigned",
-                });
+                };
+                if (publication.stale) {
+                    headers.warning = "110 - \"Response is Stale\"";
+                }
+                return c.json(
+                    projectLegacyManifest(parseManifestBytes(publication.bytes)),
+                    200,
+                    headers,
+                );
             }
         ) as never,
     );
@@ -251,18 +269,22 @@ export function createPublishingPublicRoutes() {
     app.openapi(releaseNotesRoute, async (c) => {
         const { org, project, releaseId } = c.req.valid("param");
         const { locale } = c.req.valid("query");
-        const notes = await getPublicReleaseNotes({
+        const { stale, ...notes } = await getPublicReleaseNotes({
             org,
             project,
             releaseId,
             queryLocale: locale ?? null,
             acceptLanguage: c.req.header("accept-language") ?? null,
         });
-        return c.json(notes, 200, {
+        const headers: Record<string, string> = {
             "cache-control": "public, max-age=60, stale-while-revalidate=30",
             "content-language": notes.locale,
             vary: "Accept-Language",
-        });
+        };
+        if (stale) {
+            headers.warning = "110 - \"Response is Stale\"";
+        }
+        return c.json(notes, 200, headers);
     });
 
     return app;

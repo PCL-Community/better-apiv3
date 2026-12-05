@@ -1,3 +1,8 @@
+import {
+    getNamespaceVersion,
+    getOrLoadCached,
+    invalidateProjectAnnouncementsCache,
+} from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
     type AnnouncementAction,
@@ -12,6 +17,7 @@ import {
     type SupportedLocale,
 } from "@/infrastructure/i18n/locales";
 import { negotiateLocale, selectTranslationLocale } from "@/infrastructure/i18n/negotiate";
+import { getMetrics } from "@/infrastructure/metrics";
 import { decodeCursor, encodeCursor } from "@/lib/cursor";
 import { recordAudit } from "@/modules/audit/service";
 import { getProjectBySlugs } from "@/modules/projects/queries";
@@ -21,7 +27,9 @@ import { z } from "zod";
 
 import {
     type AnnouncementCursor,
+    computeAnnouncementCacheMaxAge,
     getAdminAnnouncement,
+    getNextAnnouncementVisibilityChange,
     getPublicAnnouncement,
     listAdminAnnouncements,
     listPublicAnnouncements,
@@ -270,6 +278,7 @@ export async function createProjectAnnouncement(
         return announcement;
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, created.id);
     if (!detail) {
         throw new Error("Failed to load created announcement");
@@ -370,6 +379,7 @@ export async function updateProjectAnnouncement(
         });
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, announcementId);
     if (!detail) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
@@ -437,6 +447,7 @@ export async function publishProjectAnnouncement(
         });
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, announcementId);
     if (!detail) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
@@ -493,6 +504,7 @@ export async function archiveProjectAnnouncement(
         });
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, announcementId);
     if (!detail) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
@@ -536,6 +548,7 @@ export async function deleteProjectAnnouncement(
             requestId,
         });
     });
+    await invalidateProjectAnnouncementsCache(projectId);
 }
 
 export async function upsertAnnouncementTranslation(
@@ -631,6 +644,7 @@ export async function upsertAnnouncementTranslation(
         });
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, announcementId);
     if (!detail) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
@@ -705,6 +719,7 @@ export async function copyDefaultAnnouncementTranslation(
         });
     });
 
+    await invalidateProjectAnnouncementsCache(projectId);
     const detail = await getAdminAnnouncement(db, projectId, announcementId);
     if (!detail) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
@@ -787,6 +802,7 @@ export async function deleteAnnouncementTranslation(
             requestId,
         });
     });
+    await invalidateProjectAnnouncementsCache(projectId);
 }
 
 export async function listPublicProjectAnnouncements(input: {
@@ -805,6 +821,8 @@ export async function listPublicProjectAnnouncements(input: {
     items: PublicAnnouncementDto[];
     nextCursor: string | null;
     requestedLocale: string;
+    maxAge: number;
+    stale: boolean;
 }> {
     const db = getDb();
     const project = await getProjectBySlugs(db, input.orgSlug, input.projectSlug);
@@ -828,42 +846,97 @@ export async function listPublicProjectAnnouncements(input: {
         cursor = decoded;
     }
 
-    const { rows, hasMore } = await listPublicAnnouncements(
-        db,
-        project.id,
-        {
-            channel: input.query.channel,
-            platform: input.query.platform,
-            package: input.query.package,
-        },
-        cursor,
-        input.query.limit,
+    const ns = await getNamespaceVersion(`pub:ns:ann:${project.id}`);
+    const cacheKey = [
+        `pub:ann:${project.id}:v${ns}:list`,
+        negotiation.locale,
+        input.query.channel ?? "",
+        input.query.platform ?? "",
+        input.query.package ?? "",
+        input.query.cursor ?? "",
+        String(input.query.limit),
+    ].join(":");
+
+    const loadFresh = async () => {
+        const now = new Date();
+        const [{ rows, hasMore }, nextChangeAt] = await Promise.all([
+            listPublicAnnouncements(
+                db,
+                project.id,
+                {
+                    channel: input.query.channel,
+                    platform: input.query.platform,
+                    package: input.query.package,
+                },
+                cursor,
+                input.query.limit,
+            ),
+            getNextAnnouncementVisibilityChange(db, project.id, now),
+        ]);
+
+        const items = rows
+            .map((row) =>
+                toPublicAnnouncementDto({
+                    ...row,
+                    requestedLocale: negotiation.locale,
+                    projectDefaultLocale: project.defaultLocale,
+                }),
+            )
+            .filter((item): item is PublicAnnouncementDto => item !== null);
+
+        const last = rows.at(-1);
+        const nextCursor =
+            hasMore && last?.announcement.publishedAt
+                ? encodeCursor({
+                    pinned: last.announcement.pinned,
+                    publishedAt: last.announcement.publishedAt.toISOString(),
+                    id: last.announcement.id,
+                })
+                : null;
+
+        return {
+            items,
+            nextCursor,
+            requestedLocale: negotiation.locale,
+            nextChangeAt: nextChangeAt
+                ? nextChangeAt.toISOString()
+                : null,
+        };
+    };
+
+    let cached = await getOrLoadCached({
+        kind: "announcements_list",
+        key: cacheKey,
+        ttlSeconds: 60,
+        loader: loadFresh,
+    });
+
+    // If a scheduled starts_at/ends_at boundary passed while cached, refresh immediately
+    if (
+        !cached.stale &&
+        cached.value.nextChangeAt &&
+        Date.parse(cached.value.nextChangeAt) <= Date.now()
+    ) {
+        await invalidateProjectAnnouncementsCache(project.id);
+        cached = { value: await loadFresh(), stale: false };
+    }
+
+    if (cached.value.items.some((item) => item.fallbackUsed)) {
+        getMetrics().i18nFallbacksTotal.inc({ resource: "announcement" });
+    }
+
+    const maxAge = computeAnnouncementCacheMaxAge(
+        cached.value.nextChangeAt
+            ? new Date(cached.value.nextChangeAt)
+            : null,
     );
 
-    const items = rows
-        .map((row) =>
-            toPublicAnnouncementDto({
-                ...row,
-                requestedLocale: negotiation.locale,
-                projectDefaultLocale: project.defaultLocale,
-            }),
-        )
-        .filter((item): item is PublicAnnouncementDto => item !== null);
-
-    const last = rows.at(-1);
-    const nextCursor =
-        hasMore && last?.announcement.publishedAt
-            ? encodeCursor({
-                pinned: last.announcement.pinned,
-                publishedAt: last.announcement.publishedAt.toISOString(),
-                id: last.announcement.id,
-            })
-            : null;
-
     return {
-        items,
-        nextCursor,
-        requestedLocale: negotiation.locale,
+        items: cached.value.items,
+        nextCursor: cached.value.nextCursor,
+        requestedLocale: cached.value.requestedLocale,
+        maxAge,
+        stale: cached.stale,
     };
 }
 
@@ -873,7 +946,12 @@ export async function getPublicProjectAnnouncement(input: {
     announcementId: string;
     locale?: string;
     acceptLanguage: string | null;
-}): Promise<{ announcement: PublicAnnouncementDto; requestedLocale: string }> {
+}): Promise<{
+    announcement: PublicAnnouncementDto;
+    requestedLocale: string;
+    maxAge: number;
+    stale: boolean;
+}> {
     const db = getDb();
     const project = await getProjectBySlugs(db, input.orgSlug, input.projectSlug);
     if (!project) {
@@ -887,21 +965,59 @@ export async function getPublicProjectAnnouncement(input: {
         defaultLocale: project.defaultLocale,
     });
 
-    const row = await getPublicAnnouncement(db, project.id, input.announcementId);
-    if (!row) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
+    const ns = await getNamespaceVersion(`pub:ns:ann:${project.id}`);
+    const cacheKey = `pub:ann:${project.id}:v${ns}:detail:${input.announcementId}:${negotiation.locale}`;
 
-    const announcement = toPublicAnnouncementDto({
-        ...row,
-        requestedLocale: negotiation.locale,
-        projectDefaultLocale: project.defaultLocale,
+    const loadFresh = async () => {
+        const row = await getPublicAnnouncement(db, project.id, input.announcementId);
+        if (!row) {
+            throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
+        }
+        const announcement = toPublicAnnouncementDto({
+            ...row,
+            requestedLocale: negotiation.locale,
+            projectDefaultLocale: project.defaultLocale,
+        });
+        if (!announcement) {
+            throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告没有可用翻译");
+        }
+        return {
+            announcement,
+            requestedLocale: negotiation.locale,
+            endsAt: row.announcement.endsAt
+                ? row.announcement.endsAt.toISOString()
+                : null,
+        };
+    };
+
+    let cached = await getOrLoadCached({
+        kind: "announcements_detail",
+        key: cacheKey,
+        ttlSeconds: 60,
+        loader: loadFresh,
     });
-    if (!announcement) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告没有可用翻译");
+
+    if (!cached.stale && cached.value.endsAt && Date.parse(cached.value.endsAt) <= Date.now()) {
+        await invalidateProjectAnnouncementsCache(project.id);
+        cached = { value: await loadFresh(), stale: false };
     }
 
-    return { announcement, requestedLocale: negotiation.locale };
+    if (cached.value.announcement.fallbackUsed) {
+        getMetrics().i18nFallbacksTotal.inc({ resource: "announcement" });
+    }
+
+    const maxAge = computeAnnouncementCacheMaxAge(
+        cached.value.endsAt
+            ? new Date(cached.value.endsAt)
+            : null,
+    );
+
+    return {
+        announcement: cached.value.announcement,
+        requestedLocale: cached.value.requestedLocale,
+        maxAge,
+        stale: cached.stale,
+    };
 }
 
 export type { SupportedLocale };

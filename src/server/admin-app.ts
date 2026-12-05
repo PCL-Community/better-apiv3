@@ -1,5 +1,6 @@
 import { isSessionAbsoluteExpired } from "@/infrastructure/auth/session";
 import type { AuthSession } from "@/infrastructure/auth/types";
+import { getEnv } from "@/infrastructure/env";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import {
     type AppEnv,
@@ -7,7 +8,9 @@ import {
     requestContext,
     secureHeaders,
 } from "@/infrastructure/http/middleware";
+import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
 import { createAnnouncementRoutes } from "@/modules/announcements/routes";
+import { createAuditRoutes } from "@/modules/audit/routes";
 import { createJobRoutes } from "@/modules/jobs/routes";
 import { createLobbyRoutes } from "@/modules/lobby/routes";
 import { createMirrorRoutes } from "@/modules/mirrors/routes";
@@ -23,6 +26,8 @@ import { adminDocConfig } from "./doc-config";
 import { finalizeAdminDocument } from "./finalize-document";
 
 export type SessionGetter = (headers: Headers) => Promise<AuthSession | null>;
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
     const app = new OpenAPIHono<AppEnv>({
@@ -45,8 +50,18 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
         await next();
     });
     app.use("*", originGuard());
+    app.use(
+        "*",
+        rateLimitMiddleware({
+            bucket: "admin_write",
+            limit: () => getEnv().RATE_LIMIT_ADMIN_WRITE_RPM,
+            keyExtractor: (c) => c.get("session").user.id,
+            skip: (c) => SAFE_METHODS.has(c.req.method),
+        }),
+    );
 
     app.route("/organizations", createOrganizationRoutes());
+    app.route("/organizations", createAuditRoutes());
     app.route("/organizations", createProjectRoutes());
     app.route("/organizations", createAnnouncementRoutes());
     app.route("/organizations", createLobbyRoutes());

@@ -1,0 +1,101 @@
+groups:
+  - name: better-apiv3-launch-slos
+    interval: 30s
+    rules:
+      - alert: ManifestExpiringSoon
+        expr: apiv3_manifest_seconds_until_expiry < 604800 and apiv3_manifest_seconds_until_expiry > 86400
+        for: 5m
+        labels:
+          severity: warning
+          runbook: docs/runbooks/manifest-renewal.md
+        annotations:
+          summary: "Active channel manifest expires within 7 days"
+          description: "Channel {{ $labels.channel }} / target {{ $labels.target }} manifest expires in {{ $value | humanizeDuration }}."
+
+      - alert: ManifestExpiringCritical
+        expr: apiv3_manifest_seconds_until_expiry <= 86400
+        for: 1m
+        labels:
+          severity: critical
+          runbook: docs/runbooks/manifest-renewal.md
+        annotations:
+          summary: "Active channel manifest expires within 24 hours (or already expired)"
+          description: "Channel {{ $labels.channel }} / target {{ $labels.target }} has {{ $value | humanizeDuration }} until expiry. Renew and re-sign immediately."
+
+      - alert: PublicApiHigh5xxRate
+        expr: |
+          sum(rate(apiv3_http_requests_total{surface="public",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(apiv3_http_requests_total{surface="public"}[5m])), 1)
+          > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          runbook: docs/runbooks/deployment.md
+        annotations:
+          summary: "Public API 5xx error rate above 1%"
+          description: "Public API 5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: PublicApiHighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(apiv3_http_request_duration_seconds_bucket{surface="public"}[5m]))
+          ) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+          runbook: docs/runbooks/deployment.md
+        annotations:
+          summary: "Public API p95 latency above 250ms"
+          description: "Public API p95 response latency has been {{ $value }}s for 5 minutes."
+
+      - alert: SignatureVerificationFailureSpike
+        expr: increase(apiv3_signature_verifications_total{outcome="failed"}[15m]) >= 5
+        for: 0m
+        labels:
+          severity: critical
+          runbook: docs/runbooks/signing-and-key-rotation.md
+        annotations:
+          summary: "Spike in manifest signature verification failures"
+          description: "{{ $value }} signature verification failures occurred in the last 15 minutes."
+
+      - alert: WorkerDispatchStalled
+        expr: (time() - apiv3_worker_last_dispatch_timestamp_seconds) > 120
+        for: 2m
+        labels:
+          severity: critical
+          runbook: docs/runbooks/deployment.md
+        annotations:
+          summary: "Worker dispatch loop has stalled"
+          description: "Worker has not completed a dispatch tick for {{ $value | humanizeDuration }}."
+
+      - alert: WorkerJobQueueBacklog
+        expr: sum(apiv3_jobs_queue_depth{state="queued"}) > 50
+        for: 10m
+        labels:
+          severity: warning
+          runbook: docs/runbooks/deployment.md
+        annotations:
+          summary: "Background job queue depth exceeds 50"
+          description: "{{ $value }} jobs remain queued for more than 10 minutes."
+
+      - alert: MirrorSyncFailureSpike
+        expr: increase(apiv3_mirror_sync_total{outcome="failed"}[15m]) >= 5
+        for: 2m
+        labels:
+          severity: warning
+          runbook: docs/runbooks/mirror-troubleshooting.md
+        annotations:
+          summary: "Mirror synchronization failures detected"
+          description: "{{ $value }} mirror sync operations failed in the last 15 minutes."
+
+      - alert: DatabasePoolWaiting
+        expr: apiv3_db_pool_connections{state="waiting"} > 5
+        for: 3m
+        labels:
+          severity: warning
+          runbook: docs/runbooks/deployment.md
+        annotations:
+          summary: "PostgreSQL pool clients waiting for connections"
+          description: "{{ $value }} queries are queued waiting for a PostgreSQL pool connection."

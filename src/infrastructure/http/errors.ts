@@ -10,6 +10,7 @@ export class ApiError extends Error {
         readonly code: string,
         message: string,
         readonly extensions?: Record<string, unknown>,
+        readonly headers?: Record<string, string>,
     ) {
         super(message);
         this.name = "ApiError";
@@ -33,6 +34,16 @@ export class ApiError extends Error {
 
     static conflict(code: string, message: string) {
         return new ApiError(409, code, message);
+    }
+
+    static tooManyRequests(message = "请求过于频繁，请稍后重试", retryAfterSeconds = 60) {
+        return new ApiError(
+            429,
+            "RATE_LIMITED",
+            message,
+            { retryAfter: retryAfterSeconds },
+            { "retry-after": String(Math.max(1, Math.ceil(retryAfterSeconds))) },
+        );
     }
 
     static unavailable(code: string, message: string) {
@@ -112,6 +123,9 @@ export function problemResponse(c: Context, error: unknown): Response {
     return c.json(problem, apiError.status as 400, {
         "content-type": "application/problem+json; charset=utf-8",
         "cache-control": "no-store",
+        ...(
+            apiError.headers ?? {}
+        ),
     });
 }
 

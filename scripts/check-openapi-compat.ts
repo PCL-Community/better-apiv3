@@ -1,0 +1,320 @@
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
+type JsonObject = Record<string, unknown>;
+
+type OpenApiDocument = {
+    paths?: Record<string, Record<string, JsonObject>>;
+    components?: {
+        schemas?: Record<string, JsonObject>;
+    };
+};
+
+const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options"]);
+
+function resolveSchema(
+    schema: JsonObject | undefined,
+    doc: OpenApiDocument,
+    visited = new Set<string>(),
+): JsonObject | undefined {
+    if (!schema) {
+        return undefined;
+    }
+    const ref = schema.$ref;
+    if (typeof ref === "string" && ref.startsWith("#/components/schemas/")) {
+        const name = ref.slice("#/components/schemas/".length);
+        if (visited.has(name)) {
+            return schema;
+        }
+        visited.add(name);
+        return resolveSchema(doc.components?.schemas?.[name], doc, visited);
+    }
+    return schema;
+}
+
+function getJsonContentSchema(
+    container: JsonObject | undefined,
+    doc: OpenApiDocument,
+): JsonObject | undefined {
+    const content = container?.content as Record<string, JsonObject> | undefined;
+    const jsonMedia = content?.["application/json"];
+    return resolveSchema(jsonMedia?.schema as JsonObject | undefined, doc);
+}
+
+function compareResponseSchema(
+    baseSchemaRaw: JsonObject | undefined,
+    nextSchemaRaw: JsonObject | undefined,
+    baseDoc: OpenApiDocument,
+    nextDoc: OpenApiDocument,
+    location: string,
+    breaking: string[],
+    depth = 0,
+): void {
+    if (depth > 8 || !baseSchemaRaw) {
+        return;
+    }
+    const baseSchema = resolveSchema(baseSchemaRaw, baseDoc);
+    const nextSchema = resolveSchema(nextSchemaRaw, nextDoc);
+    if (!baseSchema) {
+        return;
+    }
+    if (!nextSchema) {
+        breaking.push(`${location}: response schema removed`);
+        return;
+    }
+    if (
+        typeof baseSchema.type === "string" &&
+        typeof nextSchema.type === "string" &&
+        baseSchema.type !== nextSchema.type
+    ) {
+        breaking.push(
+            `${location}: response type changed from "${baseSchema.type}" to "${nextSchema.type}"`,
+        );
+        return;
+    }
+    if (baseSchema.type === "object" && baseSchema.properties && typeof baseSchema.properties
+        === "object") {
+        const baseProps = baseSchema.properties as Record<string, JsonObject>;
+        const nextProps = (
+            nextSchema.properties ?? {}
+        ) as Record<string, JsonObject>;
+        const baseRequired = new Set(
+            Array.isArray(baseSchema.required)
+                ? (
+                    baseSchema.required as string[]
+                )
+                : [],
+        );
+        for (const [propName, propSchema] of Object.entries(baseProps)) {
+            if (!(
+                propName in nextProps
+            )) {
+                if (baseRequired.has(propName)) {
+                    breaking.push(`${location}.${propName}: required response field removed`);
+                }
+                continue;
+            }
+            compareResponseSchema(
+                propSchema,
+                nextProps[propName],
+                baseDoc,
+                nextDoc,
+                `${location}.${propName}`,
+                breaking,
+                depth + 1,
+            );
+        }
+    }
+    if (baseSchema.type === "array" && baseSchema.items) {
+        compareResponseSchema(
+            baseSchema.items as JsonObject,
+            nextSchema.items as JsonObject | undefined,
+            baseDoc,
+            nextDoc,
+            `${location}[]`,
+            breaking,
+            depth + 1,
+        );
+    }
+}
+
+function compareRequestSchema(
+    baseSchemaRaw: JsonObject | undefined,
+    nextSchemaRaw: JsonObject | undefined,
+    baseDoc: OpenApiDocument,
+    nextDoc: OpenApiDocument,
+    location: string,
+    breaking: string[],
+): void {
+    const baseSchema = resolveSchema(baseSchemaRaw, baseDoc);
+    const nextSchema = resolveSchema(nextSchemaRaw, nextDoc);
+    if (!nextSchema || nextSchema.type !== "object") {
+        return;
+    }
+    const baseRequired = new Set(
+        Array.isArray(baseSchema?.required)
+            ? (
+                baseSchema.required as string[]
+            )
+            : [],
+    );
+    const nextRequired = Array.isArray(nextSchema.required)
+        ? (
+            nextSchema.required as string[]
+        )
+        : [];
+    for (const field of nextRequired) {
+        if (!baseRequired.has(field)) {
+            breaking.push(`${location}.${field}: new required request field added`);
+        }
+    }
+}
+
+export function diffPublicOpenApi(baseDoc: OpenApiDocument, nextDoc: OpenApiDocument): string[] {
+    const breaking: string[] = [];
+    const basePaths = baseDoc.paths ?? {};
+    const nextPaths = nextDoc.paths ?? {};
+
+    for (const [pathKey, baseItem] of Object.entries(basePaths)) {
+        const nextItem = nextPaths[pathKey];
+        if (!nextItem) {
+            breaking.push(`Path removed: ${pathKey}`);
+            continue;
+        }
+        for (const [method, baseOp] of Object.entries(baseItem)) {
+            if (!HTTP_METHODS.has(method.toLowerCase())) {
+                continue;
+            }
+            const nextOp = nextItem[method];
+            if (!nextOp) {
+                breaking.push(`Operation removed: ${method.toUpperCase()} ${pathKey}`);
+                continue;
+            }
+
+            // Check newly added required parameters
+            const baseParams = new Map<string, JsonObject>();
+            for (const param of
+            (
+                baseOp.parameters as JsonObject[] | undefined
+            ) ?? []) {
+                baseParams.set(`${String(param.in)}:${String(param.name)}`, param);
+            }
+            for (const param of
+            (
+                nextOp.parameters as JsonObject[] | undefined
+            ) ?? []) {
+                const key = `${String(param.in)}:${String(param.name)}`;
+                const prev = baseParams.get(key);
+                if (param.required === true && (
+                    !prev || prev.required !== true
+                )) {
+                    breaking.push(
+                        `${method.toUpperCase()} ${pathKey}: newly required parameter ${key}`,
+                    );
+                }
+            }
+
+            // Check request body for newly required fields
+            const baseReqBody = baseOp.requestBody as JsonObject | undefined;
+            const nextReqBody = nextOp.requestBody as JsonObject | undefined;
+            if (nextReqBody?.required === true && baseReqBody?.required !== true) {
+                breaking.push(`${method.toUpperCase()} ${pathKey}: requestBody became required`);
+            }
+            compareRequestSchema(
+                getJsonContentSchema(baseReqBody, baseDoc),
+                getJsonContentSchema(nextReqBody, nextDoc),
+                baseDoc,
+                nextDoc,
+                `${method.toUpperCase()} ${pathKey} requestBody`,
+                breaking,
+            );
+
+            // Check 2xx responses
+            const baseResponses = (
+                baseOp.responses ?? {}
+            ) as Record<string, JsonObject>;
+            const nextResponses = (
+                nextOp.responses ?? {}
+            ) as Record<string, JsonObject>;
+            for (const [statusCode, baseResp] of Object.entries(baseResponses)) {
+                if (!statusCode.startsWith("2")) {
+                    continue;
+                }
+                const nextResp = nextResponses[statusCode];
+                if (!nextResp) {
+                    breaking.push(
+                        `${method.toUpperCase()} ${pathKey}: ${statusCode} response removed`,
+                    );
+                    continue;
+                }
+                compareResponseSchema(
+                    getJsonContentSchema(baseResp, baseDoc),
+                    getJsonContentSchema(nextResp, nextDoc),
+                    baseDoc,
+                    nextDoc,
+                    `${method.toUpperCase()} ${pathKey} ${statusCode}`,
+                    breaking,
+                );
+            }
+        }
+    }
+
+    return breaking;
+}
+
+function parseArgs(argv: string[]): {
+    basePath?: string;
+    gitRef?: string;
+    currentPath: string;
+    strict: boolean;
+} {
+    let basePath: string | undefined;
+    let gitRef: string | undefined;
+    let currentPath = "openapi/public.json";
+    let strict = false;
+    for (let i = 0; i < argv.length; i += 1) {
+        const arg = argv[i];
+        if (arg === "--base" && argv[i + 1]) {
+            basePath = argv[i + 1];
+            i += 1;
+        } else if (arg === "--git-ref" && argv[i + 1]) {
+            gitRef = argv[i + 1];
+            i += 1;
+        } else if (arg === "--current" && argv[i + 1]) {
+            currentPath = argv[i + 1]!;
+            i += 1;
+        } else if (arg === "--strict") {
+            strict = true;
+        }
+    }
+    return { basePath, gitRef, currentPath, strict };
+}
+
+async function loadBaseline(
+    basePath: string | undefined,
+    gitRef: string | undefined,
+): Promise<OpenApiDocument | null> {
+    if (basePath) {
+        return JSON.parse(await readFile(basePath, "utf8")) as OpenApiDocument;
+    }
+    const ref = gitRef ?? "HEAD";
+    try {
+        const raw = execFileSync("git", ["show", `${ref}:openapi/public.json`], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+        return JSON.parse(raw) as OpenApiDocument;
+    } catch {
+        return null;
+    }
+}
+
+async function main(): Promise<void> {
+    const args = parseArgs(process.argv.slice(2));
+    const currentDoc = JSON.parse(await readFile(args.currentPath, "utf8")) as OpenApiDocument;
+    const baseDoc = await loadBaseline(args.basePath, args.gitRef);
+    if (!baseDoc) {
+        if (args.strict) {
+            console.error("Could not load baseline openapi/public.json for compatibility check.");
+            process.exit(1);
+        }
+        console.log("No baseline openapi/public.json found; skipping compatibility diff.");
+        return;
+    }
+    const breaking = diffPublicOpenApi(baseDoc, currentDoc);
+    if (breaking.length > 0) {
+        console.error("Breaking changes detected in public OpenAPI contract:");
+        for (const item of breaking) {
+            console.error(`  - ${item}`);
+        }
+        process.exit(1);
+    }
+    console.log("Public OpenAPI compatibility check passed (no breaking changes).");
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+    main().catch((error) => {
+        console.error(error);
+        process.exit(1);
+    });
+}

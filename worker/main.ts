@@ -1,6 +1,8 @@
-import { closeDatabase } from "@/infrastructure/db";
+import { closeDatabase, getDb } from "@/infrastructure/db";
 import { getEnv } from "@/infrastructure/env";
 import { getLogger } from "@/infrastructure/http/logger";
+import { getMetrics } from "@/infrastructure/metrics";
+import { closeRedis } from "@/infrastructure/redis";
 import {
     claimJob,
     completeJob,
@@ -11,12 +13,15 @@ import {
     releaseDispatch,
     takeDispatchBatch,
 } from "@/modules/jobs/service";
-import { cleanupExpiredSessions } from "@/modules/uploads/service";
 import { Queue, Worker } from "bullmq";
+import { sql } from "drizzle-orm";
 import IORedis from "ioredis";
+import { timingSafeEqual } from "node:crypto";
+import { createServer, type Server } from "node:http";
 import { hostname } from "node:os";
 import { CancelledJobError, JobError } from "./lib/errors";
 import { processCleanupUploadSessions } from "./processors/cleanup-upload-sessions";
+import { runHourlyMaintenanceTick, runMaintenanceTick } from "./processors/maintenance";
 import { processMirrorObject } from "./processors/mirror-object";
 import { processPrepareManifest } from "./processors/prepare-manifest";
 import { processVerifyArtifact } from "./processors/verify-artifact";
@@ -30,8 +35,96 @@ async function sleep(ms: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isMetricsAuthorized(authHeader: string | undefined, expectedToken: string): boolean {
+    if (!authHeader?.startsWith("Bearer ")) {
+        return false;
+    }
+    const provided = Buffer.from(authHeader.slice("Bearer ".length), "utf8");
+    const expected = Buffer.from(expectedToken, "utf8");
+    if (provided.length !== expected.length) {
+        return false;
+    }
+    return timingSafeEqual(provided, expected);
+}
+
+function startMetricsServer(port: number, connection: IORedis): Server {
+    const server = createServer(async (req, res) => {
+        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+
+        if (pathname === "/healthz") {
+            res.writeHead(200, {
+                "content-type": "application/json",
+                "cache-control": "no-store",
+            });
+            res.end(JSON.stringify({ status: "ok", workerId, time: new Date().toISOString() }));
+            return;
+        }
+
+        if (pathname === "/readyz") {
+            let postgres: "ok" | "error" = "ok";
+            try {
+                await getDb().execute(sql`SELECT 1`);
+            } catch {
+                postgres = "error";
+            }
+            let redis: "ok" | "error" = "ok";
+            try {
+                await connection.ping();
+            } catch {
+                redis = "error";
+            }
+            const ready = postgres === "ok" && redis === "ok";
+            res.writeHead(ready
+                ? 200
+                : 503, {
+                "content-type": "application/json",
+                "cache-control": "no-store",
+            });
+            res.end(
+                JSON.stringify({
+                    status: ready
+                        ? "ready"
+                        : "degraded",
+                    checks: { postgres, redis },
+                    workerId,
+                    time: new Date().toISOString(),
+                }),
+            );
+            return;
+        }
+
+        if (pathname === "/metrics") {
+            const token = getEnv().INTERNAL_METRICS_TOKEN;
+            if (token && !isMetricsAuthorized(req.headers.authorization, token)) {
+                res.writeHead(401, {
+                    "content-type": "text/plain",
+                    "cache-control": "no-store",
+                    "www-authenticate": "Bearer realm=\"metrics\"",
+                });
+                res.end("Unauthorized");
+                return;
+            }
+            res.writeHead(200, {
+                "content-type": "text/plain; version=0.0.4; charset=utf-8",
+                "cache-control": "no-store",
+            });
+            res.end(getMetrics().render());
+            return;
+        }
+
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not Found");
+    });
+
+    server.listen(port, "0.0.0.0", () => {
+        logger.info({ port, workerId }, "worker observability server listening");
+    });
+    return server;
+}
+
 async function main(): Promise<void> {
-    const redisUrl = getEnv().REDIS_URL;
+    const env = getEnv();
+    const redisUrl = env.REDIS_URL;
     if (!redisUrl) {
         throw new Error("REDIS_URL is required for the worker");
     }
@@ -40,7 +133,13 @@ async function main(): Promise<void> {
         enableReadyCheck: false,
     });
     const queue = new Queue(QUEUE_NAME, { connection });
+    const metrics = getMetrics();
     let stopping = false;
+
+    const metricsServer =
+        env.WORKER_METRICS_PORT > 0
+            ? startMetricsServer(env.WORKER_METRICS_PORT, connection)
+            : null;
 
     const dispatchLoop = (
         async () => {
@@ -76,6 +175,7 @@ async function main(): Promise<void> {
                             });
                         }
                     }
+                    metrics.workerLastDispatchTimestampSeconds.set(Math.floor(Date.now() / 1000));
                 } catch (error) {
                     logger.error({ err: error }, "dispatch loop error");
                 }
@@ -94,6 +194,7 @@ async function main(): Promise<void> {
                 logger.info({ jobId, generation }, "job skipped, already claimed");
                 return;
             }
+            const startedAt = Date.now();
             const heartbeat = setInterval(() => {
                 void heartbeatJob({ jobId, generation, workerId }).then((ok) => {
                     if (!ok) {
@@ -131,10 +232,25 @@ async function main(): Promise<void> {
                         throw new JobError("JOB_KIND_UNSUPPORTED", "不支持的任务类型", false);
                 }
                 await completeJob({ jobId, generation, result });
+                metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "succeeded" });
+                metrics.jobsDurationSeconds.observe((
+                                                        Date.now() - startedAt
+                                                    ) / 1000, {
+                    kind: job.kind,
+                    outcome: "succeeded",
+                });
                 logger.info({ jobId, generation, kind: job.kind }, "job succeeded");
             } catch (error) {
+                const durationSec = (
+                                        Date.now() - startedAt
+                                    ) / 1000;
                 if (error instanceof CancelledJobError) {
                     await markJobCancelled({ jobId, generation });
+                    metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "cancelled" });
+                    metrics.jobsDurationSeconds.observe(durationSec, {
+                        kind: job.kind,
+                        outcome: "cancelled",
+                    });
                     logger.info({ jobId, generation }, "job cancelled");
                     return;
                 }
@@ -145,6 +261,11 @@ async function main(): Promise<void> {
                         errorCode: error.code,
                         errorMessage: error.message,
                         retryable: error.retryable,
+                    });
+                    metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "failed" });
+                    metrics.jobsDurationSeconds.observe(durationSec, {
+                        kind: job.kind,
+                        outcome: "failed",
                     });
                     logger.warn(
                         { jobId, generation, code: error.code, retryable: error.retryable },
@@ -161,6 +282,11 @@ async function main(): Promise<void> {
                         : "unknown job error",
                     retryable: true,
                 });
+                metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "crashed" });
+                metrics.jobsDurationSeconds.observe(durationSec, {
+                    kind: job.kind,
+                    outcome: "crashed",
+                });
                 logger.error({ err: error, jobId, generation }, "job crashed");
             } finally {
                 clearInterval(heartbeat);
@@ -168,7 +294,7 @@ async function main(): Promise<void> {
         },
         {
             connection,
-            concurrency: getEnv().WORKER_CONCURRENCY,
+            concurrency: env.WORKER_CONCURRENCY,
         },
     );
 
@@ -176,20 +302,29 @@ async function main(): Promise<void> {
         logger.error({ err: error }, "bullmq worker error");
     });
 
-    const cleanupTimer = setInterval(() => {
-        void cleanupExpiredSessions().catch((error) => {
-            logger.warn({ err: error }, "failed to clean expired upload sessions");
-        });
-    }, 10 * 60_000);
+    // Run initial maintenance pass shortly after boot, then every 60s
+    void runMaintenanceTick();
+    const maintenanceTimer = setInterval(() => {
+        void runMaintenanceTick();
+    }, 60_000);
+
+    const hourlyMaintenanceTimer = setInterval(() => {
+        void runHourlyMaintenanceTick();
+    }, 60 * 60_000);
 
     const shutdown = async (signal: string) => {
         logger.info({ signal }, "worker shutting down");
         stopping = true;
-        clearInterval(cleanupTimer);
+        clearInterval(maintenanceTimer);
+        clearInterval(hourlyMaintenanceTimer);
+        if (metricsServer) {
+            await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
+        }
         await worker.close().catch(() => undefined);
         await queue.close().catch(() => undefined);
         await dispatchLoop.catch(() => undefined);
         await connection.quit().catch(() => undefined);
+        await closeRedis();
         await closeDatabase();
         process.exit(0);
     };

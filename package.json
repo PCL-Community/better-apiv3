@@ -15,6 +15,8 @@
         "db:reset-test": "tsx scripts/reset-test-db.ts",
         "openapi:export": "tsx scripts/export-openapi.ts",
         "openapi:check": "tsx scripts/check-openapi.ts",
+        "openapi:compat": "tsx scripts/check-openapi-compat.ts",
+        "verify:consistency": "tsx scripts/verify-consistency.ts",
         "bootstrap:owner": "tsx scripts/bootstrap-owner.ts",
         "infra:up": "podman-compose up -d",
         "infra:down": "podman-compose down",

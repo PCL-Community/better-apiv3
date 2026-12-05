@@ -6,7 +6,9 @@ import {
     CreateMultipartUploadCommand,
     DeleteObjectCommand,
     GetObjectCommand,
+    HeadBucketCommand,
     HeadObjectCommand,
+    ListObjectsV2Command,
     PutObjectCommand,
     S3Client,
     UploadPartCommand,
@@ -286,6 +288,8 @@ export async function copyObject(input: {
     destinationBucket?: string;
     destinationKey: string;
     contentType?: string;
+    contentDisposition?: string;
+    cacheControl?: string;
     metadata?: Record<string, string>;
 }): Promise<void> {
     const config = readConfig();
@@ -295,6 +299,8 @@ export async function copyObject(input: {
             CopySource: `${input.sourceBucket ?? config.stagingBucket}/${input.sourceKey}`,
             Key: input.destinationKey,
             ContentType: input.contentType,
+            ContentDisposition: input.contentDisposition,
+            CacheControl: input.cacheControl,
             Metadata: input.metadata,
             MetadataDirective: "REPLACE",
         }),
@@ -306,16 +312,70 @@ export async function putObject(input: {
     key: string;
     body: Uint8Array | ReadableStream<Uint8Array> | import("node:stream").Readable;
     contentType?: string;
+    contentDisposition?: string;
+    cacheControl?: string;
+    ifNoneMatch?: boolean;
 }): Promise<void> {
     const config = readConfig();
-    await getInternalClient().send(
-        new PutObjectCommand({
+    const useConditionalWrite = Boolean(input.ifNoneMatch && getEnv().S3_CONDITIONAL_WRITE);
+    try {
+        await getInternalClient().send(
+            new PutObjectCommand({
+                Bucket: input.bucket ?? config.stagingBucket,
+                Key: input.key,
+                Body: input.body,
+                ContentType: input.contentType,
+                ContentDisposition: input.contentDisposition,
+                CacheControl: input.cacheControl,
+                ...(
+                    useConditionalWrite
+                        ? { IfNoneMatch: "*" }
+                        : {}
+                ),
+            }),
+        );
+    } catch (error) {
+        if (useConditionalWrite && isPreconditionFailed(error)) {
+            return;
+        }
+        throw error;
+    }
+}
+
+export async function headBucket(bucket?: string): Promise<boolean> {
+    const config = readConfig();
+    try {
+        await getInternalClient().send(new HeadBucketCommand({ Bucket: bucket ?? config.bucket }));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export async function listObjects(input: {
+    bucket?: string;
+    prefix: string;
+    maxKeys?: number;
+}): Promise<Array<{ key: string; lastModified: Date | null; size: number }>> {
+    const config = readConfig();
+    const result = await getInternalClient().send(
+        new ListObjectsV2Command({
             Bucket: input.bucket ?? config.stagingBucket,
-            Key: input.key,
-            Body: input.body,
-            ContentType: input.contentType,
+            Prefix: input.prefix,
+            MaxKeys: input.maxKeys ?? 500,
         }),
     );
+    return (
+        result.Contents ?? []
+    )
+        .filter((item): item is typeof item & { Key: string } => Boolean(item.Key))
+        .map((item) => (
+            {
+                key: item.Key,
+                lastModified: item.LastModified ?? null,
+                size: Number(item.Size ?? 0),
+            }
+        ));
 }
 
 export async function deleteObject(input: {
@@ -341,5 +401,16 @@ function isNotFound(error: unknown): boolean {
         (
             error as { $metadata?: { httpStatusCode?: number } }
         ).$metadata?.httpStatusCode === 404
+    );
+}
+
+function isPreconditionFailed(error: unknown): boolean {
+    return (
+        typeof error === "object" &&
+        error !== null &&
+        "$metadata" in error &&
+        (
+            error as { $metadata?: { httpStatusCode?: number } }
+        ).$metadata?.httpStatusCode === 412
     );
 }

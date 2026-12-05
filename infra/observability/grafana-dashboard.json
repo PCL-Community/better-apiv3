@@ -1,0 +1,165 @@
+{
+    "title": "better-apiv3 Operations & SLOs",
+    "uid": "better-apiv3-ops",
+    "schemaVersion": 39,
+    "version": 1,
+    "refresh": "30s",
+    "time": {
+        "from": "now-6h",
+        "to": "now"
+    },
+    "panels": [
+        {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Public API Request Rate by Status",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 0
+            },
+            "targets": [
+                {
+                    "expr": "sum by (status) (rate(apiv3_http_requests_total{surface=\"public\"}[5m]))",
+                    "legendFormat": "{{status}}"
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Public API Latency (p50 / p95 / p99)",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 0
+            },
+            "targets": [
+                {
+                    "expr": "histogram_quantile(0.50, sum by (le) (rate(apiv3_http_request_duration_seconds_bucket{surface=\"public\"}[5m])))",
+                    "legendFormat": "p50"
+                },
+                {
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(apiv3_http_request_duration_seconds_bucket{surface=\"public\"}[5m])))",
+                    "legendFormat": "p95"
+                },
+                {
+                    "expr": "histogram_quantile(0.99, sum by (le) (rate(apiv3_http_request_duration_seconds_bucket{surface=\"public\"}[5m])))",
+                    "legendFormat": "p99"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Public Cache Hit / Stale / Miss Rate",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 8
+            },
+            "targets": [
+                {
+                    "expr": "sum by (resource, outcome) (rate(apiv3_public_cache_requests_total[5m]))",
+                    "legendFormat": "{{resource}} - {{outcome}}"
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "type": "stat",
+            "title": "Minimum Manifest Expiry Remaining (Hours)",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 8
+            },
+            "targets": [
+                {
+                    "expr": "min(apiv3_manifest_seconds_until_expiry) / 3600",
+                    "legendFormat": "min hours"
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Background Job Queue Depth",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 16
+            },
+            "targets": [
+                {
+                    "expr": "sum by (kind, state) (apiv3_jobs_queue_depth)",
+                    "legendFormat": "{{kind}} ({{state}})"
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Mirror Sync Outcomes",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 16
+            },
+            "targets": [
+                {
+                    "expr": "sum by (protocol, outcome) (rate(apiv3_mirror_sync_total[5m]))",
+                    "legendFormat": "{{protocol}} - {{outcome}}"
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "type": "timeseries",
+            "title": "PostgreSQL Connection Pool & SSE Connections",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 24
+            },
+            "targets": [
+                {
+                    "expr": "apiv3_db_pool_connections",
+                    "legendFormat": "pg {{state}}"
+                },
+                {
+                    "expr": "apiv3_sse_active_connections",
+                    "legendFormat": "sse active"
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "type": "timeseries",
+            "title": "Security Signals (Rate Limits & Signature Verification)",
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 24
+            },
+            "targets": [
+                {
+                    "expr": "sum by (bucket) (rate(apiv3_rate_limit_rejections_total[5m]))",
+                    "legendFormat": "429 {{bucket}}"
+                },
+                {
+                    "expr": "sum by (scheme, outcome) (rate(apiv3_signature_verifications_total[5m]))",
+                    "legendFormat": "sig {{scheme}} {{outcome}}"
+                }
+            ]
+        }
+    ]
+}

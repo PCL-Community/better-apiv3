@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 
 import type { AuthSession } from "../auth/types";
 import { getEnv } from "../env";
+import { getMetrics, normalizeRoutePath } from "../metrics";
 import { ApiError } from "./errors";
 import { getLogger } from "./logger";
 
@@ -26,12 +27,30 @@ export function requestContext(): MiddlewareHandler<AppEnv> {
 
         await next();
 
+        const durationMs = performance.now() - startedAt;
+        const url = new URL(c.req.url);
+        const route = normalizeRoutePath(url.pathname);
+        const status = String(c.res.status);
+        const metrics = getMetrics();
+        metrics.httpRequestsTotal.inc({ method: c.req.method, route, status });
+        metrics.httpRequestDurationSeconds.observe(durationMs / 1000, {
+            method: c.req.method,
+            route,
+        });
+
+        const locale = url.searchParams.get("locale") ?? c.res.headers.get("content-language")
+                       ?? undefined;
         logger.info(
             {
                 method: c.req.method,
-                path: new URL(c.req.url).pathname,
+                path: url.pathname,
                 status: c.res.status,
-                durationMs: Math.round(performance.now() - startedAt),
+                durationMs: Math.round(durationMs),
+                ...(
+                    locale
+                        ? { locale }
+                        : {}
+                ),
             },
             "request",
         );

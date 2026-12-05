@@ -434,7 +434,7 @@ export async function recordHeartbeat(input: {
         try {
             const limited = await redis.set(`lobby:rate:${credential.id}`, "1", "EX", 5, "NX");
             if (limited === null) {
-                throw new ApiError(429, "RATE_LIMITED", "心跳过于频繁");
+                throw ApiError.tooManyRequests("心跳过于频繁", 5);
             }
         } catch (error) {
             if (error instanceof ApiError) {

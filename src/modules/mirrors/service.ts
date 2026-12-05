@@ -1,3 +1,7 @@
+import {
+    redactEndpointUrl,
+    splitMirrorEndpoint,
+} from "@/infrastructure/crypto/secrets";
 import { getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
 import { storageMirrors } from "@/infrastructure/db/schema";
@@ -13,13 +17,16 @@ import type {
 } from "./schemas";
 
 function toMirrorDto(mirror: typeof storageMirrors.$inferSelect): StorageMirrorDto {
+    const redacted = redactEndpointUrl(mirror.endpoint);
+    const hasEmbeddedCreds = Boolean(mirror.endpoint && redacted !== mirror.endpoint);
     return {
         id: mirror.id,
         organizationId: mirror.organizationId,
         projectId: mirror.projectId,
         name: mirror.name,
         kind: mirror.kind,
-        endpoint: mirror.endpoint,
+        endpoint: redacted,
+        hasCredentials: Boolean(mirror.endpointCredentialsEncrypted) || hasEmbeddedCreds,
         publicBaseUrl: mirror.publicBaseUrl,
         groupName: mirror.groupName,
         priority: mirror.priority,
@@ -40,6 +47,11 @@ function validateMirror(kind: string, endpoint: string | null, publicBaseUrl: st
         }
         if (!endpoint.startsWith("ftps://") && !endpoint.startsWith("sftp://")) {
             throw ApiError.badRequest("MIRROR_ENDPOINT_INSECURE", "只允许 ftps:// 或 sftp://");
+        }
+        try {
+            new URL(endpoint);
+        } catch {
+            throw ApiError.badRequest("MIRROR_ENDPOINT_INVALID", "镜像 endpoint 格式不合法");
         }
     }
 }
@@ -68,8 +80,11 @@ export async function createStorageMirror(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
-    const endpoint = input.endpoint ?? null;
-    validateMirror(input.kind, endpoint, input.publicBaseUrl);
+    const rawEndpoint = input.endpoint ?? null;
+    validateMirror(input.kind, rawEndpoint, input.publicBaseUrl);
+    const split = rawEndpoint
+        ? splitMirrorEndpoint(rawEndpoint)
+        : null;
 
     try {
         const created = await db.transaction(async (tx) => {
@@ -80,7 +95,12 @@ export async function createStorageMirror(
                     projectId,
                     name: input.name,
                     kind: input.kind,
-                    endpoint,
+                    endpoint: split
+                        ? split.sanitizedEndpoint
+                        : null,
+                    endpointCredentialsEncrypted: split
+                        ? split.credentialsEncrypted
+                        : null,
                     publicBaseUrl: input.publicBaseUrl.replace(/\/+$/, ""),
                     groupName: input.groupName,
                     priority: input.priority ?? 100,
@@ -152,7 +172,16 @@ export async function updateStorageMirror(
             patch.name = input.name;
         }
         if (input.endpoint !== undefined) {
-            patch.endpoint = input.endpoint;
+            if (input.endpoint === null) {
+                patch.endpoint = null;
+                patch.endpointCredentialsEncrypted = null;
+            } else {
+                const split = splitMirrorEndpoint(input.endpoint);
+                patch.endpoint = split.sanitizedEndpoint;
+                if (split.hasCredentials) {
+                    patch.endpointCredentialsEncrypted = split.credentialsEncrypted;
+                }
+            }
         }
         if (input.publicBaseUrl !== undefined) {
             patch.publicBaseUrl = nextPublicBaseUrl;
