@@ -15,7 +15,7 @@ import { negotiateLocale, selectTranslationLocale } from "@/infrastructure/i18n/
 import { getMetrics } from "@/infrastructure/metrics";
 import { readObjectBytes } from "@/infrastructure/storage/s3";
 import { getPublicProjectBySlugs } from "@/modules/projects/queries";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
 export async function getPublicManifest(input: {
@@ -140,6 +140,7 @@ export async function getPublicManifestObject(input: {
                     eq(manifestPublications.projectId, projectRow.project.id),
                     eq(manifestPublications.sha256, input.sha256),
                     eq(manifestPublications.state, "verified"),
+                    isNotNull(manifestPublications.deploymentId),
                 ))
                 .limit(1);
             if (!publication) {

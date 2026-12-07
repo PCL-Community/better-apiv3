@@ -10,27 +10,54 @@ type LocalBucket = {
     resetAt: number;
 };
 
+const MAX_LOCAL_BUCKETS = 10_000;
+const REDIS_RATE_LIMIT_LUA = `
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+    redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return current
+`;
+
 const localBuckets = new Map<string, LocalBucket>();
 
 function isRateLimitEnabled(): boolean {
     const env = getEnv();
-    if (env.RATE_LIMIT_ENABLED !== undefined) {
-        return env.RATE_LIMIT_ENABLED;
-    }
-    return env.NODE_ENV !== "test";
+    return env.RATE_LIMIT_ENABLED !== undefined
+        ? env.RATE_LIMIT_ENABLED
+        : env.NODE_ENV !== "test";
+}
+
+function normalizeIp(raw: string | null | undefined): string | null {
+    const trimmed = raw?.trim();
+    return !trimmed || trimmed.length > 64
+        ? null
+        : /^[0-9a-fA-F:.,]+$/.test(trimmed)
+            ? trimmed
+            : null;
 }
 
 function clientIp(c: Context): string {
-    const forwarded = c.req.header("x-forwarded-for");
-    if (forwarded) {
-        const first = forwarded.split(",")[0]?.trim();
-        if (first) {
-            return first;
-        }
+    const cfIp = normalizeIp(c.req.header("cf-connecting-ip"));
+    if (cfIp) {
+        return cfIp;
     }
-    const realIp = c.req.header("x-real-ip")?.trim();
+    const realIp = normalizeIp(c.req.header("x-real-ip"));
     if (realIp) {
         return realIp;
+    }
+    const forwarded = c.req.header("x-forwarded-for");
+    if (forwarded) {
+        const parts = forwarded
+            .split(",")
+            .map((part) => normalizeIp(part))
+            .filter((part): part is string => Boolean(part));
+        // Use the rightmost entry appended by the immediate trusted reverse proxy
+        // rather than the client-spoofable leftmost value.
+        const rightmost = parts[parts.length - 1];
+        if (rightmost) {
+            return rightmost;
+        }
     }
     return "unknown";
 }
@@ -47,7 +74,8 @@ export async function consumeRateLimit(input: {
     const resetAt = (
                         windowSlot + 1
                     ) * windowMs;
-    const retryAfterSeconds = Math.max(1,
+    const retryAfterSeconds = Math.max(
+        1,
         Math.ceil((
                       resetAt - now
                   ) / 1000),
@@ -59,10 +87,9 @@ export async function consumeRateLimit(input: {
         : getRedis();
     if (redis) {
         try {
-            const count = await redis.incr(redisKey);
-            if (count === 1) {
-                await redis.expire(redisKey, input.windowSeconds + 1);
-            }
+            const count = Number(
+                await redis.eval(REDIS_RATE_LIMIT_LUA, 1, redisKey, input.windowSeconds + 1),
+            );
             const remaining = Math.max(0, input.limit - count);
             return {
                 allowed: count <= input.limit,
@@ -76,12 +103,15 @@ export async function consumeRateLimit(input: {
 
     const existing = localBuckets.get(redisKey);
     if (!existing || existing.resetAt <= now) {
-        if (localBuckets.size > 10_000) {
-            for (const [k, v] of localBuckets.entries()) {
-                if (v.resetAt <= now) {
-                    localBuckets.delete(k);
-                }
+        if (existing) {
+            localBuckets.delete(redisKey);
+        }
+        while (localBuckets.size >= MAX_LOCAL_BUCKETS) {
+            const oldestKey = localBuckets.keys().next().value;
+            if (!oldestKey) {
+                break;
             }
+            localBuckets.delete(oldestKey);
         }
         localBuckets.set(redisKey, { count: 1, resetAt });
         return {

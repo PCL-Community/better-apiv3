@@ -56,17 +56,55 @@ export async function uploadSessionFile(input: {
 }): Promise<JobResponse> {
     const { organizationId, projectId, session, file, onProgress, errors } = input;
     if (session.upload.mode === "server") {
-        const response = await fetch(
-            `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/content`,
-            {
-                method: "POST",
-                headers: { "content-type": "application/octet-stream" },
-                body: file,
-            },
-        );
+        const url = `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/content`;
+        if (typeof XMLHttpRequest !== "undefined") {
+            const completed = await new Promise<{ job: JobResponse }>((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", url, true);
+                xhr.withCredentials = true;
+                xhr.setRequestHeader("content-type", "application/octet-stream");
+                xhr.upload.onprogress = (event) => {
+                    if (event.lengthComputable && event.total > 0) {
+                        onProgress(Math.floor((
+                                                  event.loaded / event.total
+                                              ) * 100));
+                    }
+                };
+                xhr.onload = () => {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        onProgress(100);
+                        try {
+                            resolve(JSON.parse(xhr.responseText) as { job: JobResponse });
+                        } catch {
+                            reject(new Error(`HTTP ${xhr.status}`));
+                        }
+                        return;
+                    }
+                    try {
+                        const payload = JSON.parse(xhr.responseText) as {
+                            detail?: string;
+                            title?: string;
+                        };
+                        reject(new Error(payload.detail ?? payload.title ?? `HTTP ${xhr.status}`));
+                    } catch {
+                        reject(new Error(`HTTP ${xhr.status}`));
+                    }
+                };
+                xhr.onerror = () => reject(new Error("Network error during upload"));
+                xhr.send(file);
+            });
+            return completed.job;
+        }
+        const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/octet-stream" },
+            body: file,
+        });
         if (!response.ok) {
             throw new Error(await readError(response));
         }
+        onProgress(100);
         const completed = (
             await response.json()
         ) as { job: JobResponse };

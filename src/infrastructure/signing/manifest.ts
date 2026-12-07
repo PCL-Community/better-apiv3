@@ -66,26 +66,30 @@ export function verifyManifestSignature(input: {
     publicKeyDer: string;
     signatureBase64: string;
 }): boolean {
-    const key = publicKeyFromDer(input.publicKeyDer);
-    const signature = Buffer.from(input.signatureBase64, "base64");
-    if (input.scheme === "ml-dsa-87") {
+    try {
+        const key = publicKeyFromDer(input.publicKeyDer);
+        const signature = Buffer.from(input.signatureBase64, "base64");
+        if (input.scheme === "ml-dsa-87") {
+            return verify(
+                null,
+                input.bytes,
+                { key, context: MANIFEST_SIGNATURE_CONTEXT },
+                signature,
+            );
+        }
         return verify(
-            null,
+            "sha512",
             input.bytes,
-            { key, context: MANIFEST_SIGNATURE_CONTEXT },
+            {
+                key,
+                padding: constants.RSA_PKCS1_PSS_PADDING,
+                saltLength: 64,
+            },
             signature,
         );
+    } catch {
+        return false;
     }
-    return verify(
-        "sha512",
-        input.bytes,
-        {
-            key,
-            padding: constants.RSA_PKCS1_PSS_PADDING,
-            saltLength: 64,
-        },
-        signature,
-    );
 }
 
 export function signManifest(input: {

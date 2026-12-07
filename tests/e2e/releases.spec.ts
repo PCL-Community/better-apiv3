@@ -86,30 +86,33 @@ test("verifies an external bsdiff patch", async ({ page }) => {
     await uploadArtifact("patch-target.exe", targetContent);
 
     const dir = await mkdtemp(join(tmpdir(), "apiv3-patch-e2e-"));
-    const basePath = join(dir, "base");
-    const targetPath = join(dir, "target");
-    const patchPath = join(dir, "patch");
-    await writeFile(basePath, baseContent);
-    await writeFile(targetPath, targetContent);
-    await exec(process.env.BSDIFF_PATH ?? "bsdiff", [basePath, targetPath, patchPath]);
-    const patch = await readFile(patchPath);
-    const expectedName = `${baseSha}_${targetSha}.patch`;
+    try {
+        const basePath = join(dir, "base");
+        const targetPath = join(dir, "target");
+        const patchPath = join(dir, "patch");
+        await writeFile(basePath, baseContent);
+        await writeFile(targetPath, targetContent);
+        await exec(process.env.BSDIFF_PATH || "bsdiff", [basePath, targetPath, patchPath]);
+        const patch = await readFile(patchPath);
+        const expectedName = `${baseSha}_${targetSha}.patch`;
 
-    await page.getByRole("button", { name: "上传补丁" }).click();
-    const dialog = page.getByRole("dialog", { name: "上传补丁" });
-    await dialog.locator("input[type=\"file\"]").setInputFiles({
-        name: expectedName,
-        mimeType: "application/octet-stream",
-        buffer: patch,
-    });
-    await dialog.getByRole("button", { name: "开始上传" }).click();
-    await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
-        timeout: 60_000,
-    });
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-    await expect(page.getByText(expectedName)).toBeVisible();
-    await expect(
-        page.getByText(expectedName).locator("..").getByText("已验证"),
-    ).toBeVisible({ timeout: 60_000 });
-    await rm(dir, { recursive: true, force: true });
+        await page.getByRole("button", { name: "上传补丁" }).click();
+        const dialog = page.getByRole("dialog", { name: "上传补丁" });
+        await dialog.locator("input[type=\"file\"]").setInputFiles({
+            name: expectedName,
+            mimeType: "application/octet-stream",
+            buffer: patch,
+        });
+        await dialog.getByRole("button", { name: "开始上传" }).click();
+        await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
+            timeout: 60_000,
+        });
+        await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+        await expect(page.getByText(expectedName)).toBeVisible();
+        await expect(
+            page.getByText(expectedName).locator("..").getByText("已验证"),
+        ).toBeVisible({ timeout: 60_000 });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
 });

@@ -8,6 +8,7 @@ function getDateTimeFormatter(locale: string): Intl.DateTimeFormat {
         formatter = new Intl.DateTimeFormat(locale, {
             dateStyle: "medium",
             timeStyle: "short",
+            timeZone: "UTC",
         });
         formatterCache.set(locale, formatter);
     }

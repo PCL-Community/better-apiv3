@@ -23,10 +23,12 @@ export function publishedArtifactKey(input: {
 }
 
 export function patchObjectKey(input: {
+    projectId: string;
     baseSha256: string;
     targetSha256: string;
+    patchSha256: string;
 }): string {
-    return `patches/bsdiff/BSDIFF40/${input.baseSha256}_${input.targetSha256}.patch`;
+    return `patches/${input.projectId}/bsdiff/BSDIFF40/${input.baseSha256}_${input.targetSha256}_${input.patchSha256}.patch`;
 }
 
 export function publicObjectUrl(objectKey: string): string | null {

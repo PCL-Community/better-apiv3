@@ -19,7 +19,7 @@ export type MirrorKind = (typeof mirrorKindValues)[number];
 export const deliveryValues = ["direct", "package_repo"] as const;
 export type Delivery = (typeof deliveryValues)[number];
 
-export const artifactFormatValues = ["single_file", "zip_single_file", "tar_gz"] as const;
+export const artifactFormatValues = ["single_file", "zip", "tar_gz"] as const;
 export type ArtifactFormat = (typeof artifactFormatValues)[number];
 
 export const releaseStateValues = ["draft", "processing", "ready", "failed"] as const;
@@ -93,7 +93,6 @@ export type PublicationState = (typeof publicationStateValues)[number];
 
 export const publicationSourceValues = [
     "prepared",
-    "imported",
     "pause",
     "renewal",
 ] as const;
@@ -104,6 +103,3 @@ export type DeploymentKind = (typeof deploymentKindValues)[number];
 
 export const signingKeyStateValues = ["active", "retired", "revoked"] as const;
 export type SigningKeyState = (typeof signingKeyStateValues)[number];
-
-export const manifestImportStateValues = ["validated", "rejected"] as const;
-export type ManifestImportState = (typeof manifestImportStateValues)[number];

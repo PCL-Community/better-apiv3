@@ -1,3 +1,4 @@
+import { clearPublicL1Cache } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
     accessRules,
@@ -16,9 +17,12 @@ import {
     storageMirrors,
     user,
 } from "@/infrastructure/db/schema";
+import { resetLocalRateLimits } from "@/infrastructure/http/rate-limit";
 import { sql } from "drizzle-orm";
 
 export async function truncateAll(): Promise<void> {
+    clearPublicL1Cache();
+    resetLocalRateLimits();
     await getDb().execute(
         sql`
             TRUNCATE TABLE
@@ -30,7 +34,6 @@ export async function truncateAll(): Promise<void> {
                 release_preparations,
                 signing_keys,
                 release_notes,
-                manifest_imports,
                 idempotency_records,
                 job_attempts,
                 job_dispatches,

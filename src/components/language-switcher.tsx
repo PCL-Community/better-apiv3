@@ -7,7 +7,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 
 function persistUiLocaleCookie(nextLocale: UiLocale) {
-    document.cookie = `${UI_LOCALE_COOKIE}=${nextLocale}; path=/; max-age=31536000; samesite=lax`;
+    const secure = window.location.protocol === "https:"
+        ? "; secure"
+        : "";
+    document.cookie =
+        `${UI_LOCALE_COOKIE}=${nextLocale}; path=/; max-age=31536000; samesite=lax${secure}`;
 }
 
 export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {

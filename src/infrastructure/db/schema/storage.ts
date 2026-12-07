@@ -110,12 +110,17 @@ export const objectMirrorStates = pgTable(
         primaryKey({ columns: [table.objectKey, table.mirrorId] }),
         index("object_mirror_states_state_idx").on(table.state, table.nextRetryAt),
         index("object_mirror_states_project_idx").on(table.projectId),
+        index("object_mirror_states_project_key_idx").on(table.projectId, table.objectKey),
+        index("object_mirror_states_mirror_idx").on(table.mirrorId),
         check(
             "object_mirror_states_sha256_format",
-            sql`${table.objectSha256} ~ '^[0-9a-f]{64}$'`,
+            sql`${table.objectSha256}
+            ~ '^[0-9a-f]{64}$'`,
         ),
-        check("object_mirror_states_size_positive", sql`${table.objectSize} > 0`),
-        check("object_mirror_states_attempts_nonnegative", sql`${table.attempts} >= 0`),
+        check("object_mirror_states_size_positive", sql`${table.objectSize}
+        > 0`),
+        check("object_mirror_states_attempts_nonnegative", sql`${table.attempts}
+        >= 0`),
     ],
 );
 

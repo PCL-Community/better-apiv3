@@ -18,7 +18,13 @@ END IF;
 END
 $$;
 
--- Restrict public schema creation to the migrator role only
+-- Restrict public schema creation to the migrator role only and allow creating the drizzle schema
+DO
+$$
+BEGIN
+EXECUTE format('GRANT CREATE ON DATABASE %I TO apiv3_migrator', current_database());
+END
+$$;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT
 USAGE,
@@ -56,9 +62,21 @@ DEFAULT PRIVILEGES FOR ROLE apiv3_migrator IN SCHEMA public
 SELECT
 ON SEQUENCES TO apiv3_app;
 
--- Enforce append-only semantics on audit_logs for the runtime application role
-REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_logs FROM apiv3_app;
+-- Enforce append-only semantics on audit_logs for the runtime application role (safe to run before or after migrations)
+DO
+$$
+BEGIN
+    IF
+to_regclass('public.audit_logs') IS NOT NULL THEN
+        REVOKE
+UPDATE,
+DELETE, TRUNCATE
+ON TABLE public.audit_logs
+FROM apiv3_app;
 GRANT SELECT, INSERT ON TABLE public.audit_logs TO apiv3_app;
+END IF;
+END
+$$;
 
 -- Prevent application role from altering schema or truncating any table
 REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM apiv3_app;

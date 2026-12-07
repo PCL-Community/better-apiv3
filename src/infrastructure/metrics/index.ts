@@ -18,6 +18,9 @@ function labelKey(labels: Labels): string {
     return formatLabels(labels);
 }
 
+const MAX_METRIC_SERIES = 2_000;
+const OVERFLOW_LABEL_KEY = formatLabels({ _overflow: "true" });
+
 class CounterMetric {
     private readonly values = new Map<string, number>();
 
@@ -28,7 +31,10 @@ class CounterMetric {
     }
 
     inc(labels: Labels = {}, delta = 1): void {
-        const key = labelKey(labels);
+        let key = labelKey(labels);
+        if (!this.values.has(key) && this.values.size >= MAX_METRIC_SERIES) {
+            key = OVERFLOW_LABEL_KEY;
+        }
         this.values.set(
             key,
             (
@@ -60,11 +66,18 @@ class GaugeMetric {
     }
 
     set(value: number, labels: Labels = {}): void {
-        this.values.set(labelKey(labels), value);
+        const key = labelKey(labels);
+        if (!this.values.has(key) && this.values.size >= MAX_METRIC_SERIES) {
+            return;
+        }
+        this.values.set(key, value);
     }
 
     inc(labels: Labels = {}, delta = 1): void {
-        const key = labelKey(labels);
+        let key = labelKey(labels);
+        if (!this.values.has(key) && this.values.size >= MAX_METRIC_SERIES) {
+            key = OVERFLOW_LABEL_KEY;
+        }
         this.values.set(
             key,
             (
@@ -108,16 +121,30 @@ class HistogramMetric {
     }
 
     observe(value: number, labels: Labels = {}): void {
-        const key = labelKey(labels);
+        let key = labelKey(labels);
         let entry = this.entries.get(key);
         if (!entry) {
-            entry = {
-                counts: this.buckets.map(() => 0),
-                sum: 0,
-                count: 0,
-                labels: { ...labels },
-            };
-            this.entries.set(key, entry);
+            if (this.entries.size >= MAX_METRIC_SERIES) {
+                key = OVERFLOW_LABEL_KEY;
+                entry = this.entries.get(key);
+                if (!entry) {
+                    entry = {
+                        counts: this.buckets.map(() => 0),
+                        sum: 0,
+                        count: 0,
+                        labels: { _overflow: "true" },
+                    };
+                    this.entries.set(key, entry);
+                }
+            } else {
+                entry = {
+                    counts: this.buckets.map(() => 0),
+                    sum: 0,
+                    count: 0,
+                    labels: { ...labels },
+                };
+                this.entries.set(key, entry);
+            }
         }
         entry.sum += value;
         entry.count += 1;

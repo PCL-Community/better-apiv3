@@ -229,17 +229,21 @@ export async function getOrLoadCached<T>(input: {
     }
 }
 
+const localNamespaceVersions = new Map<string, number>();
+
 export async function getNamespaceVersion(namespaceKey: string): Promise<string> {
+    const localVersion = localNamespaceVersions.get(namespaceKey) ?? 0;
     const redis = getActiveRedis();
     if (!redis) {
-        return "0";
+        return `l${localVersion}`;
     }
     try {
-        return (
-                   await redis.get(namespaceKey)
-               ) ?? "0";
+        const remote = (
+                           await redis.get(namespaceKey)
+                       ) ?? "0";
+        return `${remote}:${localVersion}`;
     } catch {
-        return "0";
+        return `fallback:${localVersion}`;
     }
 }
 
@@ -247,6 +251,10 @@ export async function bumpNamespaceVersion(
     namespaceKey: string,
     localPrefix: string,
 ): Promise<void> {
+    const nextLocal = (
+                          localNamespaceVersions.get(namespaceKey) ?? 0
+                      ) + 1;
+    localNamespaceVersions.set(namespaceKey, nextLocal);
     getL1().deleteByPrefix(localPrefix);
     const redis = getActiveRedis();
     if (!redis) {

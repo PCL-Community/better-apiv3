@@ -100,7 +100,14 @@ export async function listProjectReleases(
         .select({
             releaseId: artifacts.releaseId,
             total: sql<number>`count(*)::int`,
-            verified: sql<number>`count(*) filter (where ${artifacts.state} = 'verified')::int`,
+            verified: sql<number>`count(*) filter (where
+            ${artifacts.state}
+            =
+            'verified'
+            )
+            :
+            :
+            int`,
         })
         .from(artifacts)
         .where(inArray(artifacts.releaseId, rows.map((row) => row.id)))
@@ -409,6 +416,17 @@ export async function updateRejectedArtifact(
 ) {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
+    const [release] = await db
+        .select({ state: releases.state })
+        .from(releases)
+        .where(and(eq(releases.projectId, projectId), eq(releases.id, releaseId)))
+        .limit(1);
+    if (!release) {
+        throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
+    }
+    if (release.state !== "draft") {
+        throw ApiError.conflict("RELEASE_NOT_EDITABLE", "只有草稿版本可以修改产物");
+    }
     const [current] = await db
         .select()
         .from(artifacts)
@@ -449,10 +467,18 @@ export async function updateRejectedArtifact(
             errorCode: null,
             updatedAt: new Date(),
         })
-        .where(eq(artifacts.id, artifactId))
+        .where(
+            and(
+                eq(artifacts.id, artifactId),
+                eq(artifacts.projectId, projectId),
+                eq(artifacts.releaseId, releaseId),
+                sql`${artifacts.state}
+                IN ('pending_upload', 'rejected')`,
+            ),
+        )
         .returning();
     if (!updated) {
-        throw new Error("Failed to update artifact");
+        throw ApiError.conflict("ARTIFACT_NOT_EDITABLE", "产物状态已变化，无法重新声明");
     }
     return toArtifactDto(updated, target);
 }
@@ -630,11 +656,17 @@ export async function createProjectPatch(
     if (!base || !target) {
         throw ApiError.notFound("ARTIFACT_NOT_FOUND", "基线或目标产物不存在");
     }
+    if (base.artifact.id === target.artifact.id) {
+        throw ApiError.badRequest("PATCH_SAME_ARTIFACT", "基线和目标不能是同一个产物");
+    }
     if (base.artifact.state !== "verified" || target.artifact.state !== "verified") {
         throw ApiError.conflict("ARTIFACT_NOT_VERIFIED", "基线或目标产物尚未验证");
     }
     if (base.target.id !== target.target.id) {
         throw ApiError.badRequest("PATCH_TARGET_MISMATCH", "基线和目标必须属于同一目标");
+    }
+    if (!target.target.patchSupported) {
+        throw ApiError.badRequest("PATCH_NOT_SUPPORTED", "该目标不支持增量补丁");
     }
     const expectedName = `${base.artifact.verifiedSha256}_${target.artifact.verifiedSha256}.patch`;
     if (input.fileName !== expectedName) {

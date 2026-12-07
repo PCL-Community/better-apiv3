@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /tmp/worker:size=2g,nosuid,nodev
+      - /tmp/worker:size=512m,nosuid,nodev
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -86,7 +86,7 @@ services:
       resources:
         limits:
           cpus: "2.0"
-          memory: 2048M
+          memory: 3072M
     healthcheck:
       test:
         [
@@ -118,22 +118,19 @@ services:
   redis:
     image: docker.io/library/redis:8-alpine
     restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     command:
       [
-        "redis-server",
-        "--appendonly",
-        "yes",
-        "--maxmemory",
-        "512mb",
-        "--maxmemory-policy",
-        "noeviction",
-        "--requirepass",
-        "${REDIS_PASSWORD:?REDIS_PASSWORD is required}",
+        "sh",
+        "-c",
+        "printf 'requirepass %s\\n' \"$REDIS_PASSWORD\" | redis-server - --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction",
       ]
     volumes:
       - redisdata:/data
     healthcheck:
-      test: [ "CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG" ]
+      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
       interval: 10s
       timeout: 3s
       retries: 10

@@ -9,10 +9,16 @@ const localChromium = process.env.PLAYWRIGHT_CHROMIUM_PATH ?? "/usr/bin/chromium
 const executablePath = existsSync(localChromium)
     ? localChromium
     : undefined;
-const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
 if (!testDatabaseUrl) {
-    throw new Error("TEST_DATABASE_URL or DATABASE_URL is required for E2E tests");
+    throw new Error(
+        "TEST_DATABASE_URL is required for E2E tests (refusing to fall back to DATABASE_URL)",
+    );
+}
+const testDbName = new URL(testDatabaseUrl).pathname.replace(/^\/+/, "");
+if (!/(^|[_-])test($|[_-])/i.test(testDbName)) {
+    throw new Error(`Refusing to run E2E tests against non-test database "${testDbName}"`);
 }
 
 export default defineConfig(
@@ -42,7 +48,7 @@ export default defineConfig(
         webServer: {
             command: "bun run e2e:server",
             url: `http://localhost:${port}/login`,
-            reuseExistingServer: !process.env.CI,
+            reuseExistingServer: process.env.E2E_REUSE_SERVER === "1" && !process.env.CI,
             timeout: 120_000,
             env: {
                 ...process.env,

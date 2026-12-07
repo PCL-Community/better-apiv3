@@ -8,6 +8,7 @@ import {
     pgTable,
     text,
     timestamp,
+    unique,
     uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
@@ -35,7 +36,7 @@ export const lobbyServices = pgTable(
     },
     (table) => [
         uniqueIndex("lobby_services_project_slug_idx").on(table.projectId, table.slug),
-        uniqueIndex("lobby_services_tenant_id_idx").on(
+        unique("lobby_services_tenant_id_unique").on(
             table.organizationId,
             table.projectId,
             table.id,

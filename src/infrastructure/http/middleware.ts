@@ -17,9 +17,22 @@ export type AppEnv = {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export function requestContext(): MiddlewareHandler<AppEnv> {
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+export function sanitizeRequestId(raw: string | null | undefined): string {
+    const trimmed = raw?.trim();
+    if (trimmed && REQUEST_ID_RE.test(trimmed)) {
+        return trimmed;
+    }
+    return crypto.randomUUID();
+}
+
+export function requestContext(options?: {
+    surface?: "public" | "admin";
+}): MiddlewareHandler<AppEnv> {
+    const surface = options?.surface ?? "unknown";
     return async (c, next) => {
-        const requestId = c.req.header("x-request-id") ?? crypto.randomUUID();
+        const requestId = sanitizeRequestId(c.req.header("x-request-id"));
         const logger = getLogger().child({ requestId });
         c.set("requestId", requestId);
         c.set("logger", logger);
@@ -29,11 +42,20 @@ export function requestContext(): MiddlewareHandler<AppEnv> {
 
         const durationMs = performance.now() - startedAt;
         const url = new URL(c.req.url);
-        const route = normalizeRoutePath(url.pathname);
+        const matchedRoute = c.req.routePath;
+        const route =
+            c.res.status === 404 && (
+                !matchedRoute || matchedRoute === "/*" || matchedRoute === "*"
+            )
+                ? "_unmatched"
+                : matchedRoute && matchedRoute !== "/*" && matchedRoute !== "*"
+                    ? matchedRoute
+                    : normalizeRoutePath(url.pathname);
         const status = String(c.res.status);
         const metrics = getMetrics();
-        metrics.httpRequestsTotal.inc({ method: c.req.method, route, status });
+        metrics.httpRequestsTotal.inc({ surface, method: c.req.method, route, status });
         metrics.httpRequestDurationSeconds.observe(durationMs / 1000, {
+            surface,
             method: c.req.method,
             route,
         });

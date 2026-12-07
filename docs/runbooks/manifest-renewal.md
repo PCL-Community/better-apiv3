@@ -15,7 +15,7 @@ The worker scans active `channel_manifest_pointers` every 60 seconds and emits
 1. Open the affected project in Admin UI -> **Deployments / Channels** and identify the
    channel/target approaching `expiresAt`.
 2. Trigger a manifest renewal
-   (`POST /api/v3/organizations/{orgId}/projects/{projectId}/channels/{channelId}/renew`).
+   (`POST /api/v3/organizations/{orgId}/projects/{projectId}/publications/{publicationId}/renewals`).
     - This generates a new `manifest_publications` record (`source: renewal`) referencing the
       existing verified artifacts with a fresh `expiresAt` (`now + MANIFEST_EXPIRY_DAYS`) and
       incremented `publicationSequence`.

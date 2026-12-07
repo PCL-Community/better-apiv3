@@ -41,6 +41,37 @@ function getJsonContentSchema(
     return resolveSchema(jsonMedia?.schema as JsonObject | undefined, doc);
 }
 
+function normalizeTypes(schema: JsonObject): Set<string> {
+    const types = new Set<string>();
+    if (typeof schema.type === "string") {
+        types.add(schema.type);
+    } else if (Array.isArray(schema.type)) {
+        for (const item of schema.type) {
+            if (typeof item === "string") {
+                types.add(item);
+            }
+        }
+    }
+    if (schema.nullable === true) {
+        types.add("null");
+    }
+    return types;
+}
+
+function formatTypeSet(types: Set<string>): string {
+    return Array.from(types).sort().join("|");
+}
+
+function getUnionBranches(schema: JsonObject): JsonObject[] | null {
+    if (Array.isArray(schema.anyOf)) {
+        return schema.anyOf as JsonObject[];
+    }
+    if (Array.isArray(schema.oneOf)) {
+        return schema.oneOf as JsonObject[];
+    }
+    return null;
+}
+
 function compareResponseSchema(
     baseSchemaRaw: JsonObject | undefined,
     nextSchemaRaw: JsonObject | undefined,
@@ -62,18 +93,65 @@ function compareResponseSchema(
         breaking.push(`${location}: response schema removed`);
         return;
     }
-    if (
-        typeof baseSchema.type === "string" &&
-        typeof nextSchema.type === "string" &&
-        baseSchema.type !== nextSchema.type
-    ) {
-        breaking.push(
-            `${location}: response type changed from "${baseSchema.type}" to "${nextSchema.type}"`,
-        );
-        return;
+
+    const baseTypes = normalizeTypes(baseSchema);
+    const nextTypes = normalizeTypes(nextSchema);
+    if (baseTypes.size > 0 && nextTypes.size > 0) {
+        const removedTypes = Array.from(baseTypes).filter((t) => !nextTypes.has(t));
+        const addedTypes = Array.from(nextTypes).filter((t) => !baseTypes.has(t));
+        if (removedTypes.length > 0 || addedTypes.length > 0) {
+            breaking.push(
+                `${location}: response type changed from "${formatTypeSet(baseTypes)}" to "${formatTypeSet(
+                    nextTypes)}"`,
+            );
+            return;
+        }
     }
-    if (baseSchema.type === "object" && baseSchema.properties && typeof baseSchema.properties
-        === "object") {
+
+    if (Array.isArray(baseSchema.enum)) {
+        if (!Array.isArray(nextSchema.enum)) {
+            breaking.push(`${location}: response enum constraint removed`);
+        } else {
+            const baseEnum = new Set(baseSchema.enum.map((value) => JSON.stringify(value)));
+            for (const value of nextSchema.enum) {
+                if (!baseEnum.has(JSON.stringify(value))) {
+                    breaking.push(
+                        `${location}: new response enum value ${JSON.stringify(value)} added`,
+                    );
+                }
+            }
+        }
+    }
+
+    const baseUnion = getUnionBranches(baseSchema);
+    const nextUnion = getUnionBranches(nextSchema);
+    if (baseUnion && nextUnion) {
+        if (nextUnion.length !== baseUnion.length) {
+            breaking.push(
+                `${location}: response union branch count changed from ${baseUnion.length} to ${nextUnion.length}`,
+            );
+        } else {
+            for (let i = 0; i < baseUnion.length; i += 1) {
+                compareResponseSchema(
+                    baseUnion[i],
+                    nextUnion[i],
+                    baseDoc,
+                    nextDoc,
+                    `${location}[union:${i}]`,
+                    breaking,
+                    depth + 1,
+                );
+            }
+        }
+    } else if (baseUnion && !nextUnion) {
+        breaking.push(`${location}: response union schema replaced with non-union schema`);
+    }
+
+    if (
+        baseTypes.has("object") &&
+        baseSchema.properties &&
+        typeof baseSchema.properties === "object"
+    ) {
         const baseProps = baseSchema.properties as Record<string, JsonObject>;
         const nextProps = (
             nextSchema.properties ?? {}
@@ -105,7 +183,7 @@ function compareResponseSchema(
             );
         }
     }
-    if (baseSchema.type === "array" && baseSchema.items) {
+    if (baseTypes.has("array") && baseSchema.items) {
         compareResponseSchema(
             baseSchema.items as JsonObject,
             nextSchema.items as JsonObject | undefined,
@@ -125,28 +203,104 @@ function compareRequestSchema(
     nextDoc: OpenApiDocument,
     location: string,
     breaking: string[],
+    depth = 0,
 ): void {
-    const baseSchema = resolveSchema(baseSchemaRaw, baseDoc);
-    const nextSchema = resolveSchema(nextSchemaRaw, nextDoc);
-    if (!nextSchema || nextSchema.type !== "object") {
+    if (depth > 8) {
         return;
     }
-    const baseRequired = new Set(
-        Array.isArray(baseSchema?.required)
-            ? (
-                baseSchema.required as string[]
-            )
-            : [],
-    );
-    const nextRequired = Array.isArray(nextSchema.required)
-        ? (
-            nextSchema.required as string[]
-        )
-        : [];
-    for (const field of nextRequired) {
-        if (!baseRequired.has(field)) {
-            breaking.push(`${location}.${field}: new required request field added`);
+    const baseSchema = resolveSchema(baseSchemaRaw, baseDoc);
+    const nextSchema = resolveSchema(nextSchemaRaw, nextDoc);
+    if (!nextSchema) {
+        return;
+    }
+
+    if (baseSchema) {
+        const baseTypes = normalizeTypes(baseSchema);
+        const nextTypes = normalizeTypes(nextSchema);
+        if (baseTypes.size > 0 && nextTypes.size > 0) {
+            const removedTypes = Array.from(baseTypes).filter((t) => !nextTypes.has(t));
+            if (removedTypes.length > 0) {
+                breaking.push(
+                    `${location}: request type narrowed from "${formatTypeSet(baseTypes)}" to "${formatTypeSet(
+                        nextTypes)}"`,
+                );
+                return;
+            }
         }
+
+        if (Array.isArray(baseSchema.enum) && Array.isArray(nextSchema.enum)) {
+            const nextEnum = new Set(nextSchema.enum.map((value) => JSON.stringify(value)));
+            for (const value of baseSchema.enum) {
+                if (!nextEnum.has(JSON.stringify(value))) {
+                    breaking.push(
+                        `${location}: request enum value ${JSON.stringify(value)} removed`,
+                    );
+                }
+            }
+        } else if (!Array.isArray(baseSchema.enum) && Array.isArray(nextSchema.enum)) {
+            breaking.push(`${location}: request schema narrowed to enum`);
+        }
+
+        const baseUnion = getUnionBranches(baseSchema);
+        const nextUnion = getUnionBranches(nextSchema);
+        if (baseUnion && nextUnion && nextUnion.length < baseUnion.length) {
+            breaking.push(
+                `${location}: request union branches narrowed from ${baseUnion.length} to ${nextUnion.length}`,
+            );
+        }
+    }
+
+    const nextTypes = normalizeTypes(nextSchema);
+    if (nextTypes.has("object")) {
+        const baseRequired = new Set(
+            Array.isArray(baseSchema?.required)
+                ? (
+                    baseSchema.required as string[]
+                )
+                : [],
+        );
+        const nextRequired = Array.isArray(nextSchema.required)
+            ? (
+                nextSchema.required as string[]
+            )
+            : [];
+        for (const field of nextRequired) {
+            if (!baseRequired.has(field)) {
+                breaking.push(`${location}.${field}: new required request field added`);
+            }
+        }
+
+        const baseProps = (
+            baseSchema?.properties ?? {}
+        ) as Record<string, JsonObject>;
+        const nextProps = (
+            nextSchema.properties ?? {}
+        ) as Record<string, JsonObject>;
+        for (const [propName, baseProp] of Object.entries(baseProps)) {
+            if (propName in nextProps) {
+                compareRequestSchema(
+                    baseProp,
+                    nextProps[propName],
+                    baseDoc,
+                    nextDoc,
+                    `${location}.${propName}`,
+                    breaking,
+                    depth + 1,
+                );
+            }
+        }
+    }
+
+    if (nextTypes.has("array") && baseSchema?.items && nextSchema.items) {
+        compareRequestSchema(
+            baseSchema.items as JsonObject,
+            nextSchema.items as JsonObject,
+            baseDoc,
+            nextDoc,
+            `${location}[]`,
+            breaking,
+            depth + 1,
+        );
     }
 }
 

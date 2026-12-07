@@ -29,7 +29,13 @@ export type MemberAccess = {
     lastVerifiedAt: Date | null;
 };
 
-export async function getExplicitMembership(db: Database, organizationId: string, userId: string) {
+type SelectExecutor = Pick<Database, "select">;
+
+export async function getExplicitMembership(
+    db: SelectExecutor,
+    organizationId: string,
+    userId: string,
+) {
     const [row] = await db
         .select()
         .from(organizationMembers)
@@ -43,7 +49,7 @@ export async function getExplicitMembership(db: Database, organizationId: string
     return row ?? null;
 }
 
-export async function getRoleGrants(db: Database, organizationId: string, userId: string) {
+export async function getRoleGrants(db: SelectExecutor, organizationId: string, userId: string) {
     return db
         .select()
         .from(organizationRoleGrants)
@@ -56,7 +62,7 @@ export async function getRoleGrants(db: Database, organizationId: string, userId
 }
 
 export async function getEffectiveRole(
-    db: Database,
+    db: SelectExecutor,
     organizationId: string,
     userId: string,
 ): Promise<OrgRole | null> {
@@ -82,6 +88,14 @@ export async function listAccessibleOrganizations(
         .innerJoin(organizations, eq(organizationMembers.organizationId, organizations.id))
         .where(and(eq(organizationMembers.userId, userId), isNull(organizationMembers.disabledAt)));
 
+    const disabledRows = await db
+        .select({ organizationId: organizationMembers.organizationId })
+        .from(organizationMembers)
+        .where(
+            and(eq(organizationMembers.userId, userId), isNotNull(organizationMembers.disabledAt)),
+        );
+    const disabledOrgIds = new Set(disabledRows.map((row) => row.organizationId));
+
     const grantRows = await db
         .select({
             organization: organizations,
@@ -93,7 +107,19 @@ export async function listAccessibleOrganizations(
 
     const merged = new Map<string, { organization: Organization; roles: OrgRole[] }>();
 
-    for (const row of [...explicitRows, ...grantRows]) {
+    for (const row of explicitRows) {
+        const current = merged.get(row.organization.id) ?? {
+            organization: row.organization,
+            roles: [],
+        };
+        current.roles.push(row.role);
+        merged.set(row.organization.id, current);
+    }
+
+    for (const row of grantRows) {
+        if (disabledOrgIds.has(row.organization.id)) {
+            continue;
+        }
         const current = merged.get(row.organization.id) ?? {
             organization: row.organization,
             roles: [],
@@ -201,7 +227,10 @@ export async function listOrganizationAccess(
     });
 }
 
-export async function countEffectiveOwners(db: Database, organizationId: string): Promise<number> {
+export async function countEffectiveOwners(
+    db: SelectExecutor,
+    organizationId: string,
+): Promise<number> {
     const explicitRows = await db
         .select({ userId: organizationMembers.userId, disabledAt: organizationMembers.disabledAt })
         .from(organizationMembers)

@@ -34,7 +34,7 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
         defaultHook: validationHook,
     }).basePath("/api/v3");
 
-    app.use("*", requestContext());
+    app.use("*", requestContext({ surface: "admin" }));
     app.use("*", secureHeaders());
     app.use("*", async (c, next) => {
         const session = await getSession(c.req.raw.headers);

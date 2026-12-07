@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { closeDatabase, getDb } from "@/infrastructure/db";
 import {
     artifacts,
@@ -14,8 +13,13 @@ import {
     verifyManifestSignature,
 } from "@/infrastructure/signing/manifest";
 import { getStorageBucket, headObject, readObjectBytes } from "@/infrastructure/storage/s3";
-import { createHash } from "node:crypto";
+import { config as loadDotenv } from "dotenv";
 import { and, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
+
+if (process.env.NODE_ENV !== "production") {
+    loadDotenv({ quiet: true });
+}
 
 type Issue = {
     scope: "pointer" | "manifest" | "signature" | "artifact" | "patch";
@@ -39,6 +43,7 @@ async function main(): Promise<void> {
             sha256: manifestPublications.sha256,
             projectId: manifestPublications.projectId,
             expiresAt: manifestPublications.expiresAt,
+            signaturePolicySnapshot: manifestPublications.signaturePolicySnapshot,
         })
         .from(channelManifestPointers)
         .innerJoin(
@@ -105,6 +110,7 @@ async function main(): Promise<void> {
             )
             .where(eq(objectSignatures.publicationId, pointer.publicationId));
 
+        const validSignatureKeys = new Set<string>();
         for (const scheme of MANIFEST_SCHEMES) {
             const matching = signatures.filter((sig) => sig.scheme === scheme);
             if (matching.length === 0) {
@@ -147,6 +153,7 @@ async function main(): Promise<void> {
                     });
                 } else {
                     anyValid = true;
+                    validSignatureKeys.add(`${scheme}:${sig.keyId}`);
                 }
             }
             if (!anyValid) {
@@ -154,6 +161,22 @@ async function main(): Promise<void> {
                     scope: "signature",
                     id: pointer.publicationId,
                     detail: `No valid non-revoked ${scheme} signature found`,
+                });
+            }
+        }
+
+        const policy = pointer.signaturePolicySnapshot as {
+            required?: Array<{ scheme?: string; keyId?: string }>;
+        } | null;
+        for (const req of policy?.required ?? []) {
+            if (!req.scheme || !req.keyId) {
+                continue;
+            }
+            if (!validSignatureKeys.has(`${req.scheme}:${req.keyId}`)) {
+                issues.push({
+                    scope: "signature",
+                    id: pointer.publicationId,
+                    detail: `Missing valid signature required by policy snapshot: ${req.scheme}:${req.keyId}`,
                 });
             }
         }
@@ -178,18 +201,28 @@ async function main(): Promise<void> {
             });
             continue;
         }
-        const meta = await headObject({ bucket, key: artifact.objectKey });
-        if (!meta) {
+        try {
+            const meta = await headObject({ bucket, key: artifact.objectKey });
+            if (!meta) {
+                issues.push({
+                    scope: "artifact",
+                    id: artifact.id,
+                    detail: `Missing S3 object ${artifact.objectKey}`,
+                });
+            } else if (artifact.verifiedSize !== null && meta.size !== artifact.verifiedSize) {
+                issues.push({
+                    scope: "artifact",
+                    id: artifact.id,
+                    detail: `Size mismatch for ${artifact.objectKey}: DB=${artifact.verifiedSize}, S3=${meta.size}`,
+                });
+            }
+        } catch (error) {
             issues.push({
                 scope: "artifact",
                 id: artifact.id,
-                detail: `Missing S3 object ${artifact.objectKey}`,
-            });
-        } else if (artifact.verifiedSize !== null && meta.size !== artifact.verifiedSize) {
-            issues.push({
-                scope: "artifact",
-                id: artifact.id,
-                detail: `Size mismatch for ${artifact.objectKey}: DB=${artifact.verifiedSize}, S3=${meta.size}`,
+                detail: `S3 HEAD failed for ${artifact.objectKey}: ${error instanceof Error
+                    ? error.message
+                    : String(error)}`,
             });
         }
     }
@@ -213,18 +246,28 @@ async function main(): Promise<void> {
             });
             continue;
         }
-        const meta = await headObject({ bucket, key: patch.objectKey });
-        if (!meta) {
+        try {
+            const meta = await headObject({ bucket, key: patch.objectKey });
+            if (!meta) {
+                issues.push({
+                    scope: "patch",
+                    id: patch.id,
+                    detail: `Missing S3 patch object ${patch.objectKey}`,
+                });
+            } else if (meta.size !== patch.size) {
+                issues.push({
+                    scope: "patch",
+                    id: patch.id,
+                    detail: `Size mismatch for ${patch.objectKey}: DB=${patch.size}, S3=${meta.size}`,
+                });
+            }
+        } catch (error) {
             issues.push({
                 scope: "patch",
                 id: patch.id,
-                detail: `Missing S3 patch object ${patch.objectKey}`,
-            });
-        } else if (meta.size !== patch.size) {
-            issues.push({
-                scope: "patch",
-                id: patch.id,
-                detail: `Size mismatch for ${patch.objectKey}: DB=${patch.size}, S3=${meta.size}`,
+                detail: `S3 HEAD failed for ${patch.objectKey}: ${error instanceof Error
+                    ? error.message
+                    : String(error)}`,
             });
         }
     }

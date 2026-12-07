@@ -3,7 +3,7 @@ import {
     artifacts,
     channels,
     jobs,
-    projectTargets,
+    releasePreparations,
     releases,
     signingKeys,
 } from "@/infrastructure/db/schema";
@@ -11,7 +11,6 @@ import { signManifest } from "@/infrastructure/signing/manifest";
 import { claimJob, completeJob } from "@/modules/jobs/service";
 import { getPublicManifest } from "@/modules/publishing/public-service";
 import {
-    createManifestImport,
     createPausePreparation,
     createReleasePreparation,
     deployRelease,
@@ -264,36 +263,22 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
         const parsed = JSON.parse(new TextDecoder().decode(publicManifest.bytes)) as {
             schemaVersion: number;
             paused?: boolean;
-            assets: Array<{ sha256: string }>;
+            target: { packageFormat: string };
+            asset: {
+                fileName: string;
+                format: string;
+                releasedAt: string;
+                sha256: string;
+                downloads: string[];
+                patches: unknown[];
+            };
         };
-        expect(parsed.schemaVersion).toBe(2);
-        expect(parsed.assets[0]?.sha256).toBe("a".repeat(64));
-
-        const compatResponse = await publicApp.request(
-            "/v3/publish-org/publish-project/compat/updates/stable?platform=windows&arch=x64&package_format=portable",
-        );
-        expect(compatResponse.status).toBe(200);
-        const compat = (
-            await compatResponse.json()
-        ) as { assets: Array<{ sha256: string }> };
-        expect(compat.assets[0]?.sha256).toBe("a".repeat(64));
-        const [target] = await getDb()
-            .select()
-            .from(projectTargets)
-            .where(eq(projectTargets.projectId, PROJECT_ID))
-            .limit(1);
-        const imported = await createManifestImport(
-            OWNER,
-            ORG_ID,
-            PROJECT_ID,
-            {
-                channelId: prep.channelId,
-                targetId: target!.id,
-                manifest: compat,
-            },
-            null,
-        );
-        expect(imported.state).toBe("validated");
+        expect(parsed.schemaVersion).toBe(1);
+        expect(parsed.target.packageFormat).toBe("portable");
+        expect(parsed.asset.fileName).toBe("app.exe");
+        expect(parsed.asset.format).toBe("single_file");
+        expect(parsed.asset.releasedAt).toBeTruthy();
+        expect(parsed.asset.sha256).toBe("a".repeat(64));
 
         const renewed = await renewManifestPublication(
             OWNER,
@@ -341,11 +326,15 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
             packageFormat: "portable",
         });
         const pausedManifest = JSON.parse(new TextDecoder().decode(paused.bytes)) as {
+            schemaVersion: number;
             paused?: boolean;
-            assets: unknown[];
+            target: { packageFormat: string };
+            asset: null;
         };
+        expect(pausedManifest.schemaVersion).toBe(1);
         expect(pausedManifest.paused).toBe(true);
-        expect(pausedManifest.assets).toEqual([]);
+        expect(pausedManifest.target.packageFormat).toBe("portable");
+        expect(pausedManifest.asset).toBeNull();
     });
 
     it(
@@ -544,7 +533,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
                 payload: jobRow!.payload,
             });
             await completeJob({ jobId: jobRow!.id, generation: 1, result: prepared });
-            const publicationId = String(prepared.publicationId);
+            let publicationId = String(prepared.publicationId);
             await signPublication(publicationId);
 
             // Bump channel revision to simulate concurrent deploy -> PREPARATION_STALE
@@ -565,18 +554,36 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
                 ),
             ).rejects.toMatchObject({ status: 409, code: "PREPARATION_STALE" });
 
-            // Reset channel revision and deploy cleanly
-            await db
-                .update(channels)
-                .set({ revision: channel!.revision })
-                .where(eq(channels.id, channel!.id));
+            // Stale preparation state must be persisted (not rolled back by the thrown error)
+            const [staleRow] = await db
+                .select({
+                    state: releasePreparations.state,
+                    errorCode: releasePreparations.errorCode,
+                })
+                .from(releasePreparations)
+                .where(eq(releasePreparations.id, prep.id))
+                .limit(1);
+            expect(staleRow).toEqual({ state: "stale", errorCode: "PREPARATION_STALE" });
+
+            // Re-prepare against the new channel revision and deploy cleanly
+            const freshPrep = await createReleasePreparation(
+                OWNER,
+                ORG_ID,
+                PROJECT_ID,
+                release!.id,
+                channel!.id,
+                null,
+            );
+            const freshPrepared = await runPrepareJob(freshPrep.id);
+            publicationId = String(freshPrepared.publicationId);
+            await signPublication(publicationId);
             await deployRelease(
                 OWNER,
                 ORG_ID,
                 PROJECT_ID,
-                prep.channelId,
-                prep.releaseId!,
-                prep.id,
+                freshPrep.channelId,
+                freshPrep.releaseId!,
+                freshPrep.id,
                 null,
             );
 

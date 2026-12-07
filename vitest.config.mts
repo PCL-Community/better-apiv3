@@ -3,9 +3,14 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 config({ path: ".env.local", quiet: true });
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) {
-    throw new Error("TEST_DATABASE_URL or DATABASE_URL is required for tests");
+    throw new Error(
+        "TEST_DATABASE_URL is required for tests (refusing to fall back to DATABASE_URL)");
+}
+const testDbName = new URL(testDatabaseUrl).pathname.replace(/^\/+/, "");
+if (!/(^|[_-])test($|[_-])/i.test(testDbName)) {
+    throw new Error(`Refusing to run tests against non-test database "${testDbName}"`);
 }
 process.env.DATABASE_URL = testDatabaseUrl;
 

@@ -40,14 +40,25 @@ export type BuildManifestInput = {
     patches: ManifestPatch[];
     keys: ManifestSignatureKey[];
     expiresAt: Date;
-    patchBaseUrl: string;
     changelog: string;
     preparedAt: Date;
 };
 
+const httpsUrlSchema = z.url().refine((value) => value.startsWith("https://"));
+const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const ManifestPatchSchema = z.object({
+    name: z.string().regex(/^[0-9a-f]{64}_[0-9a-f]{64}\.patch$/),
+    sha256: sha256Schema,
+    size: z.number().int().positive(),
+    baseSha256: sha256Schema,
+    targetSha256: sha256Schema,
+    urls: z.array(httpsUrlSchema).min(1),
+});
+
 export const ManifestSchema = z
     .object({
-        schemaVersion: z.literal(2),
+        schemaVersion: z.literal(1),
         deployment: z.object({
             id: z.uuid(),
             sequence: z.number().int().positive(),
@@ -58,7 +69,7 @@ export const ManifestSchema = z
         target: z.object({
             platform: z.enum(["windows", "linux", "macos"]),
             arch: z.enum(["x64", "arm64", "universal"]),
-            package_format: z.string(),
+            packageFormat: z.string(),
             delivery: z.literal("direct"),
         }),
         expiresAt: z.iso.datetime(),
@@ -67,57 +78,40 @@ export const ManifestSchema = z
             required: z.array(
                 z.object({
                     scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
-                    keyId: z.string().regex(/^[0-9a-f]{64}$/),
+                    keyId: sha256Schema,
                 }),
             ),
         }),
-        patchBaseUrl: z.url().refine((value) => value.startsWith("https://")),
-        assets: z.array(
-            z.object({
-                file_name: z.string().min(1).max(255),
-                format: z.enum(["single_file", "zip_single_file", "tar_gz"]),
-                version: z.object({
-                    channel: z.string(),
-                    name: z.string(),
-                    code: z.number().int(),
-                }),
-                upd_time: z.iso.datetime(),
-                downloads: z.array(z.url().refine((value) => value.startsWith("https://"))).min(1),
-                patches: z.array(z.string().regex(/^[0-9a-f]{64}_[0-9a-f]{64}\.patch$/)),
-                patch_meta: z.array(
-                    z.object({
-                        name: z.string(),
-                        sha256: z.string().regex(/^[0-9a-f]{64}$/),
-                        size: z.number().int().positive(),
-                        baseSha256: z.string().regex(/^[0-9a-f]{64}$/),
-                        targetSha256: z.string().regex(/^[0-9a-f]{64}$/),
-                        urls: z.array(z.url().refine((value) => value.startsWith("https://"))),
-                    }),
-                ),
-                sha256: z.string().regex(/^[0-9a-f]{64}$/),
-                size: z.number().int().positive(),
-                changelog: z.string(),
+        asset: z.object({
+            fileName: z.string().min(1).max(255),
+            format: z.enum(["single_file", "zip", "tar_gz"]),
+            version: z.object({
+                channel: z.string(),
+                name: z.string(),
+                code: z.number().int(),
             }),
-        ).length(1),
+            releasedAt: z.iso.datetime(),
+            downloads: z.array(httpsUrlSchema).min(1),
+            patches: z.array(ManifestPatchSchema),
+            sha256: sha256Schema,
+            size: z.number().int().positive(),
+            changelog: z.string(),
+        }),
     })
     .superRefine((value, ctx) => {
-        const asset = value.assets[0];
-        if (!asset) {
-            return;
-        }
-        if (asset.patches.length !== asset.patch_meta.length) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["assets", 0, "patch_meta"],
-                message: "patches 和 patch_meta 数量不一致",
-            });
-        }
-        for (const patch of asset.patch_meta) {
-            if (patch.targetSha256 !== asset.sha256) {
+        for (const [index, patch] of value.asset.patches.entries()) {
+            if (patch.targetSha256 !== value.asset.sha256) {
                 ctx.addIssue({
                     code: "custom",
-                    path: ["assets", 0, "patch_meta"],
+                    path: ["asset", "patches", index, "targetSha256"],
                     message: "补丁目标哈希与资产哈希不一致",
+                });
+            }
+            if (patch.name !== `${patch.baseSha256}_${patch.targetSha256}.patch`) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["asset", "patches", index, "name"],
+                    message: "补丁文件名与 baseSha256/targetSha256 不一致",
                 });
             }
         }
@@ -125,36 +119,36 @@ export const ManifestSchema = z
 
 export type Manifest = z.infer<typeof ManifestSchema>;
 
-export const PauseManifestSchema = z
-    .object({
-        schemaVersion: z.literal(2),
-        paused: z.literal(true),
-        deployment: z.object({
-            id: z.uuid(),
-            sequence: z.number().int().positive(),
-            publicationSequence: z.number().int().positive(),
-            releaseId: z.null(),
-            publishedAt: z.iso.datetime(),
-        }),
-        target: z.object({
-            platform: z.enum(["windows", "linux", "macos"]),
-            arch: z.enum(["x64", "arm64", "universal"]),
-            package_format: z.string(),
-            delivery: z.literal("direct"),
-        }),
-        expiresAt: z.iso.datetime(),
-        signaturePolicy: z.object({
-            scope: z.literal("manifest"),
-            required: z.array(
-                z.object({
-                    scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
-                    keyId: z.string().regex(/^[0-9a-f]{64}$/),
-                }),
-            ),
-        }),
-        patchBaseUrl: z.url().refine((value) => value.startsWith("https://")),
-        assets: z.tuple([]),
-    });
+export const PauseManifestSchema = z.object({
+    schemaVersion: z.literal(1),
+    paused: z.literal(true),
+    deployment: z.object({
+        id: z.uuid(),
+        sequence: z.number().int().positive(),
+        publicationSequence: z.number().int().positive(),
+        releaseId: z.null(),
+        publishedAt: z.iso.datetime(),
+    }),
+    target: z.object({
+        platform: z.enum(["windows", "linux", "macos"]),
+        arch: z.enum(["x64", "arm64", "universal"]),
+        packageFormat: z.string(),
+        delivery: z.literal("direct"),
+    }),
+    expiresAt: z.iso.datetime(),
+    signaturePolicy: z.object({
+        scope: z.literal("manifest"),
+        required: z.array(
+            z.object({
+                scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
+                keyId: sha256Schema,
+            }),
+        ),
+    }),
+    asset: z.null(),
+});
+
+export type PauseManifest = z.infer<typeof PauseManifestSchema>;
 
 export function buildReleaseManifest(input: BuildManifestInput): {
     bytes: Uint8Array;
@@ -169,7 +163,7 @@ export function buildReleaseManifest(input: BuildManifestInput): {
         )),
     };
     const manifest = {
-        schemaVersion: 2 as const,
+        schemaVersion: 1 as const,
         deployment: {
             id: input.deploymentId,
             sequence: input.deploymentSequence,
@@ -180,36 +174,35 @@ export function buildReleaseManifest(input: BuildManifestInput): {
         target: {
             platform: input.target.platform,
             arch: input.target.arch,
-            package_format: input.target.packageFormat,
+            packageFormat: input.target.packageFormat,
             delivery: "direct" as const,
         },
         expiresAt: input.expiresAt.toISOString(),
         signaturePolicy,
-        patchBaseUrl: input.patchBaseUrl,
-        assets: [
-            {
-                file_name: input.artifact.fileName,
-                format: input.artifact.format,
-                version: {
-                    channel: input.channelSlug,
-                    name: input.releaseVersion,
-                    code: input.releaseVersionCode,
-                },
-                upd_time: input.releaseCreatedAt.toISOString(),
-                downloads: input.downloads,
-                patches: input.patches.map((patch) => patch.name),
-                patch_meta: input.patches,
-                sha256: input.artifact.sha256,
-                size: input.artifact.size,
-                changelog: input.changelog,
+        asset: {
+            fileName: input.artifact.fileName,
+            format: input.artifact.format,
+            version: {
+                channel: input.channelSlug,
+                name: input.releaseVersion,
+                code: input.releaseVersionCode,
             },
-        ],
+            releasedAt: input.releaseCreatedAt.toISOString(),
+            downloads: input.downloads,
+            patches: input.patches,
+            sha256: input.artifact.sha256,
+            size: input.artifact.size,
+            changelog: input.changelog,
+        },
     };
 
     const parsed = ManifestSchema.safeParse(manifest);
     if (!parsed.success) {
-        throw new Error(`清单校验失败：${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(
-            "; ")}`);
+        throw new Error(
+            `清单校验失败：${parsed.error.issues
+                .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+                .join("; ")}`,
+        );
     }
 
     const bytes = new TextEncoder().encode(JSON.stringify(parsed.data));
@@ -233,7 +226,6 @@ export function buildPauseManifest(input: {
     };
     keys: ManifestSignatureKey[];
     expiresAt: Date;
-    patchBaseUrl: string;
     preparedAt: Date;
 }): {
     bytes: Uint8Array;
@@ -247,7 +239,7 @@ export function buildPauseManifest(input: {
         )),
     };
     const payload = {
-        schemaVersion: 2,
+        schemaVersion: 1,
         paused: true,
         deployment: {
             id: input.deploymentId,
@@ -259,18 +251,20 @@ export function buildPauseManifest(input: {
         target: {
             platform: input.target.platform,
             arch: input.target.arch,
-            package_format: input.target.packageFormat,
+            packageFormat: input.target.packageFormat,
             delivery: "direct",
         },
         expiresAt: input.expiresAt.toISOString(),
         signaturePolicy,
-        patchBaseUrl: input.patchBaseUrl,
-        assets: [],
+        asset: null,
     };
     const parsed = PauseManifestSchema.safeParse(payload);
     if (!parsed.success) {
-        throw new Error(`暂停清单校验失败：${parsed.error.issues.map((issue) => `${issue.path.join(
-            ".")}: ${issue.message}`).join("; ")}`);
+        throw new Error(
+            `暂停清单校验失败：${parsed.error.issues
+                .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+                .join("; ")}`,
+        );
     }
     const bytes = new TextEncoder().encode(JSON.stringify(parsed.data));
     return {

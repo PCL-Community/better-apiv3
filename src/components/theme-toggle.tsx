@@ -32,7 +32,11 @@ export function ThemeToggle() {
             icon={icon}
             variant="invisible"
             onClick={() => {
-                document.cookie = `color-mode=${nextMode}; path=/; max-age=31536000; samesite=lax`;
+                const secure = window.location.protocol === "https:"
+                    ? "; secure"
+                    : "";
+                document.cookie =
+                    `color-mode=${nextMode}; path=/; max-age=31536000; samesite=lax${secure}`;
                 setColorMode(nextMode);
             }}
         />

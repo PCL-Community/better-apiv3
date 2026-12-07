@@ -163,39 +163,7 @@ export const ReleaseNoteParamsSchema = z.object({
     locale: z.string().min(2).max(16),
 });
 
-export const ManifestImportParamsSchema = z.object({
-    orgId: z.uuid(),
-    projectId: z.uuid(),
-});
-
-export const ManifestImportSchema = z
-    .object({
-        id: z.uuid(),
-        sha256: z.string(),
-        state: z.enum(["validated", "rejected"]),
-        channelId: z.uuid().nullable(),
-        targetId: z.uuid().nullable(),
-        objectKey: z.string(),
-        errors: z.array(z.object({ path: z.string(), message: z.string() })),
-        createdAt: z.iso.datetime(),
-    })
-    .openapi("ManifestImport");
-
-export const ManifestImportListSchema = z
-    .object({ items: z.array(ManifestImportSchema) })
-    .openapi("ManifestImportList");
-
-export const CreateManifestImportSchema = z
-    .object({
-        channelId: z.uuid(),
-        targetId: z.uuid(),
-        manifest: z.record(z.string(), z.unknown()),
-        raw: z.string().min(1).max(2 * 1024 * 1024).optional(),
-    })
-    .openapi("CreateManifestImport");
-
 export type PreparationDto = z.infer<typeof PreparationSchema>;
 export type PublicationDto = z.infer<typeof PublicationSchema>;
 export type DeploymentDto = z.infer<typeof DeploymentSchema>;
 export type ReleaseNoteDto = z.infer<typeof ReleaseNoteSchema>;
-export type ManifestImportDto = z.infer<typeof ManifestImportSchema>;

@@ -125,7 +125,8 @@ export async function createUploadSession(input: {
                         ? [eq(uploadSessions.artifactId, artifactId)]
                         : [eq(uploadSessions.patchId, patchId!)]
                 ),
-                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.state}
+                IN ('created', 'uploading', 'completing')`,
             ),
         )
         .limit(1);
@@ -133,23 +134,37 @@ export async function createUploadSession(input: {
         ? existing[0]
         : null;
     if (existing[0] && !active) {
-        if (existing[0].multipartUploadId) {
-            await abortMultipartUpload({
-                bucket: existing[0].stagingBucket,
-                key: existing[0].stagingKey,
-                uploadId: existing[0].multipartUploadId,
-            });
-        }
-        await db
+        const [expired] = await db
             .update(uploadSessions)
             .set({ state: "expired", updatedAt: new Date() })
-            .where(eq(uploadSessions.id, existing[0].id));
-        await deleteObject({
-            bucket: existing[0].stagingBucket,
-            key: existing[0].stagingKey,
-        });
+            .where(
+                and(
+                    eq(uploadSessions.id, existing[0].id),
+                    sql`${uploadSessions.state}
+                    IN ('created', 'uploading', 'completing')`,
+                    sql`${uploadSessions.expiresAt}
+                    <= now()`,
+                ),
+            )
+            .returning();
+        if (expired) {
+            if (expired.multipartUploadId) {
+                await abortMultipartUpload({
+                    bucket: expired.stagingBucket,
+                    key: expired.stagingKey,
+                    uploadId: expired.multipartUploadId,
+                });
+            }
+            await deleteObject({
+                bucket: expired.stagingBucket,
+                key: expired.stagingKey,
+            });
+        }
     }
     if (active) {
+        if (active.state === "completing") {
+            throw ApiError.conflict("UPLOAD_IN_PROGRESS", "上传会话正在完成中，请稍后重试");
+        }
         return {
             session: toSessionDto(active),
             upload: {
@@ -182,8 +197,10 @@ export async function createUploadSession(input: {
         .where(
             and(
                 eq(uploadSessions.projectId, input.projectId),
-                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
-                sql`${uploadSessions.expiresAt} > now()`,
+                sql`${uploadSessions.state}
+                IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.expiresAt}
+                > now()`,
             ),
         );
     if ((
@@ -194,7 +211,14 @@ export async function createUploadSession(input: {
 
     const [storageUsage] = await db
         .select({
-            bytes: sql<number>`coalesce(sum(${artifacts.verifiedSize}), 0)::bigint`,
+            bytes: sql<number>`coalesce(sum(
+            ${artifacts.verifiedSize}
+            ),
+            0
+            )
+            :
+            :
+            bigint`,
         })
         .from(artifacts)
         .where(and(eq(artifacts.projectId, input.projectId), eq(artifacts.state, "verified")));
@@ -336,6 +360,7 @@ export async function getUploadPartUrls(input: {
     sessionId: string;
     partNumbers: number[];
 }) {
+    await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor");
     const session = await getUploadSession(
         input.userId,
         input.organizationId,
@@ -347,6 +372,16 @@ export async function getUploadPartUrls(input: {
     }
     if (session.expiresAt <= new Date()) {
         throw ApiError.conflict("UPLOAD_SESSION_EXPIRED", "上传会话已过期");
+    }
+    if (
+        input.partNumbers.some(
+            (partNumber) =>
+                !Number.isInteger(partNumber) ||
+                partNumber < 1 ||
+                partNumber > session.partCount,
+        )
+    ) {
+        throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片编号超出范围");
     }
     if (!session.multipartUploadId) {
         return [];
@@ -370,7 +405,9 @@ export async function completeUploadSession(input: {
 }) {
     const db = getDb();
     await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor", db);
-    return db.transaction(async (tx) => {
+
+    // Phase 1: Validate and atomically transition session to "completing" in a short transaction.
+    const claimed = await db.transaction(async (tx) => {
         const [session] = await tx
             .select()
             .from(uploadSessions)
@@ -389,17 +426,20 @@ export async function completeUploadSession(input: {
         if (session.state === "completed") {
             throw ApiError.conflict("UPLOAD_ALREADY_COMPLETED", "上传会话已经完成");
         }
+        if (session.state === "completing") {
+            throw ApiError.conflict("UPLOAD_IN_PROGRESS", "上传会话正在完成中，请稍后重试");
+        }
         if (session.state !== "created" && session.state !== "uploading") {
             throw ApiError.conflict("UPLOAD_SESSION_NOT_ACTIVE", "上传会话已结束");
         }
         if (session.expiresAt <= new Date()) {
             throw ApiError.conflict("UPLOAD_SESSION_EXPIRED", "上传会话已过期");
         }
-        if (session.multipartUploadId && !input.body.parts) {
-            throw ApiError.badRequest("UPLOAD_PARTS_REQUIRED", "缺少分片 ETag 列表");
-        }
         if (session.multipartUploadId) {
-            const parts = input.body.parts ?? [];
+            if (!input.body.parts) {
+                throw ApiError.badRequest("UPLOAD_PARTS_REQUIRED", "缺少分片 ETag 列表");
+            }
+            const parts = input.body.parts;
             const partNumbers = new Set(parts.map((part) => part.partNumber));
             if (partNumbers.size !== parts.length) {
                 throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片编号重复");
@@ -407,12 +447,62 @@ export async function completeUploadSession(input: {
             if (parts.length !== session.partCount) {
                 throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片数量不匹配");
             }
+            if (
+                parts.some(
+                    (part) => part.partNumber < 1 || part.partNumber > session.partCount,
+                )
+            ) {
+                throw ApiError.badRequest("UPLOAD_PARTS_INVALID", "分片编号超出范围");
+            }
+        }
+
+        await tx
+            .update(uploadSessions)
+            .set({ state: "completing", updatedAt: new Date() })
+            .where(eq(uploadSessions.id, session.id));
+
+        return session;
+    });
+
+    // Phase 2: Perform S3 multipart completion outside the DB transaction.
+    if (claimed.multipartUploadId) {
+        try {
             await completeMultipartUpload({
-                bucket: session.stagingBucket,
-                key: session.stagingKey,
-                uploadId: session.multipartUploadId,
-                parts,
+                bucket: claimed.stagingBucket,
+                key: claimed.stagingKey,
+                uploadId: claimed.multipartUploadId,
+                parts: input.body.parts ?? [],
             });
+        } catch (error) {
+            await db
+                .update(uploadSessions)
+                .set({ state: "uploading", updatedAt: new Date() })
+                .where(
+                    and(
+                        eq(uploadSessions.id, claimed.id),
+                        eq(uploadSessions.state, "completing"),
+                    ),
+                )
+                .catch(() => undefined);
+            throw error;
+        }
+    }
+
+    // Phase 3: Finalize session and enqueue verification job in a short transaction.
+    return db.transaction(async (tx) => {
+        const [session] = await tx
+            .select()
+            .from(uploadSessions)
+            .where(
+                and(
+                    eq(uploadSessions.id, claimed.id),
+                    eq(uploadSessions.state, "completing"),
+                ),
+            )
+            .for("update")
+            .limit(1);
+        if (!session) {
+            throw ApiError.conflict("UPLOAD_SESSION_NOT_ACTIVE", "上传会话状态已变更");
         }
 
         const now = new Date();
@@ -473,7 +563,7 @@ export async function abortUploadSession(input: {
 }) {
     const db = getDb();
     await requireProjectRole(input.userId, input.organizationId, input.projectId, "editor", db);
-    await db.transaction(async (tx) => {
+    const aborted = await db.transaction(async (tx) => {
         const [session] = await tx
             .select()
             .from(uploadSessions)
@@ -490,14 +580,7 @@ export async function abortUploadSession(input: {
             throw ApiError.notFound("UPLOAD_SESSION_NOT_FOUND", "上传会话不存在");
         }
         if (session.state === "completed" || session.state === "aborted") {
-            return;
-        }
-        if (session.multipartUploadId) {
-            await abortMultipartUpload({
-                bucket: session.stagingBucket,
-                key: session.stagingKey,
-                uploadId: session.multipartUploadId,
-            });
+            return null;
         }
         await tx
             .update(uploadSessions)
@@ -512,36 +595,67 @@ export async function abortUploadSession(input: {
             metadata: { projectId: input.projectId, fileName: session.fileName },
             requestId: input.requestId,
         });
-        await deleteObject({ bucket: session.stagingBucket, key: session.stagingKey });
+        return session;
     });
+
+    if (aborted) {
+        if (aborted.multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: aborted.stagingBucket,
+                key: aborted.stagingKey,
+                uploadId: aborted.multipartUploadId,
+            }).catch(() => undefined);
+        }
+        await deleteObject({
+            bucket: aborted.stagingBucket,
+            key: aborted.stagingKey,
+        }).catch(() => undefined);
+    }
 }
 
 export async function cleanupExpiredSessions(limit = 25): Promise<number> {
     const db = getDb();
     const rows = await db
-        .select()
+        .select({ id: uploadSessions.id })
         .from(uploadSessions)
         .where(
             and(
-                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
-                sql`${uploadSessions.expiresAt} < now()`,
+                sql`${uploadSessions.state}
+                IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.expiresAt}
+                < now()`,
             ),
         )
         .limit(limit);
     let cleaned = 0;
-    for (const session of rows) {
-        if (session.multipartUploadId) {
-            await abortMultipartUpload({
-                bucket: session.stagingBucket,
-                key: session.stagingKey,
-                uploadId: session.multipartUploadId,
-            });
-        }
-        await db
+    for (const candidate of rows) {
+        const [expired] = await db
             .update(uploadSessions)
             .set({ state: "expired", updatedAt: new Date() })
-            .where(eq(uploadSessions.id, session.id));
-        await deleteObject({ bucket: session.stagingBucket, key: session.stagingKey });
+            .where(
+                and(
+                    eq(uploadSessions.id, candidate.id),
+                    sql`${uploadSessions.state}
+                    IN ('created', 'uploading', 'completing')`,
+                    sql`${uploadSessions.expiresAt}
+                    < now()`,
+                ),
+            )
+            .returning();
+        if (!expired) {
+            continue;
+        }
+        if (expired.multipartUploadId) {
+            await abortMultipartUpload({
+                bucket: expired.stagingBucket,
+                key: expired.stagingKey,
+                uploadId: expired.multipartUploadId,
+            }).catch(() => undefined);
+        }
+        await deleteObject({
+            bucket: expired.stagingBucket,
+            key: expired.stagingKey,
+        }).catch(() => undefined);
         cleaned += 1;
     }
     return cleaned;
@@ -580,7 +694,8 @@ export async function cleanupOrphanStagingObjects(
                     uploadSessions.stagingKey,
                     oldObjects.map((obj) => obj.key),
                 ),
-                sql`${uploadSessions.state} IN ('created', 'uploading', 'completing')`,
+                sql`${uploadSessions.state}
+                IN ('created', 'uploading', 'completing')`,
             ),
         );
     const activeKeys = new Set(activeRows.map((row) => row.stagingKey));

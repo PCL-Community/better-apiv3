@@ -522,21 +522,34 @@ export async function deleteProjectAnnouncement(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!current) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-    if (current.announcement.state !== "draft") {
-        throw ApiError.conflict("ANNOUNCEMENT_NOT_DRAFT", "只有草稿可以删除");
-    }
-
     await db.transaction(async (tx) => {
-        await tx
+        const [deleted] = await tx
             .delete(announcements)
-            .where(and(
-                eq(announcements.projectId, projectId),
-                eq(announcements.id, announcementId),
-            ));
+            .where(
+                and(
+                    eq(announcements.projectId, projectId),
+                    eq(announcements.id, announcementId),
+                    eq(announcements.state, "draft"),
+                ),
+            )
+            .returning({ id: announcements.id });
+
+        if (!deleted) {
+            const [existing] = await tx
+                .select({ state: announcements.state })
+                .from(announcements)
+                .where(
+                    and(
+                        eq(announcements.projectId, projectId),
+                        eq(announcements.id, announcementId),
+                    ),
+                )
+                .limit(1);
+            if (!existing) {
+                throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
+            }
+            throw ApiError.conflict("ANNOUNCEMENT_NOT_DRAFT", "只有草稿可以删除");
+        }
 
         await recordAudit(tx, {
             organizationId,

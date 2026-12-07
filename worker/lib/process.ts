@@ -65,7 +65,7 @@ export async function runProcess(input: {
                 reject(error);
             }
         });
-        child.on("exit", (code, signal) => {
+        child.on("close", (code, signal) => {
             if (settled) {
                 return;
             }

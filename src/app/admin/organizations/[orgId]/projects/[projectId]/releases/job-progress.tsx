@@ -28,7 +28,10 @@ export function JobProgress(
     const { showFlash } = useFlash();
     const [job, setJob] = useState(initialJob);
     const [pending, setPending] = useState(false);
-    const terminalRef = useRef(false);
+    const [reconnectKey, setReconnectKey] = useState(0);
+    const terminalRef = useRef(
+        ["succeeded", "failed", "cancelled"].includes(initialJob.state),
+    );
     const basePath = `/api/v3/organizations/${organizationId}/projects/${projectId}/jobs/${initialJob.id}`;
 
     const stateLabels: Record<string, string> = {
@@ -54,7 +57,12 @@ export function JobProgress(
         }
         const source = new EventSource(`${basePath}/events`);
         const handleSnapshot = (event: MessageEvent) => {
-            const next = JSON.parse(event.data) as JobResponse;
+            let next: JobResponse;
+            try {
+                next = JSON.parse(event.data) as JobResponse;
+            } catch {
+                return;
+            }
             setJob(next);
             if (["succeeded", "failed", "cancelled"].includes(next.state)) {
                 terminalRef.current = true;
@@ -91,7 +99,7 @@ export function JobProgress(
                 window.clearInterval(interval);
             }
         };
-    }, [basePath, onTerminal]);
+    }, [basePath, onTerminal, reconnectKey]);
 
     async function act(action: "cancellations" | "retries") {
         if (pending) {
@@ -101,6 +109,10 @@ export function JobProgress(
         try {
             const next = await apiFetch<JobResponse>(`${basePath}/${action}`, { method: "POST" });
             setJob(next);
+            if (action === "retries") {
+                terminalRef.current = false;
+                setReconnectKey((current) => current + 1);
+            }
             showFlash(
                 action === "cancellations"
                     ? t("jobCancelRequestedFlash")

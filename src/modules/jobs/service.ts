@@ -104,13 +104,14 @@ export async function takeDispatchBatch(limit = 10): Promise<
         const result = await tx.execute(sql`
             SELECT d.job_id, d.dispatch_generation
             FROM job_dispatches d
-            JOIN jobs j ON j.id = d.job_id
+                     JOIN jobs j ON j.id = d.job_id
             WHERE d.next_dispatch_at <= now()
               AND d.dispatched_at IS NULL
               AND j.state = 'queued'
             ORDER BY d.next_dispatch_at, d.job_id
-            LIMIT ${limit}
-            FOR UPDATE OF d SKIP LOCKED
+                LIMIT ${limit}
+                FOR
+            UPDATE OF d SKIP LOCKED
         `);
         const rows = result.rows as Array<{ job_id: string; dispatch_generation: number }>;
         for (const row of rows) {
@@ -160,23 +161,22 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
             FROM jobs j
             WHERE (
                 j.state = 'running' AND j.lease_expires_at < now()
-            ) OR (
-                j.state = 'queued'
-                AND j.updated_at < now() - interval '2 minutes'
-                AND EXISTS (
-                    SELECT 1 FROM job_dispatches d
-                    WHERE d.job_id = j.id
-                      AND d.dispatched_at IS NOT NULL
-                      AND d.dispatch_generation = (
-                          SELECT max(d2.dispatch_generation)
-                          FROM job_dispatches d2
-                          WHERE d2.job_id = j.id
-                      )
                 )
-            )
+               OR (
+                j.state = 'queued'
+                    AND EXISTS (SELECT 1
+                                FROM job_dispatches d
+                                WHERE d.job_id = j.id
+                                  AND d.dispatched_at IS NOT NULL
+                                  AND d.dispatched_at < now() - interval '2 minutes'
+                    AND d.dispatch_generation = (SELECT max(d2.dispatch_generation)
+                                                 FROM job_dispatches d2
+                                                 WHERE d2.job_id = j.id))
+                )
             ORDER BY j.updated_at
-            LIMIT ${limit}
-            FOR UPDATE OF j SKIP LOCKED
+                LIMIT ${limit}
+                FOR
+            UPDATE OF j SKIP LOCKED
         `);
         const rows = result.rows as Array<{
             id: string;
@@ -190,12 +190,15 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
                     .update(jobs)
                     .set({
                         state: "failed",
+                        executionGeneration: sql`${jobs.executionGeneration}
+                        + 1`,
                         errorCode: "LEASE_EXPIRED",
                         errorMessage: "任务租约过期且达到最大重试次数",
                         leaseOwner: null,
                         leaseExpiresAt: null,
                         finishedAt: new Date(),
-                        revision: sql`${jobs.revision} + 1`,
+                        revision: sql`${jobs.revision}
+                        + 1`,
                     })
                     .where(eq(jobs.id, row.id));
                 continue;
@@ -204,7 +207,8 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
                 .select({ generation: jobDispatches.dispatchGeneration })
                 .from(jobDispatches)
                 .where(eq(jobDispatches.jobId, row.id))
-                .orderBy(sql`${jobDispatches.dispatchGeneration} DESC`)
+                .orderBy(sql`${jobDispatches.dispatchGeneration}
+                DESC`)
                 .limit(1);
             const generation = (
                                    latest?.generation ?? 0
@@ -214,11 +218,14 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
                 .set({
                     state: "queued",
                     stage: null,
+                    executionGeneration: sql`${jobs.executionGeneration}
+                    + 1`,
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     errorCode: "LEASE_EXPIRED",
                     errorMessage: "任务租约过期，已重新派发",
-                    revision: sql`${jobs.revision} + 1`,
+                    revision: sql`${jobs.revision}
+                    + 1`,
                 })
                 .where(eq(jobs.id, row.id));
             await tx.insert(jobDispatches).values({
@@ -248,20 +255,29 @@ export async function claimJob(input: {
                 leaseOwner: input.workerId,
                 leaseExpiresAt: new Date(Date.now() + leaseSeconds * 1000),
                 heartbeatAt: new Date(),
-                startedAt: sql`coalesce(${jobs.startedAt}, now())`,
-                attempt: sql`${jobs.attempt} + 1`,
+                startedAt: sql`coalesce(
+                ${jobs.startedAt},
+                now
+                (
+                )
+                )`,
+                attempt: sql`${jobs.attempt}
+                + 1`,
                 errorCode: null,
                 errorMessage: null,
-                revision: sql`${jobs.revision} + 1`,
+                revision: sql`${jobs.revision}
+                + 1`,
             })
             .where(
                 and(
                     eq(jobs.id, input.jobId),
                     eq(jobs.state, "queued"),
-                    sql`${input.generation} = (
+                    sql`${input.generation}
+                    = (
                         SELECT max(d.dispatch_generation)
                         FROM job_dispatches d
-                        WHERE d.job_id = ${jobs.id}
+                        WHERE d.job_id =
+                    ${jobs.id}
                     )`,
                 ),
             )
@@ -329,7 +345,8 @@ export async function updateJobProgress(input: {
     progress?: number | null;
 }): Promise<boolean> {
     const patch: Partial<typeof jobs.$inferInsert> = {
-        revision: sql`${jobs.revision} + 1` as unknown as number,
+        revision: sql`${jobs.revision}
+        + 1` as unknown as number,
     };
     if (input.stage !== undefined) {
         patch.stage = input.stage;
@@ -372,7 +389,8 @@ export async function completeJob(input: {
             leaseOwner: null,
             leaseExpiresAt: null,
             finishedAt: new Date(),
-            revision: sql`${jobs.revision} + 1` as unknown as number,
+            revision: sql`${jobs.revision}
+            + 1` as unknown as number,
         })
         .where(
             and(
@@ -415,7 +433,8 @@ export async function markJobCancelled(input: {
             leaseOwner: null,
             leaseExpiresAt: null,
             finishedAt: new Date(),
-            revision: sql`${jobs.revision} + 1`,
+            revision: sql`${jobs.revision}
+            + 1`,
         })
         .where(
             and(
@@ -465,7 +484,8 @@ export async function failJob(input: {
                 .select({ generation: jobDispatches.dispatchGeneration })
                 .from(jobDispatches)
                 .where(eq(jobDispatches.jobId, job.id))
-                .orderBy(sql`${jobDispatches.dispatchGeneration} DESC`)
+                .orderBy(sql`${jobDispatches.dispatchGeneration}
+                DESC`)
                 .limit(1);
             const generation = (
                                    latest?.generation ?? 0
@@ -481,7 +501,8 @@ export async function failJob(input: {
                     leaseExpiresAt: null,
                     errorCode: input.errorCode,
                     errorMessage: input.errorMessage,
-                    revision: sql`${jobs.revision} + 1`,
+                    revision: sql`${jobs.revision}
+                    + 1`,
                 })
                 .where(eq(jobs.id, job.id));
             await tx.insert(jobDispatches).values({
@@ -499,7 +520,8 @@ export async function failJob(input: {
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     finishedAt: new Date(),
-                    revision: sql`${jobs.revision} + 1`,
+                    revision: sql`${jobs.revision}
+                    + 1`,
                 })
                 .where(eq(jobs.id, job.id));
         }
@@ -528,36 +550,40 @@ export async function cancelJob(input: {
     jobId: string;
 }): Promise<JobDto> {
     const db = getDb();
-    const [job] = await db
-        .select()
-        .from(jobs)
-        .where(and(eq(jobs.projectId, input.projectId), eq(jobs.id, input.jobId)))
-        .limit(1);
-    if (!job) {
-        throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
-    }
-    if (["succeeded", "failed", "cancelled"].includes(job.state)) {
-        throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务已结束，不能取消");
-    }
-    const now = new Date();
-    const nextState = job.state === "queued"
-        ? "cancelled"
-        : job.state;
-    const [updated] = await db
-        .update(jobs)
-        .set({
-            state: nextState,
-            cancelRequestedAt: now,
-            finishedAt: nextState === "cancelled"
-                ? now
-                : job.finishedAt,
-            revision: sql`${jobs.revision} + 1`,
-        })
-        .where(eq(jobs.id, job.id))
-        .returning();
-    if (!updated) {
-        throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务状态已变化");
-    }
+    const updated = await db.transaction(async (tx) => {
+        const [job] = await tx
+            .select()
+            .from(jobs)
+            .where(and(eq(jobs.projectId, input.projectId), eq(jobs.id, input.jobId)))
+            .for("update");
+        if (!job) {
+            throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
+        }
+        if (["succeeded", "failed", "cancelled"].includes(job.state)) {
+            throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务已结束，不能取消");
+        }
+        const now = new Date();
+        const nextState = job.state === "queued"
+            ? "cancelled"
+            : job.state;
+        const [row] = await tx
+            .update(jobs)
+            .set({
+                state: nextState,
+                cancelRequestedAt: now,
+                finishedAt: nextState === "cancelled"
+                    ? now
+                    : job.finishedAt,
+                revision: sql`${jobs.revision}
+                + 1`,
+            })
+            .where(eq(jobs.id, job.id))
+            .returning();
+        if (!row) {
+            throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务状态已变化");
+        }
+        return row;
+    });
     publishJobUpdate(updated.id);
     return toJobDto(updated);
 }
@@ -572,7 +598,7 @@ export async function retryJob(input: {
             .select()
             .from(jobs)
             .where(and(eq(jobs.projectId, input.projectId), eq(jobs.id, input.jobId)))
-            .limit(1);
+            .for("update");
         if (!job) {
             throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
         }
@@ -583,7 +609,8 @@ export async function retryJob(input: {
             .select({ generation: jobDispatches.dispatchGeneration })
             .from(jobDispatches)
             .where(eq(jobDispatches.jobId, job.id))
-            .orderBy(sql`${jobDispatches.dispatchGeneration} DESC`)
+            .orderBy(sql`${jobDispatches.dispatchGeneration}
+            DESC`)
             .limit(1);
         const generation = (
                                latest?.generation ?? 0
@@ -594,13 +621,15 @@ export async function retryJob(input: {
                 state: "queued",
                 stage: null,
                 progress: null,
+                maxAttempts: Math.max(job.maxAttempts, job.attempt + 1),
                 cancelRequestedAt: null,
                 errorCode: null,
                 errorMessage: null,
                 leaseOwner: null,
                 leaseExpiresAt: null,
                 finishedAt: null,
-                revision: sql`${jobs.revision} + 1`,
+                revision: sql`${jobs.revision}
+                + 1`,
             })
             .where(eq(jobs.id, job.id))
             .returning();

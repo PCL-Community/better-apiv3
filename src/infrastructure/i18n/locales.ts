@@ -24,27 +24,27 @@ const FALLBACK_CHAINS: Record<SupportedLocale, readonly SupportedLocale[]> = {
     "es-ES": ["es-ES", "en-US", "zh-CN"],
 };
 
-const ALIASES: Record<string, SupportedLocale> = {
-    zh: "zh-CN",
-    "zh-cn": "zh-CN",
-    "zh-hans": "zh-CN",
-    "zh-hans-cn": "zh-CN",
-    "zh-sg": "zh-CN",
-    "zh-tw": "zh-TW",
-    "zh-hant": "zh-TW",
-    "zh-hant-tw": "zh-TW",
-    "zh-hk": "zh-TW",
-    "zh-mo": "zh-TW",
-    en: "en-US",
-    "en-us": "en-US",
-    "en-gb": "en-GB",
-    ja: "ja-JP",
-    "ja-jp": "ja-JP",
-    fr: "fr-FR",
-    "fr-fr": "fr-FR",
-    es: "es-ES",
-    "es-es": "es-ES",
-};
+const ALIASES = new Map<string, SupportedLocale>([
+    ["zh", "zh-CN"],
+    ["zh-cn", "zh-CN"],
+    ["zh-hans", "zh-CN"],
+    ["zh-hans-cn", "zh-CN"],
+    ["zh-sg", "zh-CN"],
+    ["zh-tw", "zh-TW"],
+    ["zh-hant", "zh-TW"],
+    ["zh-hant-tw", "zh-TW"],
+    ["zh-hk", "zh-TW"],
+    ["zh-mo", "zh-TW"],
+    ["en", "en-US"],
+    ["en-us", "en-US"],
+    ["en-gb", "en-GB"],
+    ["ja", "ja-JP"],
+    ["ja-jp", "ja-JP"],
+    ["fr", "fr-FR"],
+    ["fr-fr", "fr-FR"],
+    ["es", "es-ES"],
+    ["es-es", "es-ES"],
+]);
 
 export function normalizeLocale(input: string | null | undefined): SupportedLocale | null {
     if (!input) {
@@ -56,8 +56,9 @@ export function normalizeLocale(input: string | null | undefined): SupportedLoca
         return null;
     }
 
-    if (normalized in ALIASES) {
-        return ALIASES[normalized] ?? null;
+    const direct = ALIASES.get(normalized);
+    if (direct) {
+        return direct;
     }
 
     if (normalized.startsWith("zh-hans")) {
@@ -70,7 +71,7 @@ export function normalizeLocale(input: string | null | undefined): SupportedLoca
     const language = normalized.split("-")[0];
     return language
         ? (
-            ALIASES[language] ?? null
+            ALIASES.get(language) ?? null
         )
         : null;
 }

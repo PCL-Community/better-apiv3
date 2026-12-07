@@ -36,7 +36,10 @@ import {
 } from "@primer/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {
+};
 
 function toLocalInput(value: string | null): string {
     if (!value) {
@@ -61,7 +64,14 @@ const PLATFORM_SCOPE_LABELS: Record<(typeof platformScopeValues)[number], string
     macos: "macOS",
 };
 
-const PACKAGE_PRESETS = ["portable", "installer", "deb", "rpm", "appimage", "macos-app"] as const;
+const PACKAGE_PRESETS = [
+    "portable",
+    "tar-gz",
+    "macos-app",
+    "macos-dmg",
+    "deb",
+    "rpm",
+] as const;
 
 function parseList(value: string): string[] {
     return value
@@ -141,8 +151,23 @@ export function AnnouncementEditor(
             : true,
     );
     const [pinned, setPinned] = useState(initialAnnouncement.pinned);
-    const [startsAt, setStartsAt] = useState(toLocalInput(initialAnnouncement.startsAt));
-    const [endsAt, setEndsAt] = useState(toLocalInput(initialAnnouncement.endsAt));
+    const isClient = useSyncExternalStore(
+        emptySubscribe,
+        () => true,
+        () => false,
+    );
+    const [startsAtDraft, setStartsAt] = useState<string | null>(null);
+    const [endsAtDraft, setEndsAt] = useState<string | null>(null);
+    const startsAt = startsAtDraft ?? (
+        isClient
+            ? toLocalInput(detail.startsAt)
+            : ""
+    );
+    const endsAt = endsAtDraft ?? (
+        isClient
+            ? toLocalInput(detail.endsAt)
+            : ""
+    );
     const [scopeChannels, setScopeChannels] = useState(
         initialAnnouncement.scopeChannels.join(", "),
     );

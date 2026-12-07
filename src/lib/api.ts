@@ -47,7 +47,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
         throw new ApiClientError(
             response.status,
             problem?.code ?? "REQUEST_FAILED",
-            problem?.detail ?? problem?.title ?? `请求失败（${response.status}）`,
+            problem?.detail ?? problem?.title ?? `HTTP ${response.status}`,
             problem?.requestId,
             problem,
         );

@@ -1,1 +1,0 @@
-ALTER TABLE "storage_mirrors" ADD COLUMN "endpoint_credentials_encrypted" text;

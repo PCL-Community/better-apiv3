@@ -1,3 +1,4 @@
+import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import {
     abortIdempotency,
@@ -5,13 +6,15 @@ import {
     completeIdempotency,
 } from "@/infrastructure/http/idempotency";
 import type { AppEnv } from "@/infrastructure/http/middleware";
+import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
 import { errorResponses } from "@/infrastructure/http/schemas";
 import { getStagingBucket, putObject } from "@/infrastructure/storage/s3";
 import { JobSchema } from "@/modules/jobs/schemas";
 import { toJobDto } from "@/modules/jobs/service";
 import { ProjectParamsSchema } from "@/modules/projects/schemas";
+import { requireProjectRole } from "@/modules/projects/service";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 
 import {
     CompleteUploadSchema,
@@ -147,13 +150,61 @@ const abortRoute = createRoute({
     },
 });
 
+function createExactByteLimitStream(expectedBytes: number): Transform {
+    let total = 0;
+    return new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+            total += chunk.length;
+            if (total > expectedBytes) {
+                callback(
+                    ApiError.badRequest(
+                        "UPLOAD_SIZE_INVALID",
+                        "实际上传大小超过声明大小",
+                    ),
+                );
+                return;
+            }
+            callback(null, chunk);
+        },
+        flush(callback) {
+            if (total !== expectedBytes) {
+                callback(
+                    ApiError.badRequest(
+                        "UPLOAD_SIZE_INVALID",
+                        "实际上传大小与声明大小不匹配",
+                    ),
+                );
+                return;
+            }
+            callback();
+        },
+    });
+}
+
 export function createUploadRoutes() {
     const app = new OpenAPIHono<AppEnv>();
+
+    app.use(
+        "/:orgId/projects/:projectId/upload-sessions",
+        async (c, next) => {
+            if (c.req.method !== "POST") {
+                await next();
+                return;
+            }
+            return rateLimitMiddleware({
+                bucket: "upload_session",
+                limit: () => getEnv().RATE_LIMIT_UPLOAD_SESSION_RPM,
+                keyExtractor: (ctx) => ctx.get("session").user.id,
+            })(c, next);
+        },
+    );
 
     app.openapi(createSessionRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId } = c.req.valid("param");
         const body = c.req.valid("json");
+        await requireProjectRole(session.user.id, orgId, projectId, "editor");
+        const env = getEnv();
         const idem = await beginIdempotency({
             organizationId: orgId,
             actorUserId: session.user.id,
@@ -161,6 +212,7 @@ export function createUploadRoutes() {
             path: c.req.path,
             key: c.req.header("idempotency-key"),
             body,
+            ttlMs: Math.min(24 * 60 * 60 * 1000, env.UPLOAD_URL_TTL_SECONDS * 1000),
         });
         if (idem?.replay) {
             return c.json(idem.replay.body as never, idem.replay.status as 201);
@@ -228,6 +280,7 @@ export function createUploadRoutes() {
         const session = c.get("session");
         const { orgId, projectId, sessionId } = c.req.valid("param");
         const body = c.req.valid("json");
+        await requireProjectRole(session.user.id, orgId, projectId, "editor");
         const idem = await beginIdempotency({
             organizationId: orgId,
             actorUserId: session.user.id,
@@ -294,13 +347,30 @@ export function createUploadRoutes() {
 
     app.post("/:orgId/projects/:projectId/upload-sessions/:sessionId/content", async (c) => {
         const session = c.get("session");
-        const { orgId, projectId, sessionId } = c.req.param();
+        const parsedParams = UploadSessionParamsSchema.safeParse(c.req.param());
+        if (!parsedParams.success) {
+            throw ApiError.badRequest("VALIDATION_ERROR", "路径参数不合法");
+        }
+        const { orgId, projectId, sessionId } = parsedParams.data;
+        await requireProjectRole(session.user.id, orgId, projectId, "editor");
         const row = await getUploadSession(session.user.id, orgId, projectId, sessionId);
         if (row.state !== "created" && row.state !== "uploading") {
             throw ApiError.conflict("UPLOAD_SESSION_NOT_ACTIVE", "上传会话已结束");
         }
-        const contentLength = Number(c.req.header("content-length") ?? "0");
-        if (!contentLength || contentLength !== row.declaredSize) {
+        if (row.expiresAt <= new Date()) {
+            throw ApiError.conflict("UPLOAD_SESSION_EXPIRED", "上传会话已过期");
+        }
+        if (row.multipartUploadId) {
+            throw ApiError.badRequest(
+                "UPLOAD_MODE_MISMATCH",
+                "该上传会话使用预签名分片模式，不能直接上传到服务端",
+            );
+        }
+        const rawContentLength = c.req.header("content-length");
+        const contentLength = rawContentLength && /^\d+$/.test(rawContentLength)
+            ? Number(rawContentLength)
+            : Number.NaN;
+        if (!Number.isSafeInteger(contentLength) || contentLength !== row.declaredSize) {
             throw ApiError.badRequest("UPLOAD_SIZE_INVALID", "Content-Length 必须等于声明大小");
         }
         const body = c.req.raw.body;
@@ -308,10 +378,13 @@ export function createUploadRoutes() {
             throw ApiError.badRequest("UPLOAD_BODY_REQUIRED", "缺少请求体");
         }
         await markSessionUploading(row.id);
+        const boundedStream = Readable.fromWeb(body as never).pipe(
+            createExactByteLimitStream(row.declaredSize),
+        );
         await putObject({
             bucket: getStagingBucket(),
             key: row.stagingKey,
-            body: Readable.fromWeb(body as never),
+            body: boundedStream,
             contentType: "application/octet-stream",
         });
         const result = await completeUploadSession({

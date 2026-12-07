@@ -1,3 +1,4 @@
+import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
 import { ReleaseParamsSchema } from "@/modules/releases/schemas";
@@ -6,14 +7,10 @@ import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
     ChannelDeploymentParamsSchema,
     CreateDeploymentSchema,
-    CreateManifestImportSchema,
     CreatePreparationSchema,
     DeploymentListSchema,
     DeploymentParamsSchema,
     DeploymentSchema,
-    ManifestImportListSchema,
-    ManifestImportParamsSchema,
-    ManifestImportSchema,
     PreparationListSchema,
     PreparationParamsSchema,
     PreparationSchema,
@@ -28,7 +25,6 @@ import {
     WithdrawDeploymentSchema,
 } from "./schemas";
 import {
-    createManifestImport,
     createPausePreparation,
     createReleasePreparation,
     deleteReleaseNote,
@@ -37,7 +33,6 @@ import {
     getPublicationContent,
     getReleasePreparation,
     listChannelDeployments,
-    listManifestImports,
     listPreparationPublications,
     listReleaseNotes,
     listReleasePreparations,
@@ -283,41 +278,6 @@ const deleteNoteRoute = createRoute({
     },
 });
 
-const listImportsRoute = createRoute({
-    method: "get",
-    path: "/{orgId}/projects/{projectId}/manifest-imports",
-    tags,
-    operationId: "listManifestImports",
-    summary: "列出兼容清单导入记录",
-    request: { params: ManifestImportParamsSchema },
-    responses: {
-        200: {
-            description: "导入记录",
-            content: { "application/json": { schema: ManifestImportListSchema } },
-        },
-        ...errorResponses,
-    },
-});
-
-const createImportRoute = createRoute({
-    method: "post",
-    path: "/{orgId}/projects/{projectId}/manifest-imports",
-    tags,
-    operationId: "createManifestImport",
-    summary: "校验并导入兼容清单",
-    request: {
-        params: ManifestImportParamsSchema,
-        body: { content: { "application/json": { schema: CreateManifestImportSchema } } },
-    },
-    responses: {
-        201: {
-            description: "导入结果",
-            content: { "application/json": { schema: ManifestImportSchema } },
-        },
-        ...errorResponses,
-    },
-});
-
 export function createPublishingRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
@@ -502,9 +462,11 @@ export function createPublishingRoutes() {
         "/:orgId/projects/:projectId/publications/:publicationId/content",
         async (c) => {
             const session = c.get("session");
-            const orgId = c.req.param("orgId");
-            const projectId = c.req.param("projectId");
-            const publicationId = c.req.param("publicationId");
+            const parsed = PublicationParamsSchema.safeParse(c.req.param());
+            if (!parsed.success) {
+                throw ApiError.badRequest("VALIDATION_ERROR", "路径参数不合法");
+            }
+            const { orgId, projectId, publicationId } = parsed.data;
             const content = await getPublicationContent(
                 session.user.id,
                 orgId,
@@ -518,31 +480,6 @@ export function createPublishingRoutes() {
             });
         },
     );
-
-    app.openapi(listImportsRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId } = c.req.valid("param");
-        return c.json(
-            { items: await listManifestImports(session.user.id, orgId, projectId) },
-            200,
-        );
-    });
-
-    app.openapi(createImportRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId } = c.req.valid("param");
-        const body = c.req.valid("json");
-        return c.json(
-            await createManifestImport(
-                session.user.id,
-                orgId,
-                projectId,
-                body,
-                c.get("requestId") ?? null,
-            ),
-            201,
-        );
-    });
 
     return app;
 }

@@ -1,48 +1,13 @@
 {
-  "version": "7",
-  "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1796234022098,
-      "tag": "0000_superb_ultimatum",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1796303670549,
-      "tag": "0001_daffy_zaladane",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1796304567018,
-      "tag": "0002_talented_captain_cross",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796395411968,
-      "tag": "0003_panoramic_hawkeye",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796461382444,
-      "tag": "0004_third_lady_bullseye",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796467346562,
-      "tag": "0005_red_marauders",
-      "breakpoints": true
-    }
-  ]
+    "version": "7",
+    "dialect": "postgresql",
+    "entries": [
+        {
+            "idx": 0,
+            "version": "7",
+            "when": 1796655922750,
+            "tag": "0000_big_silver_centurion",
+            "breakpoints": true
+        }
+    ]
 }

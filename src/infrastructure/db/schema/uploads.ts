@@ -26,7 +26,8 @@ export const uploadSessionState = pgEnum(
     uploadSessionStateValues,
 );
 
-const activeStates = sql`state IN ('created', 'uploading', 'completing')`;
+const activeStates = sql`state
+IN ('created', 'uploading', 'completing')`;
 
 export const uploadSessions = pgTable(
     "upload_sessions",
@@ -74,6 +75,7 @@ export const uploadSessions = pgTable(
             table.state,
             table.expiresAt,
         ),
+        index("upload_sessions_state_expires_idx").on(table.state, table.expiresAt),
         foreignKey({
             columns: [table.organizationId, table.projectId],
             foreignColumns: [projects.organizationId, projects.id],
@@ -81,27 +83,53 @@ export const uploadSessions = pgTable(
         }).onDelete("cascade"),
         check(
             "upload_sessions_one_target",
-            sql`num_nonnulls(${table.artifactId}, ${table.patchId}) = 1`,
+            sql`num_nonnulls
+            (
+            ${table.artifactId},
+            ${table.patchId}
+            )
+            =
+            1`,
         ),
         check(
             "upload_sessions_purpose_matches_target",
             sql`(
-                ${table.purpose} = 'artifact' AND ${table.artifactId} IS NOT NULL
-            ) OR (
-                ${table.purpose} = 'patch' AND ${table.patchId} IS NOT NULL
-            )`,
+                    ${table.purpose} = 'artifact' AND ${table.artifactId} IS NOT NULL)
+                OR (
+                ${table.purpose}
+                =
+                'patch'
+                AND
+                ${table.patchId}
+                IS
+                NOT
+                NULL
+                )`,
         ),
         check(
             "upload_sessions_declared_sha256_format",
-            sql`${table.declaredSha256} ~ '^[0-9a-f]{64}$'`,
+            sql`${table.declaredSha256}
+            ~ '^[0-9a-f]{64}$'`,
         ),
         check(
             "upload_sessions_size_range",
-            sql`${table.declaredSize} > 0 AND ${table.declaredSize} <= 2147483648`,
+            sql`${table.declaredSize}
+            > 0 AND
+            ${table.declaredSize}
+            <=
+            2147483648`,
         ),
         check(
             "upload_sessions_part_range",
-            sql`${table.partSize} >= 5242880 AND ${table.partCount} > 0 AND ${table.partCount} <= 64`,
+            sql`${table.partSize}
+            >= 5242880 AND
+            ${table.partCount}
+            >
+            0
+            AND
+            ${table.partCount}
+            <=
+            64`,
         ),
     ],
 );

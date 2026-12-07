@@ -4,6 +4,7 @@ import {
     accessRules,
     account,
     organizationMembers,
+    organizationRoleGrants,
     organizations,
     user,
 } from "@/infrastructure/db/schema";
@@ -143,42 +144,53 @@ export async function updateMember(
         throw ApiError.notFound("USER_NOT_FOUND", "成员不存在");
     }
 
-    const explicit = await getExplicitMembership(db, organizationId, targetUserId);
-    const grants = await getRoleGrants(db, organizationId, targetUserId);
-    const currentRole = explicit?.disabledAt
-        ? null
-        : highestRole([explicit?.role, ...grants.map((grant) => grant.role)]);
+    const { nextDisabledAt } = await db.transaction(async (tx) => {
+        await tx
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .for("update")
+            .limit(1);
 
-    const nextDisabledAt =
-        input.disabled === undefined
-            ? (
-                explicit?.disabledAt ?? null
-            )
-            : input.disabled
-                ? (
-                    explicit?.disabledAt ?? new Date()
-                )
-                : null;
-
-    const nextExplicitRole = input.role ?? explicit?.role ?? "viewer";
-    const nextEffectiveRole = nextDisabledAt
-        ? null
-        : highestRole([nextExplicitRole, ...grants.map((grant) => grant.role)]);
-
-    if (currentRole === "owner" && nextEffectiveRole !== "owner") {
-        const ownerCount = await countEffectiveOwners(db, organizationId);
-        if (ownerCount <= 1) {
-            throw ApiError.conflict("LAST_OWNER", "不能移除组织中最后一个 Owner");
+        const explicit = await getExplicitMembership(tx, organizationId, targetUserId);
+        const grants = await getRoleGrants(tx, organizationId, targetUserId);
+        if (!explicit && grants.length === 0) {
+            throw ApiError.notFound("USER_NOT_FOUND", "成员不属于当前组织");
         }
-    }
 
-    await db.transaction(async (tx) => {
+        const currentRole = explicit?.disabledAt
+            ? null
+            : highestRole([explicit?.role, ...grants.map((grant) => grant.role)]);
+
+        const computedDisabledAt =
+            input.disabled === undefined
+                ? (
+                    explicit?.disabledAt ?? null
+                )
+                : input.disabled
+                    ? (
+                        explicit?.disabledAt ?? new Date()
+                    )
+                    : null;
+
+        const nextExplicitRole = input.role ?? explicit?.role ?? "viewer";
+        const nextEffectiveRole = computedDisabledAt
+            ? null
+            : highestRole([nextExplicitRole, ...grants.map((grant) => grant.role)]);
+
+        if (currentRole === "owner" && nextEffectiveRole !== "owner") {
+            const ownerCount = await countEffectiveOwners(tx, organizationId);
+            if (ownerCount <= 1) {
+                throw ApiError.conflict("LAST_OWNER", "不能移除组织中最后一个 Owner");
+            }
+        }
+
         if (explicit) {
             await tx
                 .update(organizationMembers)
                 .set({
                     role: nextExplicitRole,
-                    disabledAt: nextDisabledAt,
+                    disabledAt: computedDisabledAt,
                     updatedAt: new Date(),
                 })
                 .where(
@@ -192,7 +204,7 @@ export async function updateMember(
                 organizationId,
                 userId: targetUserId,
                 role: nextExplicitRole,
-                disabledAt: nextDisabledAt,
+                disabledAt: computedDisabledAt,
             });
         }
 
@@ -205,10 +217,12 @@ export async function updateMember(
             metadata: {
                 previousRole: currentRole,
                 nextRole: nextEffectiveRole,
-                disabled: nextDisabledAt !== null,
+                disabled: computedDisabledAt !== null,
             },
             requestId,
         });
+
+        return { nextDisabledAt: computedDisabledAt };
     });
 
     if (nextDisabledAt) {
@@ -320,7 +334,24 @@ export async function deleteAccessRule(
     const db = getDb();
     await requireOrganizationRole(userId, organizationId, "owner", db);
 
-    await db.transaction(async (tx) => {
+    const affectedUserIds = await db.transaction(async (tx) => {
+        await tx
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .for("update")
+            .limit(1);
+
+        const grantRows = await tx
+            .select({ userId: organizationRoleGrants.userId })
+            .from(organizationRoleGrants)
+            .where(
+                and(
+                    eq(organizationRoleGrants.organizationId, organizationId),
+                    eq(organizationRoleGrants.ruleId, ruleId),
+                ),
+            );
+
         const [deleted] = await tx
             .delete(accessRules)
             .where(and(eq(accessRules.id, ruleId), eq(accessRules.organizationId, organizationId)))
@@ -328,6 +359,13 @@ export async function deleteAccessRule(
 
         if (!deleted) {
             throw ApiError.notFound("ACCESS_RULE_NOT_FOUND", "登录规则不存在");
+        }
+
+        // Deletion cascades to organization_role_grants; ensure at least one owner remains.
+        if ((
+                await countEffectiveOwners(tx, organizationId)
+            ) <= 0) {
+            throw ApiError.conflict("LAST_OWNER", "不能删除会导致组织没有 Owner 的登录规则");
         }
 
         await recordAudit(tx, {
@@ -339,7 +377,16 @@ export async function deleteAccessRule(
             metadata: { kind: deleted.kind },
             requestId,
         });
+
+        return [...new Set(grantRows.map((row) => row.userId))];
     });
+
+    for (const affectedUserId of affectedUserIds) {
+        const accessible = await listAccessibleOrganizations(db, affectedUserId);
+        if (accessible.length === 0) {
+            await deleteSessionsForUser(affectedUserId);
+        }
+    }
 }
 
 export async function addMember(
@@ -366,6 +413,29 @@ export async function addMember(
     }
 
     await db.transaction(async (tx) => {
+        await tx
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .for("update")
+            .limit(1);
+
+        const explicit = await getExplicitMembership(tx, organizationId, target.id);
+        const grants = await getRoleGrants(tx, organizationId, target.id);
+        const currentRole = explicit?.disabledAt
+            ? null
+            : highestRole([explicit?.role, ...grants.map((grant) => grant.role)]);
+        const nextEffectiveRole = highestRole([
+            input.role,
+            ...grants.map((grant) => grant.role),
+        ]);
+        if (currentRole === "owner" && nextEffectiveRole !== "owner") {
+            const ownerCount = await countEffectiveOwners(tx, organizationId);
+            if (ownerCount <= 1) {
+                throw ApiError.conflict("LAST_OWNER", "不能移除组织中最后一个 Owner");
+            }
+        }
+
         await tx
             .insert(organizationMembers)
             .values({

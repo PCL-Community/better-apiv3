@@ -14,12 +14,8 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { consumeRateLimit, resetLocalRateLimits } from "@/infrastructure/http/rate-limit";
 import { getMetrics, normalizeRoutePath } from "@/infrastructure/metrics";
 import { computeAnnouncementCacheMaxAge } from "@/modules/announcements/queries";
-import {
-    findDuplicateJsonKeys,
-    validateImportedManifest,
-} from "@/modules/publishing/import-validator";
-import { diffPublicOpenApi } from "../../scripts/check-openapi-compat";
 import { beforeEach, describe, expect, it } from "vitest";
+import { diffPublicOpenApi } from "../../scripts/check-openapi-compat";
 
 describe("P5 security & reliability hardening unit tests", () => {
     beforeEach(() => {
@@ -58,6 +54,14 @@ describe("P5 security & reliability hardening unit tests", () => {
                 password: "p@ssword!",
             });
 
+            // Never falls back to plaintext credentials embedded in the endpoint URL.
+            expect(
+                resolveMirrorCredentials({
+                    endpoint: "sftp://legacy:plaintext@mirror.example.com:2222/releases",
+                    credentialsEncrypted: null,
+                }),
+            ).toEqual({ username: "", password: "" });
+
             expect(redactEndpointUrl("ftps://user:secret@ftp.example.com")).toBe(
                 "ftps://ftp.example.com",
             );
@@ -78,80 +82,6 @@ describe("P5 security & reliability hardening unit tests", () => {
             expect(
                 computeAnnouncementCacheMaxAge(new Date("2025-12-31T23:59:59.000Z"), now, 60),
             ).toBe(1);
-        });
-    });
-
-    describe("manifest import strict validator", () => {
-        it("detects duplicate JSON keys at root and nested levels", () => {
-            const dupRoot = findDuplicateJsonKeys("{\"a\": 1, \"b\": 2, \"a\": 3}");
-            expect(dupRoot).toHaveLength(1);
-            expect(dupRoot[0]?.path).toBe("a");
-
-            const dupNested = findDuplicateJsonKeys("{\"assets\":[{\"file_name\":\"a\",\"file_name\":\"b\"}]}");
-            expect(dupNested).toHaveLength(1);
-            expect(dupNested[0]?.path).toBe("assets[0].file_name");
-        });
-
-        it("accepts a valid v2 manifest and rejects security/consistency violations", () => {
-            const valid = JSON.stringify({
-                schema_version: 2,
-                changelog: "## 1.0.0\n- Fixed bug",
-                assets: [
-                    {
-                        file_name: "app.exe",
-                        downloads: [
-                            { url: "https://cdn.example.com/app.exe" },
-                            { url: "https://mirror.example.com/app.exe" },
-                        ],
-                    },
-                ],
-                patch_meta: {
-                    "app.exe": { from: "0.9.0" },
-                },
-            });
-            expect(validateImportedManifest(valid)).toEqual([]);
-
-            // NUL byte
-            expect(validateImportedManifest("{\"assets\":[]}\u0000").length).toBeGreaterThan(0);
-
-            // Non-HTTPS URL, duplicate URL, duplicate file_name, dangling patch_meta, XSS changelog
-            const bad = JSON.stringify({
-                schema_version: 2,
-                changelog: "<script>alert(1)</script>",
-                assets: [
-                    {
-                        file_name: "app.exe",
-                        downloads: [
-                            "http://insecure.example.com/app.exe",
-                            "https://cdn.example.com/app.exe",
-                            "https://cdn.example.com/app.exe",
-                        ],
-                    },
-                    {
-                        file_name: "app.exe",
-                        downloads: [],
-                    },
-                ],
-                patch_meta: {
-                    "missing.exe": { from: "0.9.0" },
-                },
-            });
-            const errors = validateImportedManifest(bad);
-            expect(errors.some((e) => e.message.includes("https://"))).toBe(true);
-            expect(errors.some((e) => e.message.includes("重复的下载地址"))).toBe(true);
-            expect(errors.some((e) => e.message.includes("重复的 file_name"))).toBe(true);
-            expect(errors.some((e) => e.path === "patch_meta.missing.exe")).toBe(true);
-            expect(errors.some((e) => e.path === "changelog")).toBe(true);
-
-            // Oversized changelog (> 100 KiB)
-            const bigChangelog = JSON.stringify({
-                schema_version: 2,
-                changelog: "x".repeat(101 * 1024),
-                assets: [],
-            });
-            expect(
-                validateImportedManifest(bigChangelog).some((e) => e.path === "changelog"),
-            ).toBe(true);
         });
     });
 

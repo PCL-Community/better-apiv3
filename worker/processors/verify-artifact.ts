@@ -25,6 +25,7 @@ export type WorkerJobContext = {
     projectId: string;
     organizationId: string;
     payload: Record<string, unknown>;
+    signal?: AbortSignal;
 };
 
 export async function processVerifyArtifact(
@@ -58,7 +59,9 @@ export async function processVerifyArtifact(
         throw new JobError("ARTIFACT_STAGING_MISSING", "产物缺少 staging 对象", false);
     }
 
+    const stagingBucket = getStagingBucket();
     if (await isCancellationRequested(context)) {
+        await rejectArtifact(artifact.id, "JOB_CANCELLED", stagingBucket, artifact.stagingKey);
         throw new CancelledJobError();
     }
     await updateJobProgress({
@@ -68,7 +71,6 @@ export async function processVerifyArtifact(
         progress: 5,
     });
 
-    const stagingBucket = getStagingBucket();
     const head = await readObjectHead({
         bucket: stagingBucket,
         key: artifact.stagingKey,
@@ -76,16 +78,16 @@ export async function processVerifyArtifact(
     });
     const format = detectArtifactFormat(artifact.fileName, head);
     if (!format) {
-        await rejectArtifact(artifact.id, "FORMAT_UNKNOWN", "无法识别产物格式");
+        await rejectArtifact(artifact.id, "FORMAT_UNKNOWN", stagingBucket, artifact.stagingKey);
         throw new JobError("FORMAT_UNKNOWN", "无法识别产物格式", false);
     }
     const formatError = validateArtifactFormat(target.packageFormat, format);
     if (formatError) {
-        await rejectArtifact(artifact.id, "FORMAT_UNSUPPORTED", formatError);
+        await rejectArtifact(artifact.id, "FORMAT_UNSUPPORTED", stagingBucket, artifact.stagingKey);
         throw new JobError("FORMAT_UNSUPPORTED", formatError, false);
     }
     if (format !== artifact.format) {
-        await rejectArtifact(artifact.id, "FORMAT_MISMATCH", "声明格式与实际格式不一致");
+        await rejectArtifact(artifact.id, "FORMAT_MISMATCH", stagingBucket, artifact.stagingKey);
         throw new JobError("FORMAT_MISMATCH", "声明格式与实际格式不一致", false);
     }
 
@@ -97,7 +99,7 @@ export async function processVerifyArtifact(
         throw new JobError("STAGING_OBJECT_MISSING", "staging 对象不存在", true);
     }
     if (stagingInfo.size !== artifact.declaredSize) {
-        await rejectArtifact(artifact.id, "SIZE_MISMATCH", "实际大小与声明大小不一致");
+        await rejectArtifact(artifact.id, "SIZE_MISMATCH", stagingBucket, artifact.stagingKey);
         throw new JobError("SIZE_MISMATCH", "实际大小与声明大小不一致", false);
     }
 
@@ -123,18 +125,19 @@ export async function processVerifyArtifact(
             generation: context.generation,
             stage: "hashing",
             progress: percent,
-        });
+        }).catch(() => undefined);
     });
     if (hashed.size !== artifact.declaredSize) {
-        await rejectArtifact(artifact.id, "SIZE_MISMATCH", "实际大小与声明大小不一致");
+        await rejectArtifact(artifact.id, "SIZE_MISMATCH", stagingBucket, artifact.stagingKey);
         throw new JobError("SIZE_MISMATCH", "实际大小与声明大小不一致", false);
     }
     if (hashed.sha256 !== artifact.declaredSha256) {
-        await rejectArtifact(artifact.id, "HASH_MISMATCH", "SHA-256 与声明不一致");
+        await rejectArtifact(artifact.id, "HASH_MISMATCH", stagingBucket, artifact.stagingKey);
         throw new JobError("HASH_MISMATCH", "SHA-256 与声明不一致", false);
     }
 
     if (await isCancellationRequested(context)) {
+        await rejectArtifact(artifact.id, "JOB_CANCELLED", stagingBucket, artifact.stagingKey);
         throw new CancelledJobError();
     }
     await updateJobProgress({
@@ -150,6 +153,12 @@ export async function processVerifyArtifact(
     });
     const existing = await headObject({ key: objectKey });
     if (existing && existing.size !== hashed.size) {
+        await rejectArtifact(
+            artifact.id,
+            "PUBLISHED_OBJECT_CONFLICT",
+            stagingBucket,
+            artifact.stagingKey,
+        );
         throw new JobError("PUBLISHED_OBJECT_CONFLICT", "发布区已有同名但大小不同的对象", false);
     }
     if (!existing) {
@@ -160,6 +169,7 @@ export async function processVerifyArtifact(
             contentType: "application/octet-stream",
             contentDisposition: "attachment",
             cacheControl: "public, max-age=31536000, immutable",
+            copySourceIfMatch: stagingInfo.etag ?? undefined,
         });
     }
 
@@ -200,7 +210,7 @@ export async function processVerifyArtifact(
             },
         });
     });
-    await deleteObject({ bucket: stagingBucket, key: artifact.stagingKey });
+    await deleteObject({ bucket: stagingBucket, key: artifact.stagingKey }).catch(() => undefined);
 
     return {
         artifactId: artifact.id,
@@ -210,7 +220,12 @@ export async function processVerifyArtifact(
     };
 }
 
-async function rejectArtifact(id: string, code: string, message: string): Promise<void> {
+async function rejectArtifact(
+    id: string,
+    code: string,
+    stagingBucket: string,
+    stagingKey: string,
+): Promise<void> {
     await getDb()
         .update(artifacts)
         .set({
@@ -219,5 +234,5 @@ async function rejectArtifact(id: string, code: string, message: string): Promis
             updatedAt: new Date(),
         })
         .where(eq(artifacts.id, id));
-    void message;
+    await deleteObject({ bucket: stagingBucket, key: stagingKey }).catch(() => undefined);
 }

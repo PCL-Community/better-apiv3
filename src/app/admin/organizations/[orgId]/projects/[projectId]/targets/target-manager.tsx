@@ -356,11 +356,11 @@ export function TargetManager(
                                     </Text>
                                     {[
                                         "portable",
-                                        "installer",
+                                        "tar-gz",
+                                        "macos-app",
+                                        "macos-dmg",
                                         "deb",
                                         "rpm",
-                                        "appimage",
-                                        "macos-app",
                                     ].map((preset) => (
                                         <button
                                             key={preset}
@@ -370,7 +370,20 @@ export function TargetManager(
                                                 ? "true"
                                                 : undefined}
                                             disabled={pending}
-                                            onClick={() => setPackageName(preset)}
+                                            onClick={() => {
+                                                setPackageName(preset);
+                                                setPatchSupported(
+                                                    ![
+                                                        "tar-gz",
+                                                        "deb",
+                                                        "rpm",
+                                                        "macos-app",
+                                                        "macos-dmg",
+                                                    ].includes(
+                                                        preset,
+                                                    ),
+                                                );
+                                            }}
                                         >
                                             {preset}
                                         </button>

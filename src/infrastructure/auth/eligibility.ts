@@ -1,9 +1,10 @@
 import { type Database, getDb } from "@/infrastructure/db";
 import { accessRules, organizationRoleGrants, type OrgRole } from "@/infrastructure/db/schema";
 import { getEnv } from "@/infrastructure/env";
+import { getLogger } from "@/infrastructure/http/logger";
 import { eq } from "drizzle-orm";
 
-import { githubClient, type GitHubClient } from "./github";
+import { GitHubApiError, githubClient, type GitHubClient } from "./github";
 import { type AccessRule, evaluateRules, teamKey } from "./rules";
 
 export type RoleGrant = {
@@ -71,39 +72,85 @@ async function loadRules(db: Database): Promise<AccessRule[]> {
     return db.select().from(accessRules).where(eq(accessRules.enabled, true));
 }
 
+async function runBounded<T>(
+    items: readonly T[],
+    concurrency: number,
+    worker: (item: T) => Promise<void>,
+): Promise<void> {
+    let cursor = 0;
+    const workers = Array.from(
+        { length: Math.min(concurrency, items.length) },
+        async () => {
+            while (cursor < items.length) {
+                const index = cursor;
+                cursor += 1;
+                await worker(items[index]!);
+            }
+        },
+    );
+    await Promise.all(workers);
+}
+
 async function collectFacts(
     rules: AccessRule[],
     github: GitHubClient,
     token: string,
     githubUserId: string,
     githubLogin: string,
+    whitelisted: boolean,
 ) {
     const orgMemberships = new Map<string, "active" | "pending" | null>();
     const teamMemberships = new Map<string, "active" | "pending" | null>();
 
+    const uniqueOrgs = new Map<string, string>();
+    const uniqueTeams = new Map<string, { org: string; team: string }>();
+
     for (const rule of rules) {
         if (rule.kind === "github_org" && rule.githubOrgSlug) {
             const slug = rule.githubOrgSlug.toLowerCase();
-            if (!orgMemberships.has(slug)) {
-                orgMemberships.set(slug, await github.getOrgMembership(token, rule.githubOrgSlug));
+            if (!uniqueOrgs.has(slug)) {
+                uniqueOrgs.set(slug, rule.githubOrgSlug);
             }
         }
-
         if (rule.kind === "github_team" && rule.githubOrgSlug && rule.githubTeamSlug) {
             const key = teamKey(rule.githubOrgSlug, rule.githubTeamSlug);
-            if (!teamMemberships.has(key)) {
-                teamMemberships.set(
-                    key,
-                    await github.getTeamMembership(
-                        token,
-                        rule.githubOrgSlug,
-                        rule.githubTeamSlug,
-                        githubLogin,
-                    ),
-                );
+            if (!uniqueTeams.has(key)) {
+                uniqueTeams.set(key, { org: rule.githubOrgSlug, team: rule.githubTeamSlug });
             }
         }
     }
+
+    const handleRuleError = (error: unknown, target: string): null => {
+        if (error instanceof GitHubApiError && error.status === 401) {
+            throw error;
+        }
+        if (whitelisted || (
+            error instanceof GitHubApiError && error.status === 403
+        )) {
+            getLogger().warn(
+                { err: error, target, githubUserId },
+                "github access rule lookup failed; treating rule as non-matching",
+            );
+            return null;
+        }
+        throw error;
+    };
+
+    await runBounded([...uniqueOrgs.entries()], 4, async ([slug, originalOrg]) => {
+        try {
+            orgMemberships.set(slug, await github.getOrgMembership(token, originalOrg));
+        } catch (error) {
+            orgMemberships.set(slug, handleRuleError(error, `org:${originalOrg}`));
+        }
+    });
+
+    await runBounded([...uniqueTeams.entries()], 4, async ([key, { org, team }]) => {
+        try {
+            teamMemberships.set(key, await github.getTeamMembership(token, org, team, githubLogin));
+        } catch (error) {
+            teamMemberships.set(key, handleRuleError(error, `team:${org}/${team}`));
+        }
+    });
 
     return { githubUserId, orgMemberships, teamMemberships };
 }
@@ -142,7 +189,14 @@ export async function checkLoginEligibility(
         };
     }
 
-    const facts = await collectFacts(rules, github, input.token, input.githubId, user.login);
+    const facts = await collectFacts(
+        rules,
+        github,
+        input.token,
+        input.githubId,
+        user.login,
+        whitelisted,
+    );
     const { allowedByRules, evaluated } = evaluateRules(rules, facts, env.LOGIN_RULE_COMBINATOR);
 
     const roles: RoleGrant[] = evaluated

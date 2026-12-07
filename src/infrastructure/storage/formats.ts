@@ -3,7 +3,6 @@ import type { ArtifactFormat } from "@/infrastructure/db/schema/enums";
 const singleFileExtensions = new Set([
     ".exe",
     ".msi",
-    ".appimage",
     ".dmg",
     ".pkg",
     ".bin",
@@ -31,7 +30,7 @@ export function detectArtifactFormat(
                 )
             );
         if (isZip) {
-            return "zip_single_file";
+            return "zip";
         }
     }
     if (head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b) {
@@ -39,11 +38,9 @@ export function detectArtifactFormat(
     }
 
     const lower = fileName.toLowerCase();
-    if (lower.endsWith(".zip")) {
-        return "zip_single_file";
-    }
-    if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) {
-        return "tar_gz";
+    // Do not fall back to archive formats by extension alone when magic bytes failed.
+    if (lower.endsWith(".zip") || lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) {
+        return null;
     }
     const extension = lower.slice(lower.lastIndexOf("."));
     if (singleFileExtensions.has(extension)) {
@@ -63,11 +60,11 @@ export function validateArtifactFormat(
     if (!isDirectPackageFormat(packageFormat)) {
         return "deb/rpm 目标属于包仓库，不接受自更新产物";
     }
-    if (packageFormat === "appimage" && format !== "single_file") {
-        return "AppImage 目标必须是 single_file";
+    if (packageFormat === "tar-gz" && format !== "tar_gz") {
+        return "tar-gz 目标必须是 tar_gz";
     }
     if (packageFormat === "macos-app" && format === "single_file") {
-        return "macOS 应用必须是 zip_single_file 或 tar_gz";
+        return "macOS 应用必须是 zip 或 tar_gz";
     }
     if (packageFormat === "portable" && format === "tar_gz") {
         return "portable 目标不支持 tar_gz";
@@ -87,4 +84,42 @@ export function hasBsdiffMagic(head: Uint8Array): boolean {
         head[6] === 0x34 &&
         head[7] === 0x30
     );
+}
+
+function readBsdiffOfft(buf: Uint8Array, offset: number): number | null {
+    // BSDIFF40 uses 64-bit little-endian sign-magnitude integers (offtin).
+    let y = BigInt(buf[offset + 7]! & 0x7f);
+    for (let i = 6; i >= 0; i -= 1) {
+        y = (
+                y << 8n
+            ) | BigInt(buf[offset + i]!);
+    }
+    if ((
+            buf[offset + 7]! & 0x80
+        ) !== 0) {
+        y = -y;
+    }
+    if (y < 0n || y > BigInt(Number.MAX_SAFE_INTEGER)) {
+        return null;
+    }
+    return Number(y);
+}
+
+export type BsdiffHeader = {
+    ctrlLen: number;
+    diffLen: number;
+    newSize: number;
+};
+
+export function parseBsdiffHeader(head: Uint8Array): BsdiffHeader | null {
+    if (head.length < 32 || !hasBsdiffMagic(head)) {
+        return null;
+    }
+    const ctrlLen = readBsdiffOfft(head, 8);
+    const diffLen = readBsdiffOfft(head, 16);
+    const newSize = readBsdiffOfft(head, 24);
+    if (ctrlLen === null || diffLen === null || newSize === null) {
+        return null;
+    }
+    return { ctrlLen, diffLen, newSize };
 }

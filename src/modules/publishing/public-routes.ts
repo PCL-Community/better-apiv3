@@ -1,5 +1,4 @@
 import { archValues, deliveryValues, platformValues } from "@/infrastructure/db/schema/enums";
-import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
@@ -7,7 +6,6 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { createHash } from "node:crypto";
 
-import { parseManifestBytes, projectLegacyManifest } from "./compat";
 import {
     getPublicManifest,
     getPublicManifestObject,
@@ -27,18 +25,12 @@ const PublicParamsSchema = z.object({
     project: z.string().min(1).max(63),
 });
 
-const manifestQuerySchema = z
-    .object({
-        platform: z.enum(platformValues),
-        arch: z.enum(archValues),
-        package_format: packageSchema.optional(),
-        package: packageSchema.optional(),
-        delivery: z.enum(deliveryValues).optional(),
-    })
-    .refine((value) => Boolean(value.package_format ?? value.package), {
-        message: "package_format 必填",
-        path: ["package_format"],
-    });
+const manifestQuerySchema = z.object({
+    platform: z.enum(platformValues),
+    arch: z.enum(archValues),
+    package_format: packageSchema,
+    delivery: z.enum(deliveryValues).optional(),
+});
 
 const updateRoute = createRoute({
     method: "get",
@@ -76,27 +68,6 @@ const manifestObjectRoute = createRoute({
         200: {
             description: "清单或签名原始字节",
             content: { "application/octet-stream": { schema: z.string() } },
-        },
-        ...errorResponses,
-    },
-});
-
-const compatRoute = createRoute({
-    method: "get",
-    path: "/{org}/{project}/compat/updates/{channel}",
-    tags: ["Compatibility"],
-    operationId: "getLegacyUpdateManifest",
-    summary: "获取无签名的 APIv2 兼容清单投影",
-    request: {
-        params: PublicParamsSchema.extend({
-            channel: z.string().min(1).max(63),
-        }),
-        query: manifestQuerySchema,
-    },
-    responses: {
-        200: {
-            description: "兼容清单",
-            content: { "application/json": { schema: z.record(z.string(), z.unknown()) } },
         },
         ...errorResponses,
     },
@@ -170,9 +141,7 @@ export function createPublishingPublicRoutes() {
                     channel,
                     platform: query.platform,
                     arch: query.arch,
-                    packageFormat: (
-                        query.package_format ?? query.package
-                    )!,
+                    packageFormat: query.package_format,
                     delivery: query.delivery ?? null,
                 });
                 const manifestPath = `/v3/${org}/${project}/manifests/${publication.sha256}.json`;
@@ -222,46 +191,6 @@ export function createPublishingPublicRoutes() {
                     headers.warning = "110 - \"Response is Stale\"";
                 }
                 return c.body(object.bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
-
-    app.openapi(
-        compatRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                if (!getEnv().ENABLE_COMPAT_PROJECTION) {
-                    throw ApiError.notFound("COMPAT_DISABLED", "兼容投影未开启");
-                }
-                const params = c.req.param();
-                const parsedQuery = manifestQuerySchema.safeParse(c.req.query());
-                if (!parsedQuery.success) {
-                    throw ApiError.badRequest("VALIDATION_ERROR", "查询参数不合法");
-                }
-                const query = parsedQuery.data;
-                const publication = await getPublicManifest({
-                    org: params.org!,
-                    project: params.project!,
-                    channel: params.channel!,
-                    platform: query.platform,
-                    arch: query.arch,
-                    packageFormat: (
-                        query.package_format ?? query.package
-                    )!,
-                    delivery: query.delivery ?? null,
-                });
-                const headers: Record<string, string> = {
-                    "cache-control": "public, max-age=60, stale-while-revalidate=30",
-                    "x-compat-projection": "unsigned",
-                };
-                if (publication.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.json(
-                    projectLegacyManifest(parseManifestBytes(publication.bytes)),
-                    200,
-                    headers,
-                );
             }
         ) as never,
     );

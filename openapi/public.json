@@ -1,1885 +1,1700 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "better-apiv3 Public API",
-    "version": "3.0.0",
-    "description": "项目清单、公告与大厅状态的公共只读接口。"
-  },
-  "security": [],
-  "tags": [
-    {
-      "name": "System",
-      "description": "服务状态与基础信息。"
+    "openapi": "3.1.0",
+    "info": {
+        "title": "better-apiv3 Public API",
+        "version": "3.0.0",
+        "description": "项目清单、公告与大厅状态的公共只读接口。"
     },
-    {
-      "name": "Projects",
-      "description": "公开项目元数据。"
-    },
-    {
-      "name": "Announcements",
-      "description": "公告与语言回退。"
-    },
-    {
-      "name": "Lobby",
-      "description": "大厅状态与服务心跳。"
-    },
-    {
-      "name": "Manifests",
-      "description": "更新清单与不可变清单对象。"
-    }
-  ],
-  "components": {
-    "schemas": {
-      "PublicProject": {
-        "type": "object",
-        "properties": {
-          "organization": {
-            "type": "object",
-            "properties": {
-              "slug": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "slug",
-              "name"
-            ]
-          },
-          "project": {
-            "type": "object",
-            "properties": {
-              "slug": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "defaultLocale": {
-                "type": "string"
-              },
-              "supportedLocales": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "slug",
-              "name",
-              "defaultLocale",
-              "supportedLocales"
-            ]
-          },
-          "channels": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "slug": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "slug",
-                "name"
-              ]
-            }
-          },
-          "targets": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "platform": {
-                  "type": "string",
-                  "enum": [
-                    "windows",
-                    "linux",
-                    "macos"
-                  ]
-                },
-                "arch": {
-                  "type": "string",
-                  "enum": [
-                    "x64",
-                    "arm64",
-                    "universal"
-                  ]
-                },
-                "packageFormat": {
-                  "type": "string"
-                },
-                "delivery": {
-                  "type": "string",
-                  "enum": [
-                    "direct",
-                    "package_repo"
-                  ]
-                },
-                "patchSupported": {
-                  "type": "boolean"
-                },
-                "label": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "platform",
-                "arch",
-                "packageFormat",
-                "delivery",
-                "patchSupported",
-                "label"
-              ]
-            }
-          }
+    "security": [],
+    "tags": [
+        {
+            "name": "System",
+            "description": "服务状态与基础信息。"
         },
-        "required": [
-          "organization",
-          "project",
-          "channels",
-          "targets"
-        ]
-      },
-      "Problem": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "instance": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "path",
-                "message"
-              ]
-            }
-          }
+        {
+            "name": "Projects",
+            "description": "公开项目元数据。"
         },
-        "required": [
-          "type",
-          "title",
-          "status",
-          "code"
-        ]
-      },
-      "PublicAnnouncementList": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicAnnouncement"
-            }
-          },
-          "nextCursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "requestedLocale": {
-            "type": "string"
-          }
+        {
+            "name": "Announcements",
+            "description": "公告与语言回退。"
         },
-        "required": [
-          "items",
-          "nextCursor",
-          "requestedLocale"
-        ]
-      },
-      "PublicAnnouncement": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
-            "type": "string"
-          },
-          "bodyMarkdown": {
-            "type": "string"
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AnnouncementAction"
-            }
-          },
-          "locale": {
-            "type": "string"
-          },
-          "fallbackUsed": {
-            "type": "boolean"
-          },
-          "availableLocales": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "pinned": {
-            "type": "boolean"
-          }
+        {
+            "name": "Lobby",
+            "description": "大厅状态与服务心跳。"
         },
-        "required": [
-          "id",
-          "title",
-          "bodyMarkdown",
-          "actions",
-          "locale",
-          "fallbackUsed",
-          "availableLocales",
-          "publishedAt",
-          "pinned"
-        ]
-      },
-      "AnnouncementAction": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 40
-          },
-          "url": {
-            "type": "string",
-            "format": "uri"
-          }
-        },
-        "required": [
-          "label",
-          "url"
-        ]
-      },
-      "PublicAnnouncementDetail": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/PublicAnnouncement"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "requestedLocale": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "requestedLocale"
-            ]
-          }
-        ]
-      },
-      "PublicLobbyStatus": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/LobbyStatus"
-          },
-          "observedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "validUntil": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "degradedReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "services": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicLobbyService"
-            }
-          }
-        },
-        "required": [
-          "status",
-          "observedAt",
-          "validUntil",
-          "degradedReason",
-          "services"
-        ]
-      },
-      "LobbyStatus": {
-        "type": "string",
-        "enum": [
-          "operational",
-          "degraded",
-          "unavailable",
-          "maintenance",
-          "unknown"
-        ]
-      },
-      "PublicLobbyService": {
-        "type": "object",
-        "properties": {
-          "slug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "critical": {
-            "type": "boolean"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "operational",
-              "degraded",
-              "unavailable",
-              "maintenance",
-              "unknown"
-            ]
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "observedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "validUntil": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "slug",
-          "name",
-          "critical",
-          "status",
-          "reason",
-          "observedAt",
-          "validUntil"
-        ]
-      },
-      "LobbyHeartbeatReceipt": {
-        "type": "object",
-        "properties": {
-          "observedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "validUntil": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "observedAt",
-          "validUntil"
-        ]
-      },
-      "LobbyHeartbeat": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/HeartbeatStatus"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 200
-          }
-        },
-        "required": [
-          "status"
-        ]
-      },
-      "HeartbeatStatus": {
-        "type": "string",
-        "enum": [
-          "operational",
-          "degraded",
-          "unavailable"
-        ]
-      }
-    },
-    "parameters": {}
-  },
-  "paths": {
-    "/v3/health": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "operationId": "getPublicHealth",
-        "summary": "公共 API 健康检查",
-        "responses": {
-          "200": {
-            "description": "服务正常",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ok"
-                      ]
-                    },
-                    "time": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "time"
-                  ]
-                }
-              }
-            }
-          }
+        {
+            "name": "Manifests",
+            "description": "更新清单与不可变清单对象。"
         }
-      }
-    },
-    "/v3/ready": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "operationId": "getPublicReadiness",
-        "summary": "公共 API 就绪探针",
-        "responses": {
-          "200": {
-            "description": "所有必需依赖就绪",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ready",
-                        "degraded"
-                      ]
+    ],
+    "components": {
+        "schemas": {
+            "PublicProject": {
+                "type": "object",
+                "properties": {
+                    "organization": {
+                        "type": "object",
+                        "properties": {
+                            "slug": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "slug",
+                            "name"
+                        ]
                     },
-                    "checks": {
-                      "type": "object",
-                      "properties": {
-                        "postgres": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "error"
-                          ]
+                    "project": {
+                        "type": "object",
+                        "properties": {
+                            "slug": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "defaultLocale": {
+                                "type": "string"
+                            },
+                            "supportedLocales": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
                         },
-                        "redis": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "skipped",
-                            "error"
-                          ]
-                        },
-                        "storage": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "skipped",
-                            "error"
-                          ]
+                        "required": [
+                            "slug",
+                            "name",
+                            "defaultLocale",
+                            "supportedLocales"
+                        ]
+                    },
+                    "channels": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "slug": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "slug",
+                                "name"
+                            ]
                         }
-                      },
-                      "required": [
-                        "postgres",
-                        "redis",
-                        "storage"
-                      ]
                     },
-                    "time": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "checks",
-                    "time"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "部分依赖不可用",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ready",
-                        "degraded"
-                      ]
-                    },
-                    "checks": {
-                      "type": "object",
-                      "properties": {
-                        "postgres": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "error"
-                          ]
-                        },
-                        "redis": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "skipped",
-                            "error"
-                          ]
-                        },
-                        "storage": {
-                          "type": "string",
-                          "enum": [
-                            "ok",
-                            "skipped",
-                            "error"
-                          ]
+                    "targets": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "platform": {
+                                    "type": "string",
+                                    "enum": [
+                                        "windows",
+                                        "linux",
+                                        "macos"
+                                    ]
+                                },
+                                "arch": {
+                                    "type": "string",
+                                    "enum": [
+                                        "x64",
+                                        "arm64",
+                                        "universal"
+                                    ]
+                                },
+                                "packageFormat": {
+                                    "type": "string"
+                                },
+                                "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                        "direct",
+                                        "package_repo"
+                                    ]
+                                },
+                                "patchSupported": {
+                                    "type": "boolean"
+                                },
+                                "label": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "platform",
+                                "arch",
+                                "packageFormat",
+                                "delivery",
+                                "patchSupported",
+                                "label"
+                            ]
                         }
-                      },
-                      "required": [
-                        "postgres",
-                        "redis",
-                        "storage"
-                      ]
-                    },
-                    "time": {
-                      "type": "string",
-                      "format": "date-time"
                     }
-                  },
-                  "required": [
+                },
+                "required": [
+                    "organization",
+                    "project",
+                    "channels",
+                    "targets"
+                ]
+            },
+            "Problem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer"
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "instance": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {
+                                    "type": "string"
+                                },
+                                "message": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "path",
+                                "message"
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
                     "status",
-                    "checks",
-                    "time"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}": {
-      "get": {
-        "tags": [
-          "Projects"
-        ],
-        "operationId": "getPublicProject",
-        "summary": "获取公开项目元数据",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
+                    "code"
+                ]
             },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "项目元数据",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicProject"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/updates/{channel}": {
-      "get": {
-        "tags": [
-          "Manifests"
-        ],
-        "operationId": "getProjectUpdateManifest",
-        "summary": "获取频道更新清单",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "channel",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "windows",
-                "linux",
-                "macos"
-              ]
-            },
-            "required": true,
-            "name": "platform",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "x64",
-                "arm64",
-                "universal"
-              ]
-            },
-            "required": true,
-            "name": "arch",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
-            },
-            "required": false,
-            "name": "package_format",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
-            },
-            "required": false,
-            "name": "package",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "direct",
-                "package_repo"
-              ]
-            },
-            "required": false,
-            "name": "delivery",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "签名更新清单原始字节",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {}
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/manifests/{file}": {
-      "get": {
-        "tags": [
-          "Manifests"
-        ],
-        "operationId": "getProjectManifestObject",
-        "summary": "获取不可变清单或签名对象",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}\\.json(?:\\.mldsa|\\.rsa)?$"
-            },
-            "required": true,
-            "name": "file",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "清单或签名原始字节",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/compat/updates/{channel}": {
-      "get": {
-        "tags": [
-          "Compatibility"
-        ],
-        "operationId": "getLegacyUpdateManifest",
-        "summary": "获取无签名的 APIv2 兼容清单投影",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "channel",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "windows",
-                "linux",
-                "macos"
-              ]
-            },
-            "required": true,
-            "name": "platform",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "x64",
-                "arm64",
-                "universal"
-              ]
-            },
-            "required": true,
-            "name": "arch",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
-            },
-            "required": false,
-            "name": "package_format",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
-            },
-            "required": false,
-            "name": "package",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "direct",
-                "package_repo"
-              ]
-            },
-            "required": false,
-            "name": "delivery",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "兼容清单",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {}
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/releases/{releaseId}/notes": {
-      "get": {
-        "tags": [
-          "Releases"
-        ],
-        "operationId": "getPublicReleaseNotes",
-        "summary": "获取本地化发布说明",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "releaseId",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 16
-            },
-            "required": false,
-            "name": "locale",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "发布说明",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "releaseId": {
-                      "type": "string",
-                      "format": "uuid"
+            "PublicAnnouncementList": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PublicAnnouncement"
+                        }
                     },
-                    "version": {
-                      "type": "string"
-                    },
-                    "versionCode": {
-                      "type": "integer"
+                    "nextCursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     },
                     "requestedLocale": {
-                      "type": "string"
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "items",
+                    "nextCursor",
+                    "requestedLocale"
+                ]
+            },
+            "PublicAnnouncement": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "bodyMarkdown": {
+                        "type": "string"
+                    },
+                    "actions": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AnnouncementAction"
+                        }
                     },
                     "locale": {
-                      "type": "string"
+                        "type": "string"
                     },
                     "fallbackUsed": {
-                      "type": "boolean"
+                        "type": "boolean"
                     },
                     "availableLocales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     },
-                    "notesMarkdown": {
-                      "type": "string"
+                    "publishedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "pinned": {
+                        "type": "boolean"
                     }
-                  },
-                  "required": [
-                    "releaseId",
-                    "version",
-                    "versionCode",
-                    "requestedLocale",
+                },
+                "required": [
+                    "id",
+                    "title",
+                    "bodyMarkdown",
+                    "actions",
                     "locale",
                     "fallbackUsed",
                     "availableLocales",
-                    "notesMarkdown"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/announcements": {
-      "get": {
-        "tags": [
-          "Announcements"
-        ],
-        "operationId": "listPublicAnnouncements",
-        "summary": "列出当前公开公告",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
+                    "publishedAt",
+                    "pinned"
+                ]
             },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
+            "AnnouncementAction": {
+                "type": "object",
+                "properties": {
+                    "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                    },
+                    "url": {
+                        "type": "string",
+                        "format": "uri"
+                    }
+                },
+                "required": [
+                    "label",
+                    "url"
+                ]
             },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "maxLength": 35
+            "PublicAnnouncementDetail": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/PublicAnnouncement"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "requestedLocale": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "requestedLocale"
+                        ]
+                    }
+                ]
             },
-            "required": false,
-            "name": "locale",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63,
-              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+            "PublicLobbyStatus": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "$ref": "#/components/schemas/LobbyStatus"
+                    },
+                    "observedAt": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "validUntil": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "degradedReason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "services": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PublicLobbyService"
+                        }
+                    }
+                },
+                "required": [
+                    "status",
+                    "observedAt",
+                    "validUntil",
+                    "degradedReason",
+                    "services"
+                ]
             },
-            "required": false,
-            "name": "channel",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "windows",
-                "linux",
-                "macos"
-              ]
+            "LobbyStatus": {
+                "type": "string",
+                "enum": [
+                    "operational",
+                    "degraded",
+                    "unavailable",
+                    "maintenance",
+                    "unknown"
+                ]
             },
-            "required": false,
-            "name": "platform",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+            "PublicLobbyService": {
+                "type": "object",
+                "properties": {
+                    "slug": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "critical": {
+                        "type": "boolean"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "operational",
+                            "degraded",
+                            "unavailable",
+                            "maintenance",
+                            "unknown"
+                        ]
+                    },
+                    "reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "observedAt": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "validUntil": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "slug",
+                    "name",
+                    "critical",
+                    "status",
+                    "reason",
+                    "observedAt",
+                    "validUntil"
+                ]
             },
-            "required": false,
-            "name": "package",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "maxLength": 512
+            "LobbyHeartbeatReceipt": {
+                "type": "object",
+                "properties": {
+                    "observedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "validUntil": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "observedAt",
+                    "validUntil"
+                ]
             },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50,
-              "default": 20
+            "LobbyHeartbeat": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "$ref": "#/components/schemas/HeartbeatStatus"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "status"
+                ]
             },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "公告列表",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicAnnouncementList"
-                }
-              }
+            "HeartbeatStatus": {
+                "type": "string",
+                "enum": [
+                    "operational",
+                    "degraded",
+                    "unavailable"
+                ]
             }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/announcements/{announcementId}": {
-      "get": {
-        "tags": [
-          "Announcements"
-        ],
-        "operationId": "getPublicAnnouncement",
-        "summary": "获取单条公开公告",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "announcementId",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "maxLength": 35
-            },
-            "required": false,
-            "name": "locale",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "公告详情",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicAnnouncementDetail"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/lobby/status": {
-      "get": {
-        "tags": [
-          "Lobby"
-        ],
-        "operationId": "getPublicLobbyStatus",
-        "summary": "获取项目大厅聚合状态",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "大厅状态",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicLobbyStatus"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v3/{org}/{project}/lobby/services/{serviceSlug}/heartbeat": {
-      "post": {
-        "tags": [
-          "Lobby"
-        ],
-        "operationId": "submitLobbyHeartbeat",
-        "summary": "提交大厅服务心跳",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "org",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63
-            },
-            "required": true,
-            "name": "project",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 63,
-              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-            },
-            "required": true,
-            "name": "serviceSlug",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LobbyHeartbeat"
-              }
-            }
-          }
         },
-        "responses": {
-          "200": {
-            "description": "心跳已接收",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LobbyHeartbeatReceipt"
+        "parameters": {}
+    },
+    "paths": {
+        "/v3/health": {
+            "get": {
+                "tags": [
+                    "System"
+                ],
+                "operationId": "getPublicHealth",
+                "summary": "公共 API 健康检查",
+                "responses": {
+                    "200": {
+                        "description": "服务正常",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "ok"
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "time"
+                                    ]
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "400": {
-            "description": "请求参数不合法",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/ready": {
+            "get": {
+                "tags": [
+                    "System"
+                ],
+                "operationId": "getPublicReadiness",
+                "summary": "公共 API 就绪探针",
+                "responses": {
+                    "200": {
+                        "description": "所有必需依赖就绪",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "ready",
+                                                "degraded"
+                                            ]
+                                        },
+                                        "checks": {
+                                            "type": "object",
+                                            "properties": {
+                                                "postgres": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "error"
+                                                    ]
+                                                },
+                                                "redis": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "skipped",
+                                                        "error"
+                                                    ]
+                                                },
+                                                "storage": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "skipped",
+                                                        "error"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "postgres",
+                                                "redis",
+                                                "storage"
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "checks",
+                                        "time"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "部分依赖不可用",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "ready",
+                                                "degraded"
+                                            ]
+                                        },
+                                        "checks": {
+                                            "type": "object",
+                                            "properties": {
+                                                "postgres": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "error"
+                                                    ]
+                                                },
+                                                "redis": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "skipped",
+                                                        "error"
+                                                    ]
+                                                },
+                                                "storage": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ok",
+                                                        "skipped",
+                                                        "error"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "postgres",
+                                                "redis",
+                                                "storage"
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "checks",
+                                        "time"
+                                    ]
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "401": {
-            "description": "未登录或会话已过期",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}": {
+            "get": {
+                "tags": [
+                    "Projects"
+                ],
+                "operationId": "getPublicProject",
+                "summary": "获取公开项目元数据",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "项目元数据",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PublicProject"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "403": {
-            "description": "权限不足",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}/updates/{channel}": {
+            "get": {
+                "tags": [
+                    "Manifests"
+                ],
+                "operationId": "getProjectUpdateManifest",
+                "summary": "获取频道更新清单",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "channel",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "windows",
+                                "linux",
+                                "macos"
+                            ]
+                        },
+                        "required": true,
+                        "name": "platform",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "x64",
+                                "arm64",
+                                "universal"
+                            ]
+                        },
+                        "required": true,
+                        "name": "arch",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32,
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                        },
+                        "required": true,
+                        "name": "package_format",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "direct",
+                                "package_repo"
+                            ]
+                        },
+                        "required": false,
+                        "name": "delivery",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "签名更新清单原始字节",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "404": {
-            "description": "资源不存在",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}/manifests/{file}": {
+            "get": {
+                "tags": [
+                    "Manifests"
+                ],
+                "operationId": "getProjectManifestObject",
+                "summary": "获取不可变清单或签名对象",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}\\.json(?:\\.mldsa|\\.rsa)?$"
+                        },
+                        "required": true,
+                        "name": "file",
+                        "in": "path"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "清单或签名原始字节",
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "409": {
-            "description": "状态冲突",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}/releases/{releaseId}/notes": {
+            "get": {
+                "tags": [
+                    "Releases"
+                ],
+                "operationId": "getPublicReleaseNotes",
+                "summary": "获取本地化发布说明",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true,
+                        "name": "releaseId",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 2,
+                            "maxLength": 16
+                        },
+                        "required": false,
+                        "name": "locale",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "发布说明",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "releaseId": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                        },
+                                        "version": {
+                                            "type": "string"
+                                        },
+                                        "versionCode": {
+                                            "type": "integer"
+                                        },
+                                        "requestedLocale": {
+                                            "type": "string"
+                                        },
+                                        "locale": {
+                                            "type": "string"
+                                        },
+                                        "fallbackUsed": {
+                                            "type": "boolean"
+                                        },
+                                        "availableLocales": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "notesMarkdown": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "releaseId",
+                                        "version",
+                                        "versionCode",
+                                        "requestedLocale",
+                                        "locale",
+                                        "fallbackUsed",
+                                        "availableLocales",
+                                        "notesMarkdown"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "429": {
-            "description": "请求过于频繁",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}/announcements": {
+            "get": {
+                "tags": [
+                    "Announcements"
+                ],
+                "operationId": "listPublicAnnouncements",
+                "summary": "列出当前公开公告",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 35
+                        },
+                        "required": false,
+                        "name": "locale",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63,
+                            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                        },
+                        "required": false,
+                        "name": "channel",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "windows",
+                                "linux",
+                                "macos"
+                            ]
+                        },
+                        "required": false,
+                        "name": "platform",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32,
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                        },
+                        "required": false,
+                        "name": "package",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 512
+                        },
+                        "required": false,
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 50,
+                            "default": 20
+                        },
+                        "required": false,
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "公告列表",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PublicAnnouncementList"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          },
-          "503": {
-            "description": "依赖服务暂时不可用",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+        },
+        "/v3/{org}/{project}/announcements/{announcementId}": {
+            "get": {
+                "tags": [
+                    "Announcements"
+                ],
+                "operationId": "getPublicAnnouncement",
+                "summary": "获取单条公开公告",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true,
+                        "name": "announcementId",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 35
+                        },
+                        "required": false,
+                        "name": "locale",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "公告详情",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PublicAnnouncementDetail"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          }
+        },
+        "/v3/{org}/{project}/lobby/status": {
+            "get": {
+                "tags": [
+                    "Lobby"
+                ],
+                "operationId": "getPublicLobbyStatus",
+                "summary": "获取项目大厅聚合状态",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "大厅状态",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PublicLobbyStatus"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v3/{org}/{project}/lobby/services/{serviceSlug}/heartbeat": {
+            "post": {
+                "tags": [
+                    "Lobby"
+                ],
+                "operationId": "submitLobbyHeartbeat",
+                "summary": "提交大厅服务心跳",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "org",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        },
+                        "required": true,
+                        "name": "project",
+                        "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63,
+                            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                        },
+                        "required": true,
+                        "name": "serviceSlug",
+                        "in": "path"
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LobbyHeartbeat"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "心跳已接收",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LobbyHeartbeatReceipt"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数不合法",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "资源不存在",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "请求过于频繁",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "依赖服务暂时不可用",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-      }
-    }
-  },
-  "webhooks": {}
+    },
+    "webhooks": {}
 }

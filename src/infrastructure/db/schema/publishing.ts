@@ -18,7 +18,6 @@ import {
 import { user } from "./auth";
 import {
     deploymentKindValues,
-    manifestImportStateValues,
     preparationKindValues,
     preparationStateValues,
     publicationKindValues,
@@ -38,7 +37,6 @@ export const publicationState = pgEnum("publication_state", publicationStateValu
 export const publicationSource = pgEnum("publication_source", publicationSourceValues);
 export const deploymentKind = pgEnum("deployment_kind", deploymentKindValues);
 export const signingKeyState = pgEnum("signing_key_state", signingKeyStateValues);
-export const manifestImportState = pgEnum("manifest_import_state", manifestImportStateValues);
 
 const sha256Check = (column: AnyPgColumn) =>
     sql`${column}
@@ -150,6 +148,7 @@ export const releasePreparations = pgTable(
             <>
             'deployed'`),
         index("release_preparations_project_state_idx").on(table.projectId, table.state),
+        index("release_preparations_channel_created_idx").on(table.channelId, table.createdAt),
         foreignKeyProjects(table, "release_preparations_project_fk"),
         foreignKeyChannels(table, "release_preparations_channel_fk"),
         check("release_preparations_sequence_positive", sql`${table.deploymentSequence}
@@ -172,10 +171,10 @@ export const deployments = pgTable(
         channelId: uuid("channel_id")
             .notNull()
             .references(() => channels.id, { onDelete: "cascade" }),
-        releaseId: uuid("release_id").references(() => releases.id, { onDelete: "restrict" }),
+        releaseId: uuid("release_id").references(() => releases.id, { onDelete: "no action" }),
         preparationId: uuid("preparation_id")
             .notNull()
-            .references(() => releasePreparations.id, { onDelete: "restrict" }),
+            .references(() => releasePreparations.id, { onDelete: "no action" }),
         kind: deploymentKind("kind").default("release").notNull(),
         sequence: integer("sequence").notNull(),
         createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
@@ -189,6 +188,7 @@ export const deployments = pgTable(
             .where(sql`${table.releaseId}
             IS NOT NULL`),
         index("deployments_project_created_idx").on(table.projectId, table.createdAt, table.id),
+        index("deployments_release_idx").on(table.releaseId),
         foreignKeyProjects(table, "deployments_project_fk"),
         foreignKeyChannels(table, "deployments_channel_fk"),
         check("deployments_sequence_positive", sql`${table.sequence}
@@ -221,7 +221,7 @@ export const manifestPublications = pgTable(
             .references(() => channels.id, { onDelete: "cascade" }),
         targetId: uuid("target_id")
             .notNull()
-            .references(() => projectTargets.id, { onDelete: "restrict" }),
+            .references(() => projectTargets.id, { onDelete: "no action" }),
         releaseId: uuid("release_id").references(() => releases.id, { onDelete: "set null" }),
         preparationId: uuid("preparation_id")
             .notNull()
@@ -230,7 +230,7 @@ export const manifestPublications = pgTable(
             onDelete: "set null",
         }),
         kind: publicationKind("kind").default("release").notNull(),
-        schemaVersion: integer("schema_version").default(2).notNull(),
+        schemaVersion: integer("schema_version").default(1).notNull(),
         publicationSequence: integer("publication_sequence").notNull(),
         objectKey: text("object_key").notNull(),
         sha256: text("sha256").notNull(),
@@ -257,12 +257,15 @@ export const manifestPublications = pgTable(
         ),
         index("manifest_publications_sha_idx").on(table.sha256),
         index("manifest_publications_project_state_idx").on(table.projectId, table.state),
+        index("manifest_publications_preparation_idx").on(table.preparationId),
+        index("manifest_publications_deployment_idx").on(table.deploymentId),
+        index("manifest_publications_expires_idx").on(table.state, table.expiresAt),
         foreignKeyProjects(table, "manifest_publications_project_fk"),
         foreignKeyChannels(table, "manifest_publications_channel_fk"),
         check("manifest_publications_sequence_positive", sql`${table.publicationSequence}
         > 0`),
         check("manifest_publications_schema_version", sql`${table.schemaVersion}
-        = 2`),
+        = 1`),
         check("manifest_publications_sha256", sha256Check(table.sha256)),
     ],
 );
@@ -278,7 +281,7 @@ export const channelManifestPointers = pgTable(
             .references(() => projectTargets.id, { onDelete: "cascade" }),
         publicationId: uuid("publication_id")
             .notNull()
-            .references(() => manifestPublications.id, { onDelete: "restrict" }),
+            .references(() => manifestPublications.id, { onDelete: "no action" }),
         updatedAt: timestampColumn("updated_at").defaultNow().notNull(),
     },
     (table) => [
@@ -301,11 +304,11 @@ export const withdrawals = pgTable(
             .references(() => deployments.id, { onDelete: "cascade" }),
         replacementDeploymentId: uuid("replacement_deployment_id").references(
             (): AnyPgColumn => deployments.id,
-            { onDelete: "set null" },
+            { onDelete: "cascade" },
         ),
         pausePreparationId: uuid("pause_preparation_id").references(
             () => releasePreparations.id,
-            { onDelete: "set null" },
+            { onDelete: "cascade" },
         ),
         reason: text("reason").notNull(),
         createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
@@ -375,31 +378,6 @@ export const releaseNotes = pgTable(
     ],
 );
 
-export const manifestImports = pgTable(
-    "manifest_imports",
-    {
-        id: uuid("id").defaultRandom().primaryKey(),
-        organizationId: uuid("organization_id").notNull(),
-        projectId: uuid("project_id").notNull(),
-        channelId: uuid("channel_id").references(() => channels.id, { onDelete: "set null" }),
-        targetId: uuid("target_id").references(() => projectTargets.id, { onDelete: "set null" }),
-        sha256: text("sha256").notNull(),
-        objectKey: text("object_key").notNull(),
-        state: manifestImportState("state").notNull(),
-        errors: jsonb("errors").$type<Array<{
-            path: string;
-            message: string
-        }>>().default([]).notNull(),
-        createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
-        createdAt: timestampColumn("created_at").defaultNow().notNull(),
-    },
-    (table) => [
-        uniqueIndex("manifest_imports_project_sha_idx").on(table.projectId, table.sha256),
-        foreignKeyProjects(table, "manifest_imports_project_fk"),
-        check("manifest_imports_sha256", sha256Check(table.sha256)),
-    ],
-);
-
 export type SigningKey = typeof signingKeys.$inferSelect;
 export type ReleasePreparation = typeof releasePreparations.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
@@ -408,4 +386,3 @@ export type ChannelManifestPointer = typeof channelManifestPointers.$inferSelect
 export type Withdrawal = typeof withdrawals.$inferSelect;
 export type ObjectSignature = typeof objectSignatures.$inferSelect;
 export type ReleaseNote = typeof releaseNotes.$inferSelect;
-export type ManifestImport = typeof manifestImports.$inferSelect;

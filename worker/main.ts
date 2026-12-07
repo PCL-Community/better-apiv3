@@ -8,6 +8,7 @@ import {
     completeJob,
     failJob,
     heartbeatJob,
+    isCancellationRequested,
     markJobCancelled,
     recoverStaleJobs,
     releaseDispatch,
@@ -48,72 +49,88 @@ function isMetricsAuthorized(authHeader: string | undefined, expectedToken: stri
 }
 
 function startMetricsServer(port: number, connection: IORedis): Server {
-    const server = createServer(async (req, res) => {
-        const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    const server = createServer((req, res) => {
+        void (
+            async () => {
+                const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
 
-        if (pathname === "/healthz") {
-            res.writeHead(200, {
-                "content-type": "application/json",
-                "cache-control": "no-store",
-            });
-            res.end(JSON.stringify({ status: "ok", workerId, time: new Date().toISOString() }));
-            return;
-        }
+                if (pathname === "/healthz") {
+                    res.writeHead(200, {
+                        "content-type": "application/json",
+                        "cache-control": "no-store",
+                    });
+                    res.end(JSON.stringify({
+                        status: "ok",
+                        workerId,
+                        time: new Date().toISOString(),
+                    }));
+                    return;
+                }
 
-        if (pathname === "/readyz") {
-            let postgres: "ok" | "error" = "ok";
-            try {
-                await getDb().execute(sql`SELECT 1`);
-            } catch {
-                postgres = "error";
+                if (pathname === "/readyz") {
+                    let postgres: "ok" | "error" = "ok";
+                    try {
+                        await getDb().execute(sql`SELECT 1`);
+                    } catch {
+                        postgres = "error";
+                    }
+                    let redis: "ok" | "error" = "ok";
+                    try {
+                        await connection.ping();
+                    } catch {
+                        redis = "error";
+                    }
+                    const ready = postgres === "ok" && redis === "ok";
+                    res.writeHead(ready
+                        ? 200
+                        : 503, {
+                        "content-type": "application/json",
+                        "cache-control": "no-store",
+                    });
+                    res.end(
+                        JSON.stringify({
+                            status: ready
+                                ? "ready"
+                                : "degraded",
+                            checks: { postgres, redis },
+                            workerId,
+                            time: new Date().toISOString(),
+                        }),
+                    );
+                    return;
+                }
+
+                if (pathname === "/metrics") {
+                    const token = getEnv().INTERNAL_METRICS_TOKEN;
+                    if (token && !isMetricsAuthorized(req.headers.authorization, token)) {
+                        res.writeHead(401, {
+                            "content-type": "text/plain",
+                            "cache-control": "no-store",
+                            "www-authenticate": "Bearer realm=\"metrics\"",
+                        });
+                        res.end("Unauthorized");
+                        return;
+                    }
+                    res.writeHead(200, {
+                        "content-type": "text/plain; version=0.0.4; charset=utf-8",
+                        "cache-control": "no-store",
+                    });
+                    res.end(getMetrics().render());
+                    return;
+                }
+
+                res.writeHead(404, { "content-type": "text/plain" });
+                res.end("Not Found");
             }
-            let redis: "ok" | "error" = "ok";
-            try {
-                await connection.ping();
-            } catch {
-                redis = "error";
+        )().catch((error) => {
+            logger.error({ err: error, url: req.url }, "worker observability request error");
+            if (!res.headersSent) {
+                res.writeHead(500, { "content-type": "text/plain", "cache-control": "no-store" });
+                res.end("Internal Server Error");
+            } else if (!res.writableEnded) {
+                res.end();
             }
-            const ready = postgres === "ok" && redis === "ok";
-            res.writeHead(ready
-                ? 200
-                : 503, {
-                "content-type": "application/json",
-                "cache-control": "no-store",
-            });
-            res.end(
-                JSON.stringify({
-                    status: ready
-                        ? "ready"
-                        : "degraded",
-                    checks: { postgres, redis },
-                    workerId,
-                    time: new Date().toISOString(),
-                }),
-            );
-            return;
-        }
-
-        if (pathname === "/metrics") {
-            const token = getEnv().INTERNAL_METRICS_TOKEN;
-            if (token && !isMetricsAuthorized(req.headers.authorization, token)) {
-                res.writeHead(401, {
-                    "content-type": "text/plain",
-                    "cache-control": "no-store",
-                    "www-authenticate": "Bearer realm=\"metrics\"",
-                });
-                res.end("Unauthorized");
-                return;
-            }
-            res.writeHead(200, {
-                "content-type": "text/plain; version=0.0.4; charset=utf-8",
-                "cache-control": "no-store",
-            });
-            res.end(getMetrics().render());
-            return;
-        }
-
-        res.writeHead(404, { "content-type": "text/plain" });
-        res.end("Not Found");
+        });
     });
 
     server.listen(port, "0.0.0.0", () => {
@@ -195,12 +212,30 @@ async function main(): Promise<void> {
                 return;
             }
             const startedAt = Date.now();
+            const abortController = new AbortController();
             const heartbeat = setInterval(() => {
-                void heartbeatJob({ jobId, generation, workerId }).then((ok) => {
-                    if (!ok) {
-                        logger.warn({ jobId, generation }, "job lease lost");
-                    }
-                });
+                void heartbeatJob({ jobId, generation, workerId })
+                    .then((ok) => {
+                        if (!ok) {
+                            logger.warn({ jobId, generation }, "job lease lost");
+                            abortController.abort(new Error("JOB_LEASE_LOST"));
+                        }
+                    })
+                    .catch((error) => {
+                        logger.warn({ err: error, jobId, generation }, "job heartbeat failed");
+                    });
+                void isCancellationRequested({ jobId, generation })
+                    .then((cancelled) => {
+                        if (cancelled) {
+                            abortController.abort(new CancelledJobError());
+                        }
+                    })
+                    .catch((error) => {
+                        logger.warn(
+                            { err: error, jobId, generation },
+                            "job cancellation check failed",
+                        );
+                    });
             }, 15_000);
             const context = {
                 jobId,
@@ -209,6 +244,7 @@ async function main(): Promise<void> {
                 projectId: job.projectId,
                 organizationId: job.organizationId,
                 payload: job.payload,
+                signal: abortController.signal,
             };
             try {
                 let result: Record<string, unknown>;

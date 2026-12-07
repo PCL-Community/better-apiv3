@@ -59,7 +59,11 @@ export function proxy(request: NextRequest) {
         }
     }
 
-    const requestId = request.headers.get("x-request-id") ?? crypto.randomUUID();
+    const rawRequestId = request.headers.get("x-request-id")?.trim();
+    const requestId =
+        rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId)
+            ? rawRequestId
+            : crypto.randomUUID();
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-request-id", requestId);
 

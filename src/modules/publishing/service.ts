@@ -8,7 +8,6 @@ import {
     channelManifestPointers,
     channels,
     deployments,
-    manifestImports,
     manifestPublications,
     objectMirrorStates,
     objectSignatures,
@@ -36,18 +35,11 @@ import {
 import { recordAudit, recordAuditSafe } from "@/modules/audit/service";
 import { createJob } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
-import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 
-import { validateImportedManifest } from "./import-validator";
-import { ManifestSchema } from "./manifest";
-import type {
-    DeploymentDto,
-    ManifestImportDto,
-    PreparationDto,
-    PublicationDto,
-    ReleaseNoteDto,
-} from "./schemas";
+import { ManifestSchema, PauseManifestSchema } from "./manifest";
+import type { DeploymentDto, PreparationDto, PublicationDto, ReleaseNoteDto } from "./schemas";
 
 async function invalidateProjectChannelCache(
     projectId: string,
@@ -305,19 +297,37 @@ export async function createReleasePreparation(
         if (existing?.state === "deployed") {
             throw ApiError.conflict("RELEASE_ALREADY_DEPLOYED", "该版本已部署到此频道");
         }
-        if (existing && ["processing", "awaiting_signature", "ready"].includes(existing.state)) {
+        if (
+            existing &&
+            existing.channelRevision === lockedChannel.revision &&
+            ["processing", "awaiting_signature", "ready"].includes(existing.state)
+        ) {
             return toPreparationDto(existing);
         }
 
         const [maxDeploymentSequence] = await tx
             .select({
-                value: sql<number>`cast(coalesce(max(${deployments.sequence}), 0) as int)`,
+                value: sql<number>`cast(coalesce(max(
+                ${deployments.sequence}
+                ),
+                0
+                )
+                as
+                int
+                )`,
             })
             .from(deployments)
             .where(eq(deployments.channelId, channelId));
         const [maxPreparationSequence] = await tx
             .select({
-                value: sql<number>`cast(coalesce(max(${releasePreparations.deploymentSequence}), 0) as int)`,
+                value: sql<number>`cast(coalesce(max(
+                ${releasePreparations.deploymentSequence}
+                ),
+                0
+                )
+                as
+                int
+                )`,
             })
             .from(releasePreparations)
             .where(eq(releasePreparations.channelId, channelId));
@@ -376,13 +386,20 @@ export async function createReleasePreparation(
         await tx
             .update(releases)
             .set({ state: "processing", updatedAt: new Date() })
-            .where(eq(releases.id, releaseId));
+            .where(and(eq(releases.id, releaseId), eq(releases.state, "draft")));
 
         for (const target of directTargets) {
             const artifact = verifiedByTarget.get(target.id)!;
             const [maxPublication] = await tx
                 .select({
-                    value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
+                    value: sql<number>`cast(coalesce(max(
+                    ${manifestPublications.publicationSequence}
+                    ),
+                    0
+                    )
+                    as
+                    int
+                    )`,
                 })
                 .from(manifestPublications)
                 .where(and(
@@ -475,13 +492,27 @@ export async function createPausePreparation(
         }
         const [maxDeploymentSequence] = await tx
             .select({
-                value: sql<number>`cast(coalesce(max(${deployments.sequence}), 0) as int)`,
+                value: sql<number>`cast(coalesce(max(
+                ${deployments.sequence}
+                ),
+                0
+                )
+                as
+                int
+                )`,
             })
             .from(deployments)
             .where(eq(deployments.channelId, channelId));
         const [maxPreparationSequence] = await tx
             .select({
-                value: sql<number>`cast(coalesce(max(${releasePreparations.deploymentSequence}), 0) as int)`,
+                value: sql<number>`cast(coalesce(max(
+                ${releasePreparations.deploymentSequence}
+                ),
+                0
+                )
+                as
+                int
+                )`,
             })
             .from(releasePreparations)
             .where(eq(releasePreparations.channelId, channelId));
@@ -512,7 +543,14 @@ export async function createPausePreparation(
         for (const { publication } of currentPublications) {
             const [maxPublication] = await tx
                 .select({
-                    value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
+                    value: sql<number>`cast(coalesce(max(
+                    ${manifestPublications.publicationSequence}
+                    ),
+                    0
+                    )
+                    as
+                    int
+                    )`,
                 })
                 .from(manifestPublications)
                 .where(and(
@@ -642,11 +680,18 @@ export async function submitManifestSignatures(
     if (publication.state !== "awaiting_signature" && publication.state !== "draft") {
         throw ApiError.conflict("PUBLICATION_NOT_SIGNABLE", "当前清单不能提交签名");
     }
+    if (publication.expiresAt <= new Date()) {
+        throw ApiError.conflict("MANIFEST_EXPIRED", "清单已过期，无法提交签名");
+    }
 
     const bytes = await readObjectBytes({
         bucket: getStorageBucket(),
         key: publication.objectKey,
     });
+    const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+    if (actualSha256 !== publication.sha256) {
+        throw ApiError.conflict("MANIFEST_INTEGRITY_MISMATCH", "清单对象哈希与记录不一致");
+    }
     const policy = publication.signaturePolicySnapshot as {
         required?: Array<{ scheme: "ml-dsa-87" | "rsa-4096"; keyId: string }>;
     };
@@ -744,7 +789,23 @@ export async function submitManifestSignatures(
         }
     }
 
+    for (const requirement of required) {
+        const providedSignature = provided.get(`${requirement.scheme}:${requirement.keyId}`)!;
+        const suffix = requirement.scheme === "ml-dsa-87"
+            ? "mldsa"
+            : "rsa";
+        await putObject({
+            bucket: getStorageBucket(),
+            key: `signatures/${publication.sha256}.json.${suffix}`,
+            body: Buffer.from(providedSignature.signature, "base64"),
+            contentType: "application/octet-stream",
+            cacheControl: "public, max-age=31536000, immutable",
+            ifNoneMatch: true,
+        });
+    }
+
     const verified = await db.transaction(async (tx) => {
+        const now = new Date();
         await tx
             .delete(objectSignatures)
             .where(eq(objectSignatures.publicationId, publicationId));
@@ -758,17 +819,6 @@ export async function submitManifestSignatures(
                 keyId: requirement.keyId,
                 signatureBase64: providedSignature.signature,
             });
-            const suffix = requirement.scheme === "ml-dsa-87"
-                ? "mldsa"
-                : "rsa";
-            await putObject({
-                bucket: getStorageBucket(),
-                key: `signatures/${publication.sha256}.json.${suffix}`,
-                body: Buffer.from(providedSignature.signature, "base64"),
-                contentType: "application/octet-stream",
-                cacheControl: "public, max-age=31536000, immutable",
-                ifNoneMatch: true,
-            });
             metrics.signatureVerificationsTotal.inc({
                 scheme: requirement.scheme,
                 outcome: "verified",
@@ -778,65 +828,82 @@ export async function submitManifestSignatures(
             .update(manifestPublications)
             .set({
                 state: "verified",
-                verifiedAt: new Date(),
-                publishedAt: publication.kind === "renewal"
-                    ? null
-                    : new Date(),
+                verifiedAt: now,
+                publishedAt: null,
             })
             .where(eq(manifestPublications.id, publicationId))
             .returning();
         if (!updated) {
             throw new Error("Failed to update publication");
         }
+        let finalPublication = updated;
 
         if (publication.kind === "renewal") {
-            const [oldPointer] = await tx
-                .select()
-                .from(channelManifestPointers)
-                .where(and(
-                    eq(channelManifestPointers.channelId, publication.channelId),
-                    eq(channelManifestPointers.targetId, publication.targetId),
-                ))
-                .limit(1);
-            if (oldPointer?.publicationId === publication.renewedFromId) {
-                await tx
+            if (publication.renewedFromId) {
+                const swapped = await tx
                     .update(channelManifestPointers)
-                    .set({ publicationId, updatedAt: new Date() })
+                    .set({ publicationId, updatedAt: now })
                     .where(and(
                         eq(channelManifestPointers.channelId, publication.channelId),
                         eq(channelManifestPointers.targetId, publication.targetId),
-                    ));
+                        eq(channelManifestPointers.publicationId, publication.renewedFromId),
+                    ))
+                    .returning({ channelId: channelManifestPointers.channelId });
+                if (swapped.length > 0) {
+                    const [live] = await tx
+                        .update(manifestPublications)
+                        .set({ publishedAt: now })
+                        .where(eq(manifestPublications.id, publicationId))
+                        .returning();
+                    if (live) {
+                        finalPublication = live;
+                    }
+                }
             }
         } else {
-            const [count] = await tx
-                .select({ value: sql<number>`count(*)::int` })
-                .from(manifestPublications)
-                .where(and(
-                    eq(manifestPublications.preparationId, publication.preparationId),
-                    eq(manifestPublications.state, "verified"),
-                ));
             const [prep] = await tx
                 .select()
                 .from(releasePreparations)
                 .where(eq(releasePreparations.id, publication.preparationId))
-                .limit(1);
+                .for("update");
             if (prep) {
-                const readyCount = count?.value ?? 0;
-                const ready = readyCount >= prep.targetCount;
+                if (!["processing", "awaiting_signature", "ready"].includes(prep.state)) {
+                    throw ApiError.conflict("PREPARATION_STALE", "发布准备已失效，请重新准备");
+                }
+                const [counts] = await tx
+                    .select({
+                        preparedCount: sql<number>`count(*)::int`,
+                        verifiedCount: sql<number>`count(*) filter (where
+                        ${manifestPublications.state}
+                        =
+                        'verified'
+                        )
+                        :
+                        :
+                        int`,
+                    })
+                    .from(manifestPublications)
+                    .where(eq(manifestPublications.preparationId, publication.preparationId));
+                const preparedCount = counts?.preparedCount ?? 0;
+                const verifiedCount = counts?.verifiedCount ?? 0;
+                const ready = verifiedCount >= prep.targetCount;
+                const nextState = ready
+                    ? "ready"
+                    : preparedCount >= prep.targetCount
+                        ? "awaiting_signature"
+                        : "processing";
                 await tx
                     .update(releasePreparations)
                     .set({
-                        readyCount,
-                        state: ready
-                            ? "ready"
-                            : "awaiting_signature",
-                        updatedAt: new Date(),
+                        readyCount: verifiedCount,
+                        state: nextState,
+                        updatedAt: now,
                     })
                     .where(eq(releasePreparations.id, prep.id));
                 if (ready && prep.releaseId) {
                     await tx
                         .update(releases)
-                        .set({ state: "ready", updatedAt: new Date() })
+                        .set({ state: "ready", updatedAt: now })
                         .where(eq(releases.id, prep.releaseId));
                 }
             }
@@ -851,7 +918,7 @@ export async function submitManifestSignatures(
             metadata: { projectId, schemes: required.map((item) => item.scheme) },
             requestId,
         });
-        return updated;
+        return finalPublication;
     });
     if (publication.kind === "renewal") {
         await invalidateProjectChannelCache(projectId, publication.channelId);
@@ -879,26 +946,60 @@ export async function renewManifestPublication(
     if (!publication) {
         throw ApiError.notFound("PUBLICATION_NOT_FOUND", "清单发布记录不存在");
     }
-    if (publication.state !== "verified") {
-        throw ApiError.conflict("PUBLICATION_NOT_RENEWABLE", "只有已验证清单可以续签");
+    if (publication.state !== "verified" || publication.deploymentId === null) {
+        throw ApiError.conflict("PUBLICATION_NOT_RENEWABLE", "只有已部署且已验证的清单可以续签");
     }
 
     const bytes = await readObjectBytes({
         bucket: getStorageBucket(),
         key: publication.objectKey,
     });
-    const parsed = ManifestSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
-    if (!parsed.success) {
+    let rawJson: unknown;
+    try {
+        rawJson = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    } catch {
         throw ApiError.conflict("MANIFEST_INVALID", "清单内容无法续签");
     }
+    const parsedRelease = ManifestSchema.safeParse(rawJson);
+    const parsedPause = parsedRelease.success
+        ? null
+        : PauseManifestSchema.safeParse(rawJson);
+    const parsedData = parsedRelease.success
+        ? parsedRelease.data
+        : parsedPause?.success
+            ? parsedPause.data
+            : null;
+    if (!parsedData) {
+        throw ApiError.conflict("MANIFEST_INVALID", "清单内容无法续签");
+    }
+    const keys = await activeSigningKeys(projectId);
+    const signaturePolicy = {
+        scope: "manifest" as const,
+        required: keys,
+    };
     const expiresAt = new Date(
         Date.now() + getEnv().MANIFEST_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
     );
 
     return db.transaction(async (tx) => {
+        const [channel] = await tx
+            .select({ id: channels.id })
+            .from(channels)
+            .where(eq(channels.id, publication.channelId))
+            .for("update");
+        if (!channel) {
+            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
+        }
         const [maxPublication] = await tx
             .select({
-                value: sql<number>`cast(coalesce(max(${manifestPublications.publicationSequence}), 0) as int)`,
+                value: sql<number>`cast(coalesce(max(
+                ${manifestPublications.publicationSequence}
+                ),
+                0
+                )
+                as
+                int
+                )`,
             })
             .from(manifestPublications)
             .where(and(
@@ -909,10 +1010,11 @@ export async function renewManifestPublication(
                                  maxPublication?.value ?? 0
                              ) + 1;
         const next = {
-            ...parsed.data,
+            ...parsedData,
             expiresAt: expiresAt.toISOString(),
+            signaturePolicy,
             deployment: {
-                ...parsed.data.deployment,
+                ...parsedData.deployment,
                 publicationSequence: nextSequence,
                 publishedAt: new Date().toISOString(),
             },
@@ -942,7 +1044,7 @@ export async function renewManifestPublication(
                 publicationSequence: nextSequence,
                 objectKey,
                 sha256,
-                signaturePolicySnapshot: parsed.data.signaturePolicy,
+                signaturePolicySnapshot: signaturePolicy,
                 expiresAt,
                 state: "awaiting_signature",
                 source: "renewal",
@@ -977,7 +1079,9 @@ export async function deployRelease(
 ): Promise<DeploymentDto> {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    const dto = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx): Promise<
+        { stalePrepId: string } | { dto: DeploymentDto }
+    > => {
         const [channel] = await tx
             .select()
             .from(channels)
@@ -1007,11 +1111,7 @@ export async function deployRelease(
             throw ApiError.badRequest("PREPARATION_CHANNEL_MISMATCH", "发布准备不属于该频道");
         }
         if (prep.channelRevision !== channel.revision) {
-            await tx
-                .update(releasePreparations)
-                .set({ state: "stale", errorCode: "PREPARATION_STALE", updatedAt: new Date() })
-                .where(eq(releasePreparations.id, prep.id));
-            throw ApiError.conflict("PREPARATION_STALE", "频道已变化，请重新准备");
+            return { stalePrepId: prep.id };
         }
         const publications = await tx
             .select()
@@ -1023,6 +1123,44 @@ export async function deployRelease(
             publications.some((item) => item.state !== "verified")
         ) {
             throw ApiError.conflict("PUBLICATION_NOT_READY", "清单还没有全部验证");
+        }
+        const now = new Date();
+        if (publications.some((item) => item.expiresAt <= now)) {
+            throw ApiError.conflict("MANIFEST_EXPIRED", "清单已过期，请重新准备并签名");
+        }
+        const pubIds = publications.map((item) => item.id);
+        const sigRows = await tx
+            .select({
+                scheme: objectSignatures.scheme,
+                keyId: objectSignatures.keyId,
+            })
+            .from(objectSignatures)
+            .where(inArray(objectSignatures.publicationId, pubIds));
+        const uniqueKeyIds = Array.from(new Set(sigRows.map((row) => row.keyId)));
+        if (uniqueKeyIds.length > 0) {
+            const keyRows = await tx
+                .select({
+                    scheme: signingKeys.scheme,
+                    keyId: signingKeys.keyId,
+                    state: signingKeys.state,
+                })
+                .from(signingKeys)
+                .where(and(
+                    eq(signingKeys.projectId, projectId),
+                    inArray(signingKeys.keyId, uniqueKeyIds),
+                ));
+            const keyStateByPair = new Map(
+                keyRows.map((row) => [`${row.scheme}:${row.keyId}`, row.state]),
+            );
+            for (const sig of sigRows) {
+                const keyState = keyStateByPair.get(`${sig.scheme}:${sig.keyId}`);
+                if (!keyState || keyState === "revoked") {
+                    throw ApiError.conflict(
+                        "SIGNING_KEY_REVOKED",
+                        "清单使用的签名密钥已被吊销，请重新准备并签名",
+                    );
+                }
+            }
         }
         for (const publication of publications) {
             const [artifact] = await tx
@@ -1082,14 +1220,15 @@ export async function deployRelease(
         }
         await tx
             .update(manifestPublications)
-            .set({ deploymentId: deployment.id, publishedAt: new Date() })
+            .set({ deploymentId: deployment.id, publishedAt: now })
             .where(eq(manifestPublications.preparationId, prep.id));
         await tx
             .update(channels)
             .set({
                 currentDeploymentId: deployment.id,
-                revision: sql`${channels.revision} + 1`,
-                updatedAt: new Date(),
+                revision: sql`${channels.revision}
+                + 1`,
+                updatedAt: now,
             })
             .where(eq(channels.id, channelId));
         for (const publication of publications) {
@@ -1099,11 +1238,11 @@ export async function deployRelease(
                     channelId,
                     targetId: publication.targetId,
                     publicationId: publication.id,
-                    updatedAt: new Date(),
+                    updatedAt: now,
                 })
                 .onConflictDoUpdate({
                     target: [channelManifestPointers.channelId, channelManifestPointers.targetId],
-                    set: { publicationId: publication.id, updatedAt: new Date() },
+                    set: { publicationId: publication.id, updatedAt: now },
                 });
         }
         const deployedTargetIds = publications.map((publication) => publication.targetId);
@@ -1115,11 +1254,11 @@ export async function deployRelease(
             ));
         await tx
             .update(releasePreparations)
-            .set({ state: "deployed", updatedAt: new Date() })
+            .set({ state: "deployed", updatedAt: now })
             .where(eq(releasePreparations.id, prep.id));
         await tx
             .update(releases)
-            .set({ state: "ready", updatedAt: new Date() })
+            .set({ state: "ready", updatedAt: now })
             .where(eq(releases.id, releaseId));
         await recordAudit(tx, {
             organizationId,
@@ -1130,10 +1269,17 @@ export async function deployRelease(
             metadata: { projectId, channelId, releaseId, sequence: deployment.sequence },
             requestId,
         });
-        return toDeploymentDto(deployment);
+        return { dto: toDeploymentDto(deployment) };
     });
+    if ("stalePrepId" in outcome) {
+        await db
+            .update(releasePreparations)
+            .set({ state: "stale", errorCode: "PREPARATION_STALE", updatedAt: new Date() })
+            .where(eq(releasePreparations.id, outcome.stalePrepId));
+        throw ApiError.conflict("PREPARATION_STALE", "频道已变化，请重新准备");
+    }
     await invalidateProjectChannelCache(projectId, channelId);
-    return dto;
+    return outcome.dto;
 }
 
 export async function listChannelDeployments(
@@ -1165,7 +1311,9 @@ export async function withdrawDeployment(
 ): Promise<void> {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    const withdrawnChannelId = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx): Promise<
+        { stalePrepId: string } | { channelId: string }
+    > => {
         const [deployment] = await tx
             .select()
             .from(deployments)
@@ -1189,6 +1337,9 @@ export async function withdrawDeployment(
         let replacement: DeploymentRow | null = null;
         let pausePrep: PreparationRow | null = null;
         if (input.replacementDeploymentId) {
+            if (input.replacementDeploymentId === deployment.id) {
+                throw ApiError.badRequest("REPLACEMENT_INVALID", "替代部署不能是当前部署本身");
+            }
             const [row] = await tx
                 .select()
                 .from(deployments)
@@ -1219,11 +1370,15 @@ export async function withdrawDeployment(
             ) {
                 throw ApiError.conflict("PAUSE_PREPARATION_NOT_READY", "暂停准备还没有完成签名");
             }
+            if (row.channelRevision !== channel.revision) {
+                return { stalePrepId: row.id };
+            }
             pausePrep = row;
         } else {
             throw ApiError.badRequest("WITHDRAWAL_TARGET_REQUIRED", "缺少替代部署或暂停准备");
         }
 
+        const now = new Date();
         let nextDeploymentId: string | null = null;
         let nextTargetIds: string[] = [];
         if (replacement) {
@@ -1252,14 +1407,14 @@ export async function withdrawDeployment(
                         channelId: deployment.channelId,
                         targetId: publication.targetId,
                         publicationId: publication.id,
-                        updatedAt: new Date(),
+                        updatedAt: now,
                     })
                     .onConflictDoUpdate({
                         target: [
                             channelManifestPointers.channelId,
                             channelManifestPointers.targetId,
                         ],
-                        set: { publicationId: publication.id, updatedAt: new Date() },
+                        set: { publicationId: publication.id, updatedAt: now },
                     });
             }
             nextTargetIds = publications.map((publication) => publication.targetId);
@@ -1272,8 +1427,11 @@ export async function withdrawDeployment(
                     eq(manifestPublications.preparationId, pausePrep.id),
                     eq(manifestPublications.state, "verified"),
                 ));
-            if (publications.length === 0) {
+            if (publications.length === 0 || publications.length !== pausePrep.targetCount) {
                 throw ApiError.conflict("PAUSE_PUBLICATION_NOT_READY", "暂停清单不可用");
+            }
+            if (publications.some((item) => item.expiresAt <= now)) {
+                throw ApiError.conflict("MANIFEST_EXPIRED", "暂停清单已过期，请重新准备并签名");
             }
             const [pauseDeployment] = await tx
                 .insert(deployments)
@@ -1295,7 +1453,7 @@ export async function withdrawDeployment(
             for (const publication of publications) {
                 await tx
                     .update(manifestPublications)
-                    .set({ deploymentId: pauseDeployment.id, publishedAt: new Date() })
+                    .set({ deploymentId: pauseDeployment.id, publishedAt: now })
                     .where(eq(manifestPublications.id, publication.id));
                 await tx
                     .insert(channelManifestPointers)
@@ -1303,20 +1461,20 @@ export async function withdrawDeployment(
                         channelId: deployment.channelId,
                         targetId: publication.targetId,
                         publicationId: publication.id,
-                        updatedAt: new Date(),
+                        updatedAt: now,
                     })
                     .onConflictDoUpdate({
                         target: [
                             channelManifestPointers.channelId,
                             channelManifestPointers.targetId,
                         ],
-                        set: { publicationId: publication.id, updatedAt: new Date() },
+                        set: { publicationId: publication.id, updatedAt: now },
                     });
             }
             nextTargetIds = publications.map((publication) => publication.targetId);
             await tx
                 .update(releasePreparations)
-                .set({ state: "deployed", updatedAt: new Date() })
+                .set({ state: "deployed", updatedAt: now })
                 .where(eq(releasePreparations.id, pausePrep.id));
             nextDeploymentId = pauseDeployment.id;
         }
@@ -1333,8 +1491,9 @@ export async function withdrawDeployment(
             .update(channels)
             .set({
                 currentDeploymentId: nextDeploymentId,
-                revision: sql`${channels.revision} + 1`,
-                updatedAt: new Date(),
+                revision: sql`${channels.revision}
+                + 1`,
+                updatedAt: now,
             })
             .where(eq(channels.id, deployment.channelId));
         await tx.insert(withdrawals).values({
@@ -1361,9 +1520,16 @@ export async function withdrawDeployment(
             },
             requestId,
         });
-        return deployment.channelId;
+        return { channelId: deployment.channelId };
     });
-    await invalidateProjectChannelCache(projectId, withdrawnChannelId);
+    if ("stalePrepId" in outcome) {
+        await db
+            .update(releasePreparations)
+            .set({ state: "stale", errorCode: "PREPARATION_STALE", updatedAt: new Date() })
+            .where(eq(releasePreparations.id, outcome.stalePrepId));
+        throw ApiError.conflict("PREPARATION_STALE", "频道已变化，请重新准备");
+    }
+    await invalidateProjectChannelCache(projectId, outcome.channelId);
 }
 
 export async function listReleaseNotes(
@@ -1470,121 +1636,6 @@ export async function deleteReleaseNote(
             eq(releaseNotes.locale, normalized),
         ));
     await invalidateReleaseNotesCache(releaseId);
-}
-
-function toManifestImportDto(row: typeof manifestImports.$inferSelect): ManifestImportDto {
-    return {
-        id: row.id,
-        sha256: row.sha256,
-        state: row.state,
-        channelId: row.channelId,
-        targetId: row.targetId,
-        objectKey: row.objectKey,
-        errors: (
-                    row.errors as Array<{ path: string; message: string }>
-                ) ?? [],
-        createdAt: row.createdAt.toISOString(),
-    };
-}
-
-export async function listManifestImports(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-): Promise<ManifestImportDto[]> {
-    await requireProjectRole(userId, organizationId, projectId, "viewer");
-    const rows = await getDb()
-        .select()
-        .from(manifestImports)
-        .where(eq(manifestImports.projectId, projectId))
-        .orderBy(desc(manifestImports.createdAt));
-    return rows.map(toManifestImportDto);
-}
-
-export async function createManifestImport(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    input: { channelId: string; targetId: string; manifest: unknown; raw?: string },
-    requestId: string | null,
-): Promise<ManifestImportDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-    const [channel] = await db
-        .select()
-        .from(channels)
-        .where(and(eq(channels.projectId, projectId), eq(channels.id, input.channelId)))
-        .limit(1);
-    if (!channel) {
-        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-    }
-    const [target] = await db
-        .select()
-        .from(projectTargets)
-        .where(and(eq(projectTargets.projectId, projectId), eq(projectTargets.id, input.targetId)))
-        .limit(1);
-    if (!target) {
-        throw ApiError.notFound("TARGET_NOT_FOUND", "目标不存在");
-    }
-
-    const raw = input.raw ?? JSON.stringify(input.manifest);
-    const bytes = new TextEncoder().encode(raw);
-    if (bytes.byteLength > 2 * 1024 * 1024) {
-        throw ApiError.badRequest("MANIFEST_TOO_LARGE", "清单不能超过 2 MiB");
-    }
-    const errors = validateImportedManifest(raw);
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const objectKey = `imports/${sha256}.json`;
-    if (errors.length === 0) {
-        await putObject({
-            bucket: getStorageBucket(),
-            key: objectKey,
-            body: bytes,
-            contentType: "application/json",
-            cacheControl: "public, max-age=31536000, immutable",
-            ifNoneMatch: true,
-        });
-    }
-    const [existing] = await db
-        .select()
-        .from(manifestImports)
-        .where(and(
-            eq(manifestImports.projectId, projectId),
-            eq(manifestImports.sha256, sha256),
-        ))
-        .limit(1);
-    if (existing) {
-        return toManifestImportDto(existing);
-    }
-    const [row] = await db
-        .insert(manifestImports)
-        .values({
-            organizationId,
-            projectId,
-            channelId: input.channelId,
-            targetId: input.targetId,
-            sha256,
-            objectKey,
-            state: errors.length > 0
-                ? "rejected"
-                : "validated",
-            errors,
-            createdBy: userId,
-        })
-        .returning();
-    if (!row) {
-        throw new Error("Failed to create manifest import");
-    }
-    await recordAudit(db, {
-        organizationId,
-        actorUserId: userId,
-        action: "manifest.import_validated",
-        targetType: "manifest_import",
-        targetId: row.id,
-        metadata: { projectId, sha256, state: row.state },
-        requestId,
-    });
-    return toManifestImportDto(row);
 }
 
 export async function listVerifiedArtifactsForProject(

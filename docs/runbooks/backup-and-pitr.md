@@ -7,7 +7,8 @@
     - Continuous WAL archiving enabled for Point-in-Time Recovery (PITR), RPO <= 5 minutes.
 - **S3 / SeaweedFS (Immutable Objects)**:
     - Bucket versioning enabled; lifecycle rules prevent accidental deletion of immutable
-      `artifacts/`, `patches/`, and `manifests/` prefixes.
+      `published/`, `patches/` (project-scoped `patches/{projectId}/...`), `manifests/`, and
+      `signatures/` prefixes.
     - Cross-region or offsite replication for disaster recovery.
 - **Redis 8**:
     - Treated as recoverable cache/queue/pubsub state (AOF enabled, `noeviction`). Rebuilding Redis

@@ -63,8 +63,8 @@
             },
             "targets": [
                 {
-                    "expr": "sum by (resource, outcome) (rate(apiv3_public_cache_requests_total[5m]))",
-                    "legendFormat": "{{resource}} - {{outcome}}"
+                    "expr": "sum by (kind, outcome) (rate(apiv3_public_cache_requests_total[5m]))",
+                    "legendFormat": "{{kind}} - {{outcome}}"
                 }
             ]
         },
@@ -114,8 +114,8 @@
             },
             "targets": [
                 {
-                    "expr": "sum by (protocol, outcome) (rate(apiv3_mirror_sync_total[5m]))",
-                    "legendFormat": "{{protocol}} - {{outcome}}"
+                    "expr": "sum by (mirror_kind, outcome) (rate(apiv3_mirror_sync_total[5m]))",
+                    "legendFormat": "{{mirror_kind}} - {{outcome}}"
                 }
             ]
         },

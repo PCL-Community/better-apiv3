@@ -19,19 +19,23 @@
 
 1. Prepare a release or renewal in Admin UI and download the exact unsigned manifest JSON bytes.
 2. Verify SHA-256 of the downloaded manifest against the value displayed in Admin UI.
-3. On the air-gapped signing workstation, generate detached signatures:
+3. On the air-gapped signing workstation, generate detached binary signatures (`--out` is required):
    ```bash
    bun run sign:manifest -- \
      --manifest ./manifest.json \
      --scheme ml-dsa-87 \
-     --key /secure/keys/mldsa87.pem
+     --key /secure/keys/mldsa87.pem \
+     --out ./manifest.json.mldsa
    bun run sign:manifest -- \
      --manifest ./manifest.json \
      --scheme rsa-4096 \
-     --key /secure/keys/rsa4096.pem
+     --key /secure/keys/rsa4096.pem \
+     --out ./manifest.json.rsa
    ```
+   The output files contain raw binary signature bytes. Encode them as base64 (for example,
+   `base64 -w0 ./manifest.json.mldsa`) when submitting via the JSON API.
 4. Upload both base64 detached signatures via Admin UI (or
-   `POST /api/v3/organizations/{orgId}/projects/{projectId}/publications/{pubId}/signatures`).
+   `POST /api/v3/organizations/{orgId}/projects/{projectId}/publications/{publicationId}/signatures`).
 5. Confirm publication transitions to `verified` and deploy the preparation.
 
 ## 3. Planned Key Rotation

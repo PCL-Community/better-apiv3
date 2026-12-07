@@ -13,8 +13,10 @@ import {
     uuid,
 } from "drizzle-orm/pg-core";
 
+import { organizations } from "./app";
 import { user } from "./auth";
 import { jobKindValues, jobStateValues } from "./enums";
+import { projects } from "./projects";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -25,8 +27,12 @@ export const jobs = pgTable(
     "jobs",
     {
         id: uuid("id").defaultRandom().primaryKey(),
-        organizationId: uuid("organization_id").notNull(),
-        projectId: uuid("project_id").notNull(),
+        organizationId: uuid("organization_id")
+            .notNull()
+            .references(() => organizations.id, { onDelete: "cascade" }),
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
         kind: jobKind("kind").notNull(),
         state: jobState("state").default("queued").notNull(),
         stage: text("stage"),
@@ -56,13 +62,25 @@ export const jobs = pgTable(
         index("jobs_project_created_idx").on(table.projectId, table.createdAt, table.id),
         index("jobs_state_idx").on(table.state),
         index("jobs_lease_idx").on(table.state, table.leaseExpiresAt),
-        check("jobs_attempt_nonnegative", sql`${table.attempt} >= 0`),
-        check("jobs_max_attempts_positive", sql`${table.maxAttempts} > 0`),
+        check("jobs_attempt_nonnegative", sql`${table.attempt}
+        >= 0`),
+        check("jobs_max_attempts_positive", sql`${table.maxAttempts}
+        > 0`),
         check(
             "jobs_progress_range",
-            sql`${table.progress} IS NULL OR (${table.progress} >= 0 AND ${table.progress} <= 100)`,
+            sql`${table.progress}
+            IS NULL OR (
+            ${table.progress}
+            >=
+            0
+            AND
+            ${table.progress}
+            <=
+            100
+            )`,
         ),
-        check("jobs_revision_positive", sql`${table.revision} > 0`),
+        check("jobs_revision_positive", sql`${table.revision}
+        > 0`),
     ],
 );
 
@@ -80,7 +98,13 @@ export const jobDispatches = pgTable(
     (table) => [
         primaryKey({ columns: [table.jobId, table.dispatchGeneration] }),
         index("job_dispatches_due_idx").on(table.nextDispatchAt),
-        check("job_dispatches_generation_positive", sql`${table.dispatchGeneration} > 0`),
+        index("job_dispatches_pending_idx")
+            .on(table.nextDispatchAt, table.jobId)
+            .where(sql`${table.dispatchedAt}
+            IS NULL`),
+        index("job_dispatches_job_dispatched_idx").on(table.jobId, table.dispatchedAt),
+        check("job_dispatches_generation_positive", sql`${table.dispatchGeneration}
+        > 0`),
     ],
 );
 
@@ -102,7 +126,8 @@ export const jobAttempts = pgTable(
     (table) => [
         primaryKey({ columns: [table.jobId, table.attempt] }),
         index("job_attempts_generation_idx").on(table.jobId, table.dispatchGeneration),
-        check("job_attempts_attempt_positive", sql`${table.attempt} > 0`),
+        check("job_attempts_attempt_positive", sql`${table.attempt}
+        > 0`),
     ],
 );
 
@@ -110,7 +135,9 @@ export const idempotencyRecords = pgTable(
     "idempotency_records",
     {
         id: uuid("id").defaultRandom().primaryKey(),
-        organizationId: uuid("organization_id").notNull(),
+        organizationId: uuid("organization_id")
+            .notNull()
+            .references(() => organizations.id, { onDelete: "cascade" }),
         actorUserId: text("actor_user_id")
             .notNull()
             .references(() => user.id, { onDelete: "cascade" }),
@@ -137,11 +164,13 @@ export const idempotencyRecords = pgTable(
         index("idempotency_records_expires_idx").on(table.expiresAt),
         check(
             "idempotency_records_status",
-            sql`${table.status} IN ('processing', 'completed')`,
+            sql`${table.status}
+            IN ('processing', 'completed')`,
         ),
         check(
             "idempotency_records_request_hash_format",
-            sql`${table.requestHash} ~ '^[0-9a-f]{64}$'`,
+            sql`${table.requestHash}
+            ~ '^[0-9a-f]{64}$'`,
         ),
     ],
 );

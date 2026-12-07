@@ -15,15 +15,17 @@ COPY . .
 RUN bun run worker:build
 
 FROM docker.io/library/alpine:3.22 AS bspatch
-RUN apk add --no-cache build-base ca-certificates curl
+RUN apk add --no-cache build-base bzip2-dev ca-certificates curl
 ARG BSDIFF_VERSION=4.3
-ARG BSDIFF_SHA256=""
-RUN curl -fsSL "https://github.com/mendsley/bsdiff/archive/refs/tags/v${BSDIFF_VERSION}.tar.gz" -o /tmp/bsdiff.tar.gz \
-    && if [ -n "${BSDIFF_SHA256}" ]; then echo "${BSDIFF_SHA256}  /tmp/bsdiff.tar.gz" | sha256sum -c -; fi \
+ARG BSDIFF_SHA256=2a739855dc1ca71ca5caf65b232da890694b9b79236c33eb6a93c25168df806e
+RUN test -n "${BSDIFF_SHA256}" \
+    && curl -fsSL "https://github.com/mendsley/bsdiff/archive/refs/tags/v${BSDIFF_VERSION}.tar.gz" -o /tmp/bsdiff.tar.gz \
+    && echo "${BSDIFF_SHA256}  /tmp/bsdiff.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/bsdiff.tar.gz -C /tmp \
-    && make -C "/tmp/bsdiff-${BSDIFF_VERSION}" \
-    && install -m 0755 "/tmp/bsdiff-${BSDIFF_VERSION}/bspatch" /usr/local/bin/bspatch \
-    && install -m 0755 "/tmp/bsdiff-${BSDIFF_VERSION}/bsdiff" /usr/local/bin/bsdiff
+    && cc -O3 "/tmp/bsdiff-${BSDIFF_VERSION}/bsdiff.c" -lbz2 -o /usr/local/bin/bsdiff \
+    && cc -O3 "/tmp/bsdiff-${BSDIFF_VERSION}/bspatch.c" -lbz2 -o /usr/local/bin/bspatch \
+    && chmod 0755 /usr/local/bin/bsdiff /usr/local/bin/bspatch \
+    && rm -rf /tmp/bsdiff.tar.gz "/tmp/bsdiff-${BSDIFF_VERSION}"
 
 FROM docker.io/library/node:24-alpine AS runner
 WORKDIR /app
@@ -32,7 +34,7 @@ ENV BSDIFF_PATH=/usr/local/bin/bsdiff
 ENV BSPATCH_PATH=/usr/local/bin/bspatch
 ENV WORKER_METRICS_PORT=9101
 ENV TMPDIR=/tmp/worker
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates libbz2 \
     && mkdir -p /tmp/worker \
     && chown -R node:node /app /tmp/worker
 COPY --from=bspatch /usr/local/bin/bspatch /usr/local/bin/bspatch

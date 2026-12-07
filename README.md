@@ -19,7 +19,7 @@ multilingual announcements, lobby status services, and cryptographically signed 
   verification/generation.
 - **Dual-Signed Update Manifests**: Offline signing workflow requiring independent **ML-DSA-87**
   (post-quantum) and **RSA-4096** (PSS-SHA512) signatures per publication, with channel deployment,
-  withdrawal, pause manifests, manifest renewal, and optional APIv2 compatibility projection.
+  withdrawal, pause manifests, and manifest renewal.
 - **Mirror Synchronization**: Automated artifact replication to FTPS/SFTP and HTTP/HTTPS mirrors
   with AES-256-GCM encrypted credentials, readback verification, priority-based routing, and
   required-mirror release gating.

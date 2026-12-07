@@ -1,5 +1,5 @@
 import { type Database, getDb } from "@/infrastructure/db";
-import { isUniqueViolation } from "@/infrastructure/db/errors";
+import { isForeignKeyViolation, isUniqueViolation } from "@/infrastructure/db/errors";
 import {
     channels,
     channelSignatureRequirements,
@@ -14,7 +14,6 @@ import { recordAudit } from "@/modules/audit/service";
 import { and, eq } from "drizzle-orm";
 
 import {
-    countProjectChannels,
     getChannel,
     getProject,
     getTarget,
@@ -450,26 +449,36 @@ export async function deleteProjectTarget(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
-    await db.transaction(async (tx) => {
-        const [deleted] = await tx
-            .delete(projectTargets)
-            .where(and(eq(projectTargets.projectId, projectId), eq(projectTargets.id, targetId)))
-            .returning({ id: projectTargets.id, packageFormat: projectTargets.packageFormat });
+    try {
+        await db.transaction(async (tx) => {
+            const [deleted] = await tx
+                .delete(projectTargets)
+                .where(and(
+                    eq(projectTargets.projectId, projectId),
+                    eq(projectTargets.id, targetId),
+                ))
+                .returning({ id: projectTargets.id, packageFormat: projectTargets.packageFormat });
 
-        if (!deleted) {
-            throw ApiError.notFound("TARGET_NOT_FOUND", "目标不存在");
-        }
+            if (!deleted) {
+                throw ApiError.notFound("TARGET_NOT_FOUND", "目标不存在");
+            }
 
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "project.target_deleted",
-            targetType: "project_target",
-            targetId: deleted.id,
-            metadata: { projectId, packageFormat: deleted.packageFormat },
-            requestId,
+            await recordAudit(tx, {
+                organizationId,
+                actorUserId: userId,
+                action: "project.target_deleted",
+                targetType: "project_target",
+                targetId: deleted.id,
+                metadata: { projectId, packageFormat: deleted.packageFormat },
+                requestId,
+            });
         });
-    });
+    } catch (error) {
+        if (isForeignKeyViolation(error)) {
+            throw ApiError.conflict("TARGET_IN_USE", "目标已被产物或清单引用，无法删除");
+        }
+        throw error;
+    }
 }
 
 export async function listProjectChannels(
@@ -596,37 +605,59 @@ export async function deleteProjectChannel(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
-    const channel = await getChannel(db, projectId, channelId);
-    if (!channel) {
-        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-    }
-    if (channel.currentDeploymentId) {
-        throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有部署，不能删除");
-    }
-    if ((
-            await countProjectChannels(db, projectId)
-        ) <= 1) {
-        throw ApiError.conflict("LAST_CHANNEL", "项目至少保留一个频道");
-    }
+    try {
+        await db.transaction(async (tx) => {
+            await tx
+                .select({ id: projects.id })
+                .from(projects)
+                .where(eq(projects.id, projectId))
+                .for("update")
+                .limit(1);
 
-    await db.transaction(async (tx) => {
-        const [deleted] = await tx
-            .delete(channels)
-            .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-            .returning({ id: channels.id, slug: channels.slug });
+            const [channel] = await tx
+                .select()
+                .from(channels)
+                .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
+                .for("update")
+                .limit(1);
 
-        if (!deleted) {
-            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-        }
+            if (!channel) {
+                throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
+            }
+            if (channel.currentDeploymentId) {
+                throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有部署，不能删除");
+            }
+            const remaining = await tx
+                .select({ id: channels.id })
+                .from(channels)
+                .where(eq(channels.projectId, projectId));
+            if (remaining.length <= 1) {
+                throw ApiError.conflict("LAST_CHANNEL", "项目至少保留一个频道");
+            }
 
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "project.channel_deleted",
-            targetType: "channel",
-            targetId: deleted.id,
-            metadata: { projectId, slug: deleted.slug },
-            requestId,
+            const [deleted] = await tx
+                .delete(channels)
+                .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
+                .returning({ id: channels.id, slug: channels.slug });
+
+            if (!deleted) {
+                throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
+            }
+
+            await recordAudit(tx, {
+                organizationId,
+                actorUserId: userId,
+                action: "project.channel_deleted",
+                targetType: "channel",
+                targetId: deleted.id,
+                metadata: { projectId, slug: deleted.slug },
+                requestId,
+            });
         });
-    });
+    } catch (error) {
+        if (isForeignKeyViolation(error)) {
+            throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有部署历史，不能删除");
+        }
+        throw error;
+    }
 }

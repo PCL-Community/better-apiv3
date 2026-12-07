@@ -118,7 +118,7 @@ const viewports = [
     { width: 390, height: 844, label: "mobile" },
 ];
 
-test("audit all admin routes in light and dark", async ({ page }) => {
+test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     const errors: string[] = [];
     const warnings: string[] = [];
@@ -308,7 +308,10 @@ test("audit all admin routes in light and dark", async ({ page }) => {
                 }
 
                 await page.screenshot({
-                    path: `/tmp/opencode/audit/${route.name}-${viewport.label}-${theme}.png`,
+                    path: testInfo.outputPath(
+                        "audit",
+                        `${route.name}-${viewport.label}-${theme}.png`,
+                    ),
                     fullPage: true,
                 });
             }

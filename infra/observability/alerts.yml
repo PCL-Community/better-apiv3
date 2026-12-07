@@ -51,7 +51,7 @@ groups:
           description: "Public API p95 response latency has been {{ $value }}s for 5 minutes."
 
       - alert: SignatureVerificationFailureSpike
-        expr: increase(apiv3_signature_verifications_total{outcome="failed"}[15m]) >= 5
+        expr: sum(increase(apiv3_signature_verifications_total{outcome!="ok"}[15m])) >= 5
         for: 0m
         labels:
           severity: critical

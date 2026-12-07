@@ -169,9 +169,11 @@ test("prepares, signs, and deploys a channel manifest", async ({ page }) => {
     expect(publicManifest.status()).toBe(200);
     const publicBytes = Buffer.from(await publicManifest.body());
     const parsed = JSON.parse(publicBytes.toString()) as {
-        assets: Array<{ sha256: string; downloads: string[] }>;
+        schemaVersion: number;
+        asset: { sha256: string; downloads: string[] } | null;
     };
-    expect(parsed.assets[0]?.sha256).toBe(contentSha);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.asset?.sha256).toBe(contentSha);
     expect(publicBytes.equals(manifestBytes)).toBe(true);
     const mlPublicResponse = await page.request.get(
         `/v3/e2e/pcl-ce/manifests/${publication.sha256}.json.mldsa`,

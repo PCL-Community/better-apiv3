@@ -61,7 +61,7 @@ type Publication = {
     };
     expiresAt: string;
     state: "draft" | "awaiting_signature" | "verified" | "rejected" | "superseded";
-    source: "prepared" | "imported" | "pause" | "renewal";
+    source: "prepared" | "pause" | "renewal";
     verifiedAt: string | null;
     publishedAt: string | null;
     createdAt: string;

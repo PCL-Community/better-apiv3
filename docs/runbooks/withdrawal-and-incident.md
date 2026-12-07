@@ -11,15 +11,18 @@
 
 1. Identify the affected `channelId` and active `deploymentId` in Admin UI -> **Deployments**.
 2. Submit withdrawal
-   (`POST /api/v3/organizations/{orgId}/projects/{projectId}/channels/{channelId}/withdraw`) with a
-   clear `reason` for the audit trail:
+   (`POST /api/v3/organizations/{orgId}/projects/{projectId}/deployments/{deploymentId}/withdrawals`)
+   with a clear `reason` for the audit trail:
     - **Rollback**: Specify `replacementDeploymentId`. The channel pointer switches atomically and
       public read caches are invalidated immediately.
-    - **Pause**: Create a pause preparation, sign the pause manifest offline with `ml-dsa-87` and
-      `rsa-4096`, upload signatures, and deploy.
+    - **Pause**: Create a pause preparation
+      (`POST /api/v3/organizations/{orgId}/projects/{projectId}/channels/{channelId}/pause-preparations`),
+      sign the pause manifest offline with `ml-dsa-87` and `rsa-4096`, upload signatures, and submit
+      withdrawal with `pausePreparationId`.
 3. Verify public read response:
-    - `GET /v3/projects/{project}/channels/{channel}/targets/{target}/manifest` reflects the
-      replacement version or paused state immediately (no stale manifest served).
+    -
+    `GET /v3/{org}/{project}/updates/{channel}?platform=<platform>&arch=<arch>&package_format=<format>`
+    reflects the replacement version or paused state immediately (no stale manifest served).
     - Confirm CDN edge purge if a downstream CDN caches beyond `Cache-Control: max-age`.
 
 ## 3. Post-Incident Audit

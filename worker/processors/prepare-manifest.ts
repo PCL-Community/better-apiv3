@@ -83,7 +83,23 @@ async function loadContext(context: WorkerJobContext) {
     if (!prep) {
         throw new JobError("PREPARATION_NOT_FOUND", "发布准备不存在", false);
     }
-    if (prep.state !== "processing") {
+    if (prep.state === "failed") {
+        await db
+            .update(releasePreparations)
+            .set({
+                state: "processing",
+                errorCode: null,
+                errorMessage: null,
+                updatedAt: new Date(),
+            })
+            .where(and(
+                eq(releasePreparations.id, prep.id),
+                eq(releasePreparations.state, "failed"),
+            ));
+        prep.state = "processing";
+        prep.errorCode = null;
+        prep.errorMessage = null;
+    } else if (prep.state !== "processing") {
         throw new JobError("PREPARATION_STATE_INVALID", "发布准备不在处理中", false);
     }
     const [channel] = await db
@@ -298,8 +314,28 @@ async function generatePatch(input: {
         args: [basePath, targetPath, patchPath],
         cwd: workDir,
         timeoutMs: 10 * 60_000,
+        signal: context.signal,
     });
     const patchStat = await stat(patchPath);
+    if (patchStat.size === 0 || patchStat.size > 268_435_456) {
+        const [skipped] = await db
+            .insert(deltaPatches)
+            .values({
+                organizationId: context.organizationId,
+                projectId: context.projectId,
+                baseArtifactId: base.id,
+                targetArtifactId: target.id,
+                fileName,
+                declaredSha256: "0".repeat(64),
+                size: 0,
+                source: "generated",
+                state: "skipped",
+                errorCode: "PATCH_SIZE_LIMIT_EXCEEDED",
+            })
+            .onConflictDoNothing()
+            .returning();
+        return skipped ?? null;
+    }
     const patchHash = await hashFile(patchPath);
     if (target.verifiedSize && target.verifiedSize > 0) {
         getMetrics().deltaPatchRatio.observe(patchStat.size / target.verifiedSize);
@@ -320,6 +356,7 @@ async function generatePatch(input: {
                 state: "skipped",
                 errorCode: "PATCH_NOT_BENEFICIAL",
             })
+            .onConflictDoNothing()
             .returning();
         return skipped ?? null;
     }
@@ -333,14 +370,17 @@ async function generatePatch(input: {
         args: [basePath, rebuiltPath, patchPath],
         cwd: workDir,
         timeoutMs: 10 * 60_000,
+        signal: context.signal,
     });
     const rebuiltHash = await hashFile(rebuiltPath);
     if (rebuiltHash !== target.verifiedSha256) {
         throw new JobError("PATCH_VERIFY_FAILED", "补丁重建结果与目标哈希不一致", false);
     }
     const objectKey = patchObjectKey({
+        projectId: context.projectId,
         baseSha256: base.verifiedSha256,
         targetSha256: target.verifiedSha256,
+        patchSha256: patchHash,
     });
     await putObject({
         bucket: getStorageBucket(),
@@ -430,6 +470,41 @@ async function resolveDownloads(
 export async function processPrepareManifest(
     context: WorkerJobContext,
 ): Promise<Record<string, unknown>> {
+    const preparationId = context.payload.preparationId
+        ? String(context.payload.preparationId)
+        : null;
+    try {
+        return await runPrepareManifest(context);
+    } catch (error) {
+        if (
+            preparationId &&
+            error instanceof JobError &&
+            !error.retryable &&
+            error.code !== "PREPARATION_NOT_FOUND" &&
+            error.code !== "PREPARATION_STATE_INVALID"
+        ) {
+            await getDb()
+                .update(releasePreparations)
+                .set({
+                    state: "failed",
+                    errorCode: error.code,
+                    errorMessage: error.message,
+                    updatedAt: new Date(),
+                })
+                .where(and(
+                    eq(releasePreparations.projectId, context.projectId),
+                    eq(releasePreparations.id, preparationId),
+                    eq(releasePreparations.state, "processing"),
+                ))
+                .catch(() => undefined);
+        }
+        throw error;
+    }
+}
+
+async function runPrepareManifest(
+    context: WorkerJobContext,
+): Promise<Record<string, unknown>> {
     const keys = parseKeys(context.payload.keys);
     const {
         db,
@@ -475,12 +550,14 @@ export async function processPrepareManifest(
         throw new JobError("RELEASE_NOT_FOUND", "版本不存在", false);
     }
     const downloads = await resolveDownloads(context, artifact);
-    const patches = await loadPatchesForTarget(
-        context,
-        target.id,
-        artifact,
-        prep.deploymentSequence,
-    );
+    const patches = target.patchSupported && artifact.format === "single_file"
+        ? await loadPatchesForTarget(
+            context,
+            target.id,
+            artifact,
+            prep.deploymentSequence,
+        )
+        : [];
     await updateJobProgress({
         jobId: context.jobId,
         generation: context.generation,
@@ -495,10 +572,6 @@ export async function processPrepareManifest(
             eq(releaseNotes.locale, project.defaultLocale),
         ))
         .limit(1);
-    const publicBase = getPublicBaseUrl();
-    if (!publicBase) {
-        throw new JobError("DOWNLOAD_BASE_URL_MISSING", "S3_PUBLIC_BASE_URL 未配置", false);
-    }
     const now = new Date();
     const expiresAt = new Date(
         now.getTime() + getEnv().MANIFEST_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
@@ -528,7 +601,6 @@ export async function processPrepareManifest(
         patches,
         keys,
         expiresAt,
-        patchBaseUrl: `${publicBase}/patches/bsdiff/BSDIFF40/`,
         changelog: note?.notesMarkdown ?? release.notes,
         preparedAt: now,
     });
@@ -542,6 +614,16 @@ export async function processPrepareManifest(
         ifNoneMatch: true,
     });
     const publication = await db.transaction(async (tx) => {
+        const [lockedPrep] = await tx
+            .select()
+            .from(releasePreparations)
+            .where(eq(releasePreparations.id, prep.id))
+            .for("update");
+        if (!lockedPrep || (
+            lockedPrep.state !== "processing" && lockedPrep.state !== "failed"
+        )) {
+            throw new JobError("PREPARATION_STATE_INVALID", "发布准备不在处理中", false);
+        }
         const [created] = await tx
             .insert(manifestPublications)
             .values({
@@ -550,10 +632,10 @@ export async function processPrepareManifest(
                 channelId: channel.id,
                 targetId: target.id,
                 releaseId: release.id,
-                preparationId: prep.id,
+                preparationId: lockedPrep.id,
                 deploymentId: null,
                 kind: "release",
-                schemaVersion: 2,
+                schemaVersion: 1,
                 publicationSequence,
                 objectKey,
                 sha256: manifest.sha256,
@@ -567,22 +649,37 @@ export async function processPrepareManifest(
         if (!created) {
             throw new Error("Failed to create manifest publication");
         }
-        const [ready] = await tx
-            .select({ value: sql<number>`count(*)::int` })
+        const [counts] = await tx
+            .select({
+                preparedCount: sql<number>`count(*)::int`,
+                verifiedCount: sql<number>`count(*) filter (where
+                ${manifestPublications.state}
+                =
+                'verified'
+                )
+                :
+                :
+                int`,
+            })
             .from(manifestPublications)
-            .where(eq(manifestPublications.preparationId, prep.id));
+            .where(eq(manifestPublications.preparationId, lockedPrep.id));
+        const preparedCount = counts?.preparedCount ?? 0;
+        const verifiedCount = counts?.verifiedCount ?? 0;
+        const nextState = verifiedCount >= lockedPrep.targetCount
+            ? "ready"
+            : preparedCount >= lockedPrep.targetCount
+                ? "awaiting_signature"
+                : "processing";
         await tx
             .update(releasePreparations)
             .set({
-                readyCount: ready?.value ?? 0,
-                state: (
-                           ready?.value ?? 0
-                       ) >= prep.targetCount
-                    ? "awaiting_signature"
-                    : "processing",
+                readyCount: verifiedCount,
+                state: nextState,
+                errorCode: null,
+                errorMessage: null,
                 updatedAt: new Date(),
             })
-            .where(eq(releasePreparations.id, prep.id));
+            .where(eq(releasePreparations.id, lockedPrep.id));
         await recordAudit(tx, {
             organizationId: context.organizationId,
             actorUserId: null,
@@ -629,10 +726,6 @@ async function processPauseManifest(
     if (!sourceDeployment) {
         throw new JobError("DEPLOYMENT_NOT_FOUND", "原部署不存在", false);
     }
-    const publicBase = getPublicBaseUrl();
-    if (!publicBase) {
-        throw new JobError("DOWNLOAD_BASE_URL_MISSING", "S3_PUBLIC_BASE_URL 未配置", false);
-    }
     const now = new Date();
     const expiresAt = new Date(
         now.getTime() + getEnv().MANIFEST_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
@@ -649,7 +742,6 @@ async function processPauseManifest(
         },
         keys,
         expiresAt,
-        patchBaseUrl: `${publicBase}/patches/bsdiff/BSDIFF40/`,
         preparedAt: now,
     });
     const objectKey = `manifests/${manifest.sha256}.json`;
@@ -662,6 +754,16 @@ async function processPauseManifest(
         ifNoneMatch: true,
     });
     const publication = await db.transaction(async (tx) => {
+        const [lockedPrep] = await tx
+            .select()
+            .from(releasePreparations)
+            .where(eq(releasePreparations.id, current.id))
+            .for("update");
+        if (!lockedPrep || (
+            lockedPrep.state !== "processing" && lockedPrep.state !== "failed"
+        )) {
+            throw new JobError("PREPARATION_STATE_INVALID", "发布准备不在处理中", false);
+        }
         const [created] = await tx
             .insert(manifestPublications)
             .values({
@@ -670,10 +772,10 @@ async function processPauseManifest(
                 channelId: channel.id,
                 targetId: target.id,
                 releaseId: null,
-                preparationId: current.id,
+                preparationId: lockedPrep.id,
                 deploymentId: null,
                 kind: "pause",
-                schemaVersion: 2,
+                schemaVersion: 1,
                 publicationSequence,
                 objectKey,
                 sha256: manifest.sha256,
@@ -686,22 +788,37 @@ async function processPauseManifest(
         if (!created) {
             throw new Error("Failed to create pause publication");
         }
-        const [ready] = await tx
-            .select({ value: sql<number>`count(*)::int` })
+        const [counts] = await tx
+            .select({
+                preparedCount: sql<number>`count(*)::int`,
+                verifiedCount: sql<number>`count(*) filter (where
+                ${manifestPublications.state}
+                =
+                'verified'
+                )
+                :
+                :
+                int`,
+            })
             .from(manifestPublications)
-            .where(eq(manifestPublications.preparationId, current.id));
+            .where(eq(manifestPublications.preparationId, lockedPrep.id));
+        const preparedCount = counts?.preparedCount ?? 0;
+        const verifiedCount = counts?.verifiedCount ?? 0;
+        const nextState = verifiedCount >= lockedPrep.targetCount
+            ? "ready"
+            : preparedCount >= lockedPrep.targetCount
+                ? "awaiting_signature"
+                : "processing";
         await tx
             .update(releasePreparations)
             .set({
-                readyCount: ready?.value ?? 0,
-                state: (
-                           ready?.value ?? 0
-                       ) >= current.targetCount
-                    ? "awaiting_signature"
-                    : "processing",
+                readyCount: verifiedCount,
+                state: nextState,
+                errorCode: null,
+                errorMessage: null,
                 updatedAt: new Date(),
             })
-            .where(eq(releasePreparations.id, current.id));
+            .where(eq(releasePreparations.id, lockedPrep.id));
         return created;
     });
     return {

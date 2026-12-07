@@ -12,7 +12,7 @@ import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
 import { cors } from "hono/cors";
-import { etag } from "hono/etag";
+import { createHash } from "node:crypto";
 
 import { publicDocConfig } from "./doc-config";
 
@@ -65,23 +65,88 @@ const readyRoute = createRoute({
     },
 });
 
+const CONDITIONAL_304_HEADERS = [
+    "etag",
+    "cache-control",
+    "expires",
+    "date",
+    "location",
+    "vary",
+    "warning",
+    "link",
+    "content-digest",
+    "content-language",
+    "access-control-allow-origin",
+    "access-control-expose-headers",
+    "x-request-id",
+    "x-content-type-options",
+    "referrer-policy",
+] as const;
+
+function etagMatchesHeader(ifNoneMatch: string, etagValue: string): boolean {
+    const trimmed = ifNoneMatch.trim();
+    if (trimmed === "*") {
+        return true;
+    }
+    const stripWeak = (value: string) => value.trim().replace(/^W\//i, "");
+    const target = stripWeak(etagValue);
+    return trimmed.split(",").some((candidate) => stripWeak(candidate) === target);
+}
+
 export function createPublicApp() {
     const app = new OpenAPIHono<AppEnv>({
         defaultHook: validationHook,
+        strict: false,
     }).basePath("/v3");
 
-    app.use("*", requestContext());
+    app.use("*", requestContext({ surface: "public" }));
     app.use("*", secureHeaders());
-    app.use("*", etag());
     app.use(
         "*",
         cors({
             origin: "*",
             allowMethods: ["GET", "HEAD", "POST", "OPTIONS"],
             allowHeaders: ["Content-Type", "If-None-Match", "X-Request-Id", "Authorization"],
-            exposeHeaders: ["ETag", "Content-Language", "X-Request-Id", "Content-Digest", "Link"],
+            exposeHeaders: [
+                "ETag",
+                "Content-Language",
+                "X-Request-Id",
+                "Content-Digest",
+                "Link",
+                "Warning",
+            ],
         }),
     );
+    app.use("*", async (c, next) => {
+        await next();
+        if (
+            (
+                c.req.method !== "GET" && c.req.method !== "HEAD"
+            ) ||
+            c.res.status !== 200
+        ) {
+            return;
+        }
+        const ifNoneMatch = c.req.header("if-none-match");
+        let etagValue = c.res.headers.get("etag");
+        if (!etagValue) {
+            const clone = c.res.clone();
+            const buf = new Uint8Array(await clone.arrayBuffer());
+            const hash = createHash("sha256").update(buf).digest("hex");
+            etagValue = `"${hash}"`;
+            c.res.headers.set("etag", etagValue);
+        }
+        if (ifNoneMatch && etagMatchesHeader(ifNoneMatch, etagValue)) {
+            const headers = new Headers();
+            for (const name of CONDITIONAL_304_HEADERS) {
+                const value = c.res.headers.get(name);
+                if (value !== null) {
+                    headers.set(name, value);
+                }
+            }
+            c.res = new Response(null, { status: 304, headers });
+        }
+    });
     app.use(
         "*",
         rateLimitMiddleware({
@@ -125,8 +190,11 @@ export function createPublicApp() {
         let storage: "ok" | "skipped" | "error" = "skipped";
         if (isStorageConfigured()) {
             try {
-                await headBucket();
-                storage = "ok";
+                storage = (
+                    await headBucket()
+                )
+                    ? "ok"
+                    : "error";
             } catch {
                 storage = "error";
             }
@@ -142,7 +210,8 @@ export function createPublicApp() {
             checks: { postgres, redis, storage },
             time: new Date().toISOString(),
         };
-        return c.json(body,
+        return c.json(
+            body,
             isReady
                 ? 200
                 : 503,

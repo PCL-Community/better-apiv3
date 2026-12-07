@@ -21,9 +21,10 @@
 2. Check common failure modes:
     - **FTPS/SFTP authentication or TLS error**: Verify endpoint host/port/TLS mode and update
       mirror credentials.
-    - **Atomic upload verification failure (`MIRROR_READBACK_MISMATCH`)**: The worker uploads to a
-      temporary `.tmp.*` path, reads back size + SHA-256, and only renames into place on match.
-      Repeated mismatches indicate storage corruption or proxy truncation on the remote mirror.
+    - **Atomic upload verification failure (`MIRROR_SIZE_MISMATCH` / `MIRROR_HASH_MISMATCH`)**: The
+      worker uploads to a temporary `.tmp.*` path, reads back size + SHA-256, and only renames into
+      place on match. Repeated mismatches indicate storage corruption or proxy truncation on the
+      remote mirror.
     - **HTTP pull mirror timeout (`10s` HEAD timeout)**: Confirm origin reachability from the mirror
       CDN and validate `publicBaseUrl`.
 3. Retry behavior:

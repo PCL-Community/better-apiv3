@@ -203,7 +203,7 @@ export async function abortMultipartUpload(input: {
 export async function headObject(input: {
     bucket?: string;
     key: string;
-}): Promise<{ size: number; contentType: string | null } | null> {
+}): Promise<{ size: number; contentType: string | null; etag: string | null } | null> {
     const config = readConfig();
     try {
         const result = await getInternalClient().send(
@@ -215,6 +215,7 @@ export async function headObject(input: {
         return {
             size: Number(result.ContentLength ?? 0),
             contentType: result.ContentType ?? null,
+            etag: result.ETag ?? null,
         };
     } catch (error) {
         if (isNotFound(error)) {
@@ -282,6 +283,14 @@ export async function readObjectStream(input: {
     return result.Body.transformToWebStream();
 }
 
+function encodeCopySource(bucket: string, key: string): string {
+    const encodedKey = key
+        .split("/")
+        .map((segment) => encodeURIComponent(segment))
+        .join("/");
+    return `${encodeURIComponent(bucket)}/${encodedKey}`;
+}
+
 export async function copyObject(input: {
     sourceBucket?: string;
     sourceKey: string;
@@ -291,12 +300,21 @@ export async function copyObject(input: {
     contentDisposition?: string;
     cacheControl?: string;
     metadata?: Record<string, string>;
+    copySourceIfMatch?: string;
 }): Promise<void> {
     const config = readConfig();
     await getInternalClient().send(
         new CopyObjectCommand({
             Bucket: input.destinationBucket ?? config.bucket,
-            CopySource: `${input.sourceBucket ?? config.stagingBucket}/${input.sourceKey}`,
+            CopySource: encodeCopySource(
+                input.sourceBucket ?? config.stagingBucket,
+                input.sourceKey,
+            ),
+            ...(
+                input.copySourceIfMatch
+                    ? { CopySourceIfMatch: input.copySourceIfMatch }
+                    : {}
+            ),
             Key: input.destinationKey,
             ContentType: input.contentType,
             ContentDisposition: input.contentDisposition,

@@ -39,9 +39,14 @@ export function decryptSecret(ciphertext: string): string {
         throw new Error("Malformed secret ciphertext");
     }
     const [ivPart, tagPart, dataPart] = parts;
+    const iv = Buffer.from(ivPart!, "base64url");
+    const tag = Buffer.from(tagPart!, "base64url");
+    if (iv.length !== 12 || tag.length !== 16) {
+        throw new Error("Invalid secret IV or auth tag length");
+    }
     const key = deriveSecretKey();
-    const decipher = createDecipheriv(CIPHER_ALGO, key, Buffer.from(ivPart!, "base64url"));
-    decipher.setAuthTag(Buffer.from(tagPart!, "base64url"));
+    const decipher = createDecipheriv(CIPHER_ALGO, key, iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([
         decipher.update(Buffer.from(dataPart!, "base64url")),
         decipher.final(),
@@ -106,16 +111,12 @@ export function resolveMirrorCredentials(input: {
     endpoint: string;
     credentialsEncrypted: string | null;
 }): MirrorCredentials {
-    if (input.credentialsEncrypted) {
-        const parsed = JSON.parse(decryptSecret(input.credentialsEncrypted)) as Partial<MirrorCredentials>;
-        return {
-            username: parsed.username ?? "",
-            password: parsed.password ?? "",
-        };
+    if (!input.credentialsEncrypted) {
+        return { username: "", password: "" };
     }
-    const url = new URL(input.endpoint);
+    const parsed = JSON.parse(decryptSecret(input.credentialsEncrypted)) as Partial<MirrorCredentials>;
     return {
-        username: decodeURIComponent(url.username),
-        password: decodeURIComponent(url.password),
+        username: parsed.username ?? "",
+        password: parsed.password ?? "",
     };
 }

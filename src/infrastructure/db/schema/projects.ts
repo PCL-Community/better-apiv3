@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+    type AnyPgColumn,
     boolean,
     check,
     foreignKey,
@@ -11,12 +12,14 @@ import {
     primaryKey,
     text,
     timestamp,
+    unique,
     uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
 
 import { organizations } from "./app";
 import { archValues, deliveryValues, platformValues, signatureSchemeValues } from "./enums";
+import { deployments } from "./publishing";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -50,7 +53,7 @@ export const projects = pgTable(
     },
     (table) => [
         uniqueIndex("projects_organization_slug_idx").on(table.organizationId, table.slug),
-        uniqueIndex("projects_organization_id_unique_idx").on(table.organizationId, table.id),
+        unique("projects_organization_id_unique").on(table.organizationId, table.id),
         index("projects_organization_id_idx").on(table.organizationId),
         check("projects_slug_format", sql`${table.slug}
         ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`),
@@ -113,7 +116,10 @@ export const channels = pgTable(
         projectId: uuid("project_id").notNull(),
         slug: text("slug").notNull(),
         name: text("name").notNull(),
-        currentDeploymentId: uuid("current_deployment_id"),
+        currentDeploymentId: uuid("current_deployment_id").references(
+            (): AnyPgColumn => deployments.id,
+            { onDelete: "set null" },
+        ),
         revision: integer("revision").default(0).notNull(),
         signaturePolicy: text("signature_policy").default("manifest").notNull(),
         createdAt: timestampColumn("created_at").defaultNow().notNull(),
@@ -124,7 +130,7 @@ export const channels = pgTable(
     },
     (table) => [
         uniqueIndex("channels_project_slug_idx").on(table.projectId, table.slug),
-        uniqueIndex("channels_organization_id_unique_idx").on(table.organizationId, table.id),
+        unique("channels_organization_id_unique").on(table.organizationId, table.id),
         index("channels_project_idx").on(table.projectId),
         foreignKey({
             columns: [table.organizationId, table.projectId],
