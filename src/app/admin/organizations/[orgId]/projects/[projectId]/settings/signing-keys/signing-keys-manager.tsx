@@ -18,13 +18,58 @@ import {
     IconButton,
     Label,
     SegmentedControl,
+    Select,
     Text,
     Textarea,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+
+type SigningKeyUsage =
+    | "manifest"
+    | "sparkle_feed"
+    | "apt_repo"
+    | "rpm_repo"
+    | "rpm_package";
+type SignatureScheme =
+    | "ml-dsa-87"
+    | "rsa-4096"
+    | "openpgp-rsa4096"
+    | "openpgp-pqc-mldsa87";
+
+const USAGE_VALUES: SigningKeyUsage[] = [
+    "manifest",
+    "sparkle_feed",
+    "apt_repo",
+    "rpm_repo",
+    "rpm_package",
+];
+
+const USAGE_LABEL_KEYS = {
+    manifest: "usageManifest",
+    sparkle_feed: "usageSparkleFeed",
+    apt_repo: "usageAptRepo",
+    rpm_repo: "usageRpmRepo",
+    rpm_package: "usageRpmPackage",
+} as const;
+
+function isOpenPgpUsage(usage: SigningKeyUsage): boolean {
+    return usage === "apt_repo" || usage === "rpm_repo" || usage === "rpm_package";
+}
+
+function defaultScheme(usage: SigningKeyUsage): SignatureScheme {
+    return isOpenPgpUsage(usage)
+        ? "openpgp-rsa4096"
+        : "ml-dsa-87";
+}
+
+function schemeOptions(usage: SigningKeyUsage): SignatureScheme[] {
+    return isOpenPgpUsage(usage)
+        ? ["openpgp-rsa4096", "openpgp-pqc-mldsa87"]
+        : ["ml-dsa-87", "rsa-4096"];
+}
 
 type PendingStateChange = {
     key: SigningKeyDto;
@@ -57,12 +102,22 @@ export function SigningKeysManager(
     const router = useRouter();
     const { showFlash } = useFlash();
     const [open, setOpen] = useState(false);
-    const [scheme, setScheme] = useState<"ml-dsa-87" | "rsa-4096">("ml-dsa-87");
+    const [usageFilter, setUsageFilter] = useState<SigningKeyUsage | "all">("all");
+    const [usage, setUsage] = useState<SigningKeyUsage>("manifest");
+    const [scheme, setScheme] = useState<SignatureScheme>("ml-dsa-87");
     const [publicKey, setPublicKey] = useState("");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [stateChange, setStateChange] = useState<PendingStateChange | null>(null);
     const [statePending, setStatePending] = useState(false);
+
+    const visibleKeys = useMemo(
+        () =>
+            usageFilter === "all"
+                ? initialKeys
+                : initialKeys.filter((key) => key.usage === usageFilter),
+        [initialKeys, usageFilter],
+    );
 
     const columns: Column<SigningKeyDto>[] = [
         {
@@ -70,6 +125,15 @@ export function SigningKeysManager(
             header: t("colScheme"),
             rowHeader: true,
             renderCell: (key) => <Label variant="accent">{key.scheme}</Label>,
+        },
+        {
+            id: "usage",
+            header: t("colUsage"),
+            renderCell: (key) => (
+                <Label variant="secondary">
+                    {t(USAGE_LABEL_KEYS[key.usage as SigningKeyUsage])}
+                </Label>
+            ),
         },
         {
             id: "keyId",
@@ -164,7 +228,13 @@ export function SigningKeysManager(
         try {
             await apiFetch(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/signing-keys/${stateChange.key.keyId}`,
-                { method: "PATCH", body: JSON.stringify({ state: stateChange.targetState }) },
+                {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                        state: stateChange.targetState,
+                        usage: stateChange.key.usage,
+                    }),
+                },
             );
             showFlash(
                 stateChange.targetState === "revoked"
@@ -192,7 +262,7 @@ export function SigningKeysManager(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/signing-keys`,
                 {
                     method: "POST",
-                    body: JSON.stringify({ scheme, publicKey }),
+                    body: JSON.stringify({ usage, scheme, publicKey }),
                 },
             );
             showFlash(t("registeredFlash"), "success");
@@ -206,9 +276,45 @@ export function SigningKeysManager(
         }
     }
 
+    const usageCaption = usage === "apt_repo"
+        ? t("aptCaption")
+        : usage === "rpm_repo"
+            ? t("rpmRepoCaption")
+            : usage === "rpm_package"
+                ? t("rpmPackageCaption")
+                : null;
+    const openPgp = isOpenPgpUsage(usage);
+    const schemes = schemeOptions(usage);
+
     return (
         <div style={{ display: "grid", gap: 16 }}>
             <ListToolbar
+                filters={
+                    <FormControl>
+                        <FormControl.Label visuallyHidden>
+                            {t("usageFilterAriaLabel")}
+                        </FormControl.Label>
+                        <Select
+                            aria-label={t("usageFilterAriaLabel")}
+                            value={usageFilter}
+                            onChange={(event) => {
+                                const value = event.target.value;
+                                setUsageFilter(
+                                    value === "all"
+                                        ? "all"
+                                        : value as SigningKeyUsage,
+                                );
+                            }}
+                        >
+                            <Select.Option value="all">{t("allUsages")}</Select.Option>
+                            {USAGE_VALUES.map((value) => (
+                                <Select.Option key={value} value={value}>
+                                    {t(USAGE_LABEL_KEYS[value])}
+                                </Select.Option>
+                            ))}
+                        </Select>
+                    </FormControl>
+                }
                 action={
                     canManage
                         ? (
@@ -217,6 +323,8 @@ export function SigningKeysManager(
                                 leadingVisual={PlusIcon}
                                 onClick={() => {
                                     setError(null);
+                                    setUsage("manifest");
+                                    setScheme("ml-dsa-87");
                                     setOpen(true);
                                 }}
                             >
@@ -228,7 +336,7 @@ export function SigningKeysManager(
             />
             <AdminDataTable
                 ariaLabel={t("listAriaLabel")}
-                data={initialKeys}
+                data={visibleKeys}
                 columns={columns}
                 getRowId={(key) => key.id}
                 emptyTitle={t("emptyTitle")}
@@ -257,33 +365,68 @@ export function SigningKeysManager(
                                 ? <Banner variant="critical" title={error}/>
                                 : null}
                             <FormControl disabled={pending}>
+                                <FormControl.Label>{t("usageLabel")}</FormControl.Label>
+                                <Select
+                                    value={usage}
+                                    onChange={(event) => {
+                                        const next = event.target.value as SigningKeyUsage;
+                                        setUsage(next);
+                                        setScheme(defaultScheme(next));
+                                    }}
+                                >
+                                    {USAGE_VALUES.map((value) => (
+                                        <Select.Option key={value} value={value}>
+                                            {t(USAGE_LABEL_KEYS[value])}
+                                        </Select.Option>
+                                    ))}
+                                </Select>
+                                {usageCaption
+                                    ? <FormControl.Caption>{usageCaption}</FormControl.Caption>
+                                    : null}
+                            </FormControl>
+                            <FormControl disabled={pending}>
                                 <FormControl.Label>{t("schemeLabel")}</FormControl.Label>
                                 <SegmentedControl
                                     aria-label={t("schemeLabel")}
                                     fullWidth
                                     onChange={(index) => {
                                         if (!pending) {
-                                            setScheme(index === 0
-                                                ? "ml-dsa-87"
-                                                : "rsa-4096");
+                                            const next = schemes[index];
+                                            if (next) {
+                                                setScheme(next);
+                                            }
                                         }
                                     }}
                                 >
-                                    <SegmentedControl.Button selected={scheme === "ml-dsa-87"}>
-                                        ML-DSA-87
-                                    </SegmentedControl.Button>
-                                    <SegmentedControl.Button selected={scheme === "rsa-4096"}>
-                                        RSA-4096
-                                    </SegmentedControl.Button>
+                                    {schemes.map((value) => (
+                                        <SegmentedControl.Button
+                                            key={value}
+                                            selected={scheme === value}
+                                        >
+                                            {value === "openpgp-pqc-mldsa87"
+                                                ? "OpenPGP ML-DSA-87+Ed448"
+                                                : value === "openpgp-rsa4096"
+                                                    ? "OpenPGP RSA-4096"
+                                                    : value === "ml-dsa-87"
+                                                        ? "ML-DSA-87"
+                                                        : "RSA-4096"}
+                                        </SegmentedControl.Button>
+                                    ))}
                                 </SegmentedControl>
                                 <FormControl.Caption>
-                                    {scheme === "ml-dsa-87"
-                                        ? t("mldsaCaption")
-                                        : t("rsaCaption")}
+                                    {openPgp
+                                        ? t("openpgpCaption")
+                                        : scheme === "ml-dsa-87"
+                                            ? t("mldsaCaption")
+                                            : t("rsaCaption")}
                                 </FormControl.Caption>
                             </FormControl>
                             <FormControl disabled={pending}>
-                                <FormControl.Label>{t("publicKeyLabel")}</FormControl.Label>
+                                <FormControl.Label>
+                                    {openPgp
+                                        ? t("openpgpPublicKeyLabel")
+                                        : t("publicKeyLabel")}
+                                </FormControl.Label>
                                 <Textarea
                                     block
                                     rows={8}
@@ -292,7 +435,9 @@ export function SigningKeysManager(
                                         fontFamily: "var(--fontStack-monospace)",
                                         fontSize: 12,
                                     }}
-                                    placeholder={"-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"}
+                                    placeholder={openPgp
+                                        ? "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----"
+                                        : "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"}
                                     value={publicKey}
                                     onChange={(event) => setPublicKey(event.target.value)}
                                 />
@@ -303,7 +448,11 @@ export function SigningKeysManager(
                                         gap: 4,
                                     }}>
                                         <KeyIcon size={12}/>
-                                        <span>{t("fingerprintCaption")}</span>
+                                        <span>
+                                            {openPgp
+                                                ? t("openpgpCaption")
+                                                : t("fingerprintCaption")}
+                                        </span>
                                     </span>
                                 </FormControl.Caption>
                             </FormControl>
@@ -333,6 +482,14 @@ export function SigningKeysManager(
                         onConfirm={() => void confirmStateChange()}
                     >
                         <div className="gh-dialog-summary">
+                            <div className="gh-dialog-kv">
+                                <span className="gh-dialog-kv-label">{t("usageLabel")}</span>
+                                <span className="gh-dialog-kv-value">
+                                    <Label variant="secondary">
+                                        {t(USAGE_LABEL_KEYS[stateChange.key.usage as SigningKeyUsage])}
+                                    </Label>
+                                </span>
+                            </div>
                             <div className="gh-dialog-kv">
                                 <span className="gh-dialog-kv-label">{t("schemeLabel")}</span>
                                 <span className="gh-dialog-kv-value">

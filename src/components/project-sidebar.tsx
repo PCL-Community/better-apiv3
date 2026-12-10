@@ -9,8 +9,10 @@ import {
     KeyIcon,
     MegaphoneIcon,
     PackageIcon,
+    ServerIcon,
     TagIcon,
     ThreeBarsIcon,
+    ZapIcon,
 } from "@primer/octicons-react";
 import { Button, Dialog, NavList } from "@primer/react";
 import { useTranslations } from "next-intl";
@@ -22,6 +24,8 @@ type ProjectNavKey =
     | "targets"
     | "channels"
     | "releases"
+    | "sparkle"
+    | "repositories"
     | "mirrors"
     | "announcements"
     | "lobby"
@@ -43,6 +47,8 @@ const deliveryItems: NavItem[] = [
     { slug: "targets", key: "targets", icon: TagIcon, nested: false },
     { slug: "channels", key: "channels", icon: GitBranchIcon, nested: true },
     { slug: "releases", key: "releases", icon: PackageIcon, nested: true },
+    { slug: "sparkle", key: "sparkle", icon: ZapIcon, nested: false },
+    { slug: "repositories", key: "repositories", icon: ServerIcon, nested: false },
     { slug: "mirrors", key: "mirrors", icon: DatabaseIcon, nested: false },
 ];
 

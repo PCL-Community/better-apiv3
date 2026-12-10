@@ -26,6 +26,17 @@ export async function truncateAll(): Promise<void> {
     await getDb().execute(
         sql`
             TRUNCATE TABLE
+                channel_sparkle_pointers,
+                sparkle_signatures,
+                sparkle_publications,
+                sparkle_artifact_metadata,
+                project_sparkle_configs,
+                channel_repo_pointers,
+                repo_publication_files,
+                repo_publications,
+                channel_repo_memberships,
+                repo_packages,
+                project_repo_configs,
                 channel_manifest_pointers,
                 withdrawals,
                 object_signatures,

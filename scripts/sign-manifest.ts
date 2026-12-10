@@ -1,4 +1,8 @@
-import { type ManifestScheme, signManifest } from "@/infrastructure/signing/manifest";
+import {
+    type ManifestScheme,
+    type SignatureDomain,
+    signManifest,
+} from "@/infrastructure/signing/manifest";
 import { createPrivateKey } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 
@@ -14,18 +18,25 @@ async function main(): Promise<void> {
     const scheme = arg("scheme") as ManifestScheme | undefined;
     const keyPath = arg("key");
     const outPath = arg("out");
+    const domain = (
+        arg("domain") ?? "manifest"
+    ) as SignatureDomain;
     if (!manifestPath || !scheme || !keyPath || !outPath) {
         throw new Error(
-            "用法: bun run sign:manifest -- --manifest <file> --scheme ml-dsa-87|rsa-4096 --key <private.pem> --out <signature>");
+            "用法: bun run sign:manifest -- --manifest <file> --scheme ml-dsa-87|rsa-4096 --key <private.pem> --out <signature> [--domain manifest|sparkle]",
+        );
     }
     if (scheme !== "ml-dsa-87" && scheme !== "rsa-4096") {
         throw new Error("scheme 必须是 ml-dsa-87 或 rsa-4096");
     }
+    if (domain !== "manifest" && domain !== "sparkle") {
+        throw new Error("domain 必须是 manifest 或 sparkle");
+    }
     const bytes = await readFile(manifestPath);
     const privateKey = createPrivateKey(await readFile(keyPath));
-    const signature = signManifest({ bytes, scheme, privateKey });
+    const signature = signManifest({ bytes, scheme, privateKey, domain });
     await writeFile(outPath, signature);
-    console.log(`${scheme} signature: ${outPath} (${signature.length} bytes)`);
+    console.log(`${scheme} (${domain}) signature: ${outPath} (${signature.length} bytes)`);
 }
 
 main().catch((error) => {

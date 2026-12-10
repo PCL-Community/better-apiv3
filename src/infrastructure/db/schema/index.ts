@@ -7,5 +7,7 @@ export * from "./enums";
 export * from "./lobby";
 export * from "./projects";
 export * from "./publishing";
+export * from "./repositories";
+export * from "./sparkle";
 export * from "./storage";
 export * from "./uploads";

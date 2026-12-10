@@ -70,6 +70,12 @@ const envSchema = z.object({
     JOB_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
     BSDIFF_PATH: z.string().min(1).default("bsdiff"),
     BSPATCH_PATH: z.string().min(1).default("bspatch"),
+    SQV_PATH: z.string().min(1).default("sqv"),
+    DPKG_DEB_PATH: z.string().min(1).default("dpkg-deb"),
+    RPM_PATH: z.string().min(1).default("rpm"),
+    RPMKEYS_PATH: z.string().min(1).default("rpmkeys"),
+    CREATEREPO_C_PATH: z.string().min(1).default("createrepo_c"),
+    XZ_PATH: z.string().min(1).default("xz"),
     DELTA_MAX_FILE_BYTES: z.coerce.number().int().positive().default(256 * 1024 * 1024),
     MANIFEST_EXPIRY_DAYS: z.coerce.number().int().positive().max(365).default(30),
 

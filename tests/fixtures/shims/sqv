@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+const {readFileSync, writeFileSync} = require("node:fs");
+const {createHash} = require("node:crypto");
+
+function parsePackets(bytes) {
+    const packets = [];
+    let offset = 0;
+    while (offset < bytes.length) {
+        const header = bytes[offset];
+        offset += 1;
+        if ((
+                header & 0x80
+            ) === 0) {
+            throw new Error("invalid packet header");
+        }
+        let tag;
+        let bodyLen;
+        if ((
+                header & 0x40
+            ) !== 0) {
+            tag = header & 0x3f;
+            const l0 = bytes[offset];
+            offset += 1;
+            if (l0 < 192) {
+                bodyLen = l0;
+            } else if (l0 < 224) {
+                bodyLen =
+                    (
+                        (
+                            l0 - 192
+                        ) << 8
+                    ) + bytes[offset] + 192;
+                offset += 1;
+            } else if (l0 === 255) {
+                bodyLen = bytes.readUInt32BE(offset);
+                offset += 4;
+            } else {
+                throw new Error("unsupported partial length");
+            }
+        } else {
+            tag =
+                (
+                    header >> 2
+                ) & 0x0f;
+            const lenType = header & 0x03;
+            if (lenType === 0) {
+                bodyLen = bytes[offset];
+                offset += 1;
+            } else if (lenType === 1) {
+                bodyLen = bytes.readUInt16BE(offset);
+                offset += 2;
+            } else if (lenType === 2) {
+                bodyLen = bytes.readUInt32BE(offset);
+                offset += 4;
+            } else {
+                bodyLen = bytes.length - offset;
+            }
+        }
+        packets.push({tag, body: bytes.subarray(offset, offset + bodyLen)});
+        offset += bodyLen;
+    }
+    return packets;
+}
+
+function fingerprintOf(keyringBytes) {
+    const packets = parsePackets(keyringBytes);
+    const primary = packets.find((packet) => packet.tag === 6);
+    if (!primary) {
+        throw new Error("keyring has no public key packet");
+    }
+    const body = primary.body;
+    if (body[0] === 4) {
+        const prefix = Buffer.alloc(3);
+        prefix[0] = 0x99;
+        prefix.writeUInt16BE(body.length, 1);
+        return createHash("sha1").update(prefix).update(body).digest("hex");
+    }
+    if (body[0] === 6) {
+        const prefix = Buffer.alloc(5);
+        prefix[0] = 0x9b;
+        prefix.writeUInt32BE(body.length, 1);
+        return createHash("sha256").update(prefix).update(body).digest("hex");
+    }
+    throw new Error(`unsupported key version ${body[0]}`);
+}
+
+function extractCleartext(text) {
+    const lines = text.split(/\r?\n/);
+    const out = [];
+    let inBody = false;
+    let headersDone = false;
+    for (const line of lines) {
+        if (!inBody) {
+            if (line === "-----BEGIN PGP SIGNED MESSAGE-----") {
+                inBody = true;
+            }
+            continue;
+        }
+        if (!headersDone) {
+            if (line.trim() === "") {
+                headersDone = true;
+            }
+            continue;
+        }
+        if (line === "-----BEGIN PGP SIGNATURE-----") {
+            break;
+        }
+        out.push(line.startsWith("- ")
+            ? line.slice(2)
+            : line);
+    }
+    return out.join("\n");
+}
+
+function main() {
+    const args = process.argv.slice(2);
+    let keyring = null;
+    let output = null;
+    let cleartext = false;
+    let signatureFile = null;
+    let input = null;
+    for (let i = 0; i < args.length; i += 1) {
+        const arg = args[i];
+        if (arg === "--keyring") {
+            keyring = args[++i];
+        } else if (arg === "--output") {
+            output = args[++i];
+        } else if (arg === "--cleartext") {
+            cleartext = true;
+        } else if (arg === "--signature-file") {
+            signatureFile = args[++i];
+        } else if (arg === "--not-after") {
+            i += 1;
+        } else if (!arg.startsWith("--")) {
+            input = arg;
+        }
+    }
+    if (!keyring || !input) {
+        process.stderr.write("sqv shim: missing keyring or input\n");
+        process.exit(2);
+    }
+    const signature = signatureFile
+        ? readFileSync(signatureFile, "utf8")
+        : "";
+    const inputText = readFileSync(input, "utf8");
+    const combined = `${signature}\n${inputText}`;
+    if (combined.includes("INVALID SIGNATURE")) {
+        process.stderr.write("sqv shim: bad signature\n");
+        process.exit(1);
+    }
+    const fingerprint = fingerprintOf(readFileSync(keyring));
+    if (cleartext) {
+        if (!output) {
+            process.stderr.write("sqv shim: --cleartext requires --output\n");
+            process.exit(2);
+        }
+        const body = extractCleartext(inputText);
+        writeFileSync(output, body);
+        process.stdout.write(`${fingerprint}\n`);
+        return;
+    }
+    if (!signatureFile) {
+        process.stderr.write("sqv shim: detached mode requires --signature-file\n");
+        process.exit(2);
+    }
+    process.stdout.write(`${fingerprint}\n`);
+}
+
+main();

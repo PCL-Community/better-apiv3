@@ -58,8 +58,8 @@ export const KNOWN_API_ERROR_CODES = [
     "MIRROR_NOT_READY",
     "MIRROR_URL_INVALID",
     "MIRROR_URL_NOT_HTTPS",
-    "NO_DEPLOYMENT",
     "NOT_FOUND",
+    "NO_DEPLOYMENT",
     "ORGANIZATION_NOT_FOUND",
     "PATCH_EXISTS",
     "PATCH_FILE_NAME_INVALID",
@@ -85,12 +85,26 @@ export const KNOWN_API_ERROR_CODES = [
     "RATE_LIMITED",
     "RELEASE_ALREADY_DEPLOYED",
     "RELEASE_EXISTS",
-    "RELEASE_NOT_EDITABLE",
     "RELEASE_NOTES_NOT_FOUND",
+    "RELEASE_NOT_EDITABLE",
     "RELEASE_NOT_FOUND",
     "RELEASE_NOT_PUBLIC",
     "REPLACEMENT_INVALID",
     "REPLACEMENT_NOT_READY",
+    "REPO_ENTRY_INTEGRITY_MISMATCH",
+    "REPO_FILE_NOT_FOUND",
+    "REPO_MEMBERSHIP_NOT_FOUND",
+    "REPO_NOT_CONFIGURED",
+    "REPO_NOT_FOUND",
+    "REPO_PACKAGE_EXISTS",
+    "REPO_PACKAGE_FORMAT_INVALID",
+    "REPO_PACKAGE_IN_USE",
+    "REPO_PACKAGE_NOT_FOUND",
+    "REPO_PACKAGE_NOT_RETIRABLE",
+    "REPO_PACKAGE_NOT_UPLOADABLE",
+    "REPO_PACKAGE_NOT_VERIFIED",
+    "REPO_SNAPSHOT_EXPIRED",
+    "REPO_SNAPSHOT_NOT_FOUND",
     "REQUEST_FAILED",
     "ROUTE_NOT_FOUND",
     "ROW_VERSION_CONFLICT",
@@ -100,19 +114,27 @@ export const KNOWN_API_ERROR_CODES = [
     "SIGNATURE_POLICY_INVALID",
     "SIGNATURE_REQUIRED",
     "SIGNATURE_UNAVAILABLE",
+    "SIGNING_KEYS_MISSING",
     "SIGNING_KEY_EXISTS",
     "SIGNING_KEY_INVALID",
     "SIGNING_KEY_NOT_FOUND",
     "SIGNING_KEY_REVOKED",
-    "SIGNING_KEYS_MISSING",
     "SIGNING_KEY_STATE_INVALID",
+    "SIGNING_KEY_USAGE_REQUIRED",
+    "SPARKLE_METADATA_MISSING",
+    "SPARKLE_NOT_ENABLED",
+    "SPARKLE_PUBLICATION_EXPIRED",
+    "SPARKLE_TARGET_INVALID",
+    "SPARKLE_TARGET_MISSING",
     "STORAGE_UNAVAILABLE",
+    "TARGETS_INCOMPLETE",
+    "TARGET_ARCH_UNSUPPORTED",
     "TARGET_DELIVERY_NOT_DIRECT",
     "TARGET_EXISTS",
     "TARGET_IN_USE",
     "TARGET_NOT_DIRECT",
     "TARGET_NOT_FOUND",
-    "TARGETS_INCOMPLETE",
+    "TARGET_NOT_PACKAGE_REPO",
     "TRANSLATION_NOT_FOUND",
     "UNAUTHENTICATED",
     "UPLOAD_ALREADY_COMPLETED",
@@ -144,14 +166,11 @@ export function localizeApiError(
     tApiErrors: (key: KnownApiErrorCode) => string,
     fallback: string,
 ): string {
-    if (error instanceof ApiClientError) {
-        if (isKnownApiErrorCode(error.code)) {
-            return tApiErrors(error.code);
-        }
-        return error.message || fallback;
-    }
-    if (error instanceof Error) {
-        return error.message || fallback;
-    }
-    return fallback;
+    return error instanceof ApiClientError
+        ? isKnownApiErrorCode(error.code)
+            ? tApiErrors(error.code)
+            : error.message || fallback
+        : error instanceof Error
+            ? error.message || fallback
+            : fallback;
 }

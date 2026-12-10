@@ -14,8 +14,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN bun run worker:build
 
-FROM docker.io/library/alpine:3.22 AS bspatch
-RUN apk add --no-cache build-base bzip2-dev ca-certificates curl
+FROM docker.io/library/debian:trixie-slim AS bspatch
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential libbz2-dev ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
 ARG BSDIFF_VERSION=4.3
 ARG BSDIFF_SHA256=2a739855dc1ca71ca5caf65b232da890694b9b79236c33eb6a93c25168df806e
 RUN test -n "${BSDIFF_SHA256}" \
@@ -27,14 +29,16 @@ RUN test -n "${BSDIFF_SHA256}" \
     && chmod 0755 /usr/local/bin/bsdiff /usr/local/bin/bspatch \
     && rm -rf /tmp/bsdiff.tar.gz "/tmp/bsdiff-${BSDIFF_VERSION}"
 
-FROM docker.io/library/node:24-alpine AS runner
+FROM docker.io/library/node:24-trixie-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV BSDIFF_PATH=/usr/local/bin/bsdiff
 ENV BSPATCH_PATH=/usr/local/bin/bspatch
 ENV WORKER_METRICS_PORT=9101
 ENV TMPDIR=/tmp/worker
-RUN apk add --no-cache ca-certificates libbz2 \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libbz2-1.0 dpkg rpm createrepo-c sqv xz-utils gzip \
+    && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/worker \
     && chown -R node:node /app /tmp/worker
 COPY --from=bspatch /usr/local/bin/bspatch /usr/local/bin/bspatch

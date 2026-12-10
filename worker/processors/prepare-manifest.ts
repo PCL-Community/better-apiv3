@@ -652,14 +652,7 @@ async function runPrepareManifest(
         const [counts] = await tx
             .select({
                 preparedCount: sql<number>`count(*)::int`,
-                verifiedCount: sql<number>`count(*) filter (where
-                ${manifestPublications.state}
-                =
-                'verified'
-                )
-                :
-                :
-                int`,
+                verifiedCount: sql<number>`count(*) filter (where ${manifestPublications.state} = 'verified')::int`,
             })
             .from(manifestPublications)
             .where(eq(manifestPublications.preparationId, lockedPrep.id));
@@ -791,14 +784,7 @@ async function processPauseManifest(
         const [counts] = await tx
             .select({
                 preparedCount: sql<number>`count(*)::int`,
-                verifiedCount: sql<number>`count(*) filter (where
-                ${manifestPublications.state}
-                =
-                'verified'
-                )
-                :
-                :
-                int`,
+                verifiedCount: sql<number>`count(*) filter (where ${manifestPublications.state} = 'verified')::int`,
             })
             .from(manifestPublications)
             .where(eq(manifestPublications.preparationId, lockedPrep.id));

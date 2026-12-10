@@ -186,6 +186,9 @@ export type MetricsRegistry = {
     publicCacheRequestsTotal: CounterMetric;
     signatureVerificationsTotal: CounterMetric;
     manifestSecondsUntilExpiry: GaugeMetric;
+    sparkleSecondsUntilExpiry: GaugeMetric;
+    repoSecondsUntilExpiry: GaugeMetric;
+    repoBuildDurationSeconds: HistogramMetric;
     deltaPatchRatio: HistogramMetric;
     mirrorSyncDurationSeconds: HistogramMetric;
     mirrorSyncTotal: CounterMetric;
@@ -227,6 +230,19 @@ function createMetricsRegistry(): MetricsRegistry {
     const manifestSecondsUntilExpiry = new GaugeMetric(
         "apiv3_manifest_seconds_until_expiry",
         "Seconds remaining before active channel manifest expires",
+    );
+    const sparkleSecondsUntilExpiry = new GaugeMetric(
+        "apiv3_sparkle_seconds_until_expiry",
+        "Seconds remaining before active channel Sparkle appcast expires",
+    );
+    const repoSecondsUntilExpiry = new GaugeMetric(
+        "apiv3_repo_seconds_until_expiry",
+        "Seconds remaining before active APT repository Valid-Until expires",
+    );
+    const repoBuildDurationSeconds = new HistogramMetric(
+        "apiv3_repo_build_duration_seconds",
+        "Duration of APT/RPM repository snapshot generation in seconds",
+        [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 15, 60],
     );
     const deltaPatchRatio = new HistogramMetric(
         "apiv3_delta_patch_ratio",
@@ -286,6 +302,9 @@ function createMetricsRegistry(): MetricsRegistry {
         publicCacheRequestsTotal,
         signatureVerificationsTotal,
         manifestSecondsUntilExpiry,
+        sparkleSecondsUntilExpiry,
+        repoSecondsUntilExpiry,
+        repoBuildDurationSeconds,
         deltaPatchRatio,
         mirrorSyncDurationSeconds,
         mirrorSyncTotal,
@@ -306,6 +325,9 @@ function createMetricsRegistry(): MetricsRegistry {
         publicCacheRequestsTotal,
         signatureVerificationsTotal,
         manifestSecondsUntilExpiry,
+        sparkleSecondsUntilExpiry,
+        repoSecondsUntilExpiry,
+        repoBuildDurationSeconds,
         deltaPatchRatio,
         mirrorSyncDurationSeconds,
         mirrorSyncTotal,
@@ -339,6 +361,9 @@ function createMetricsRegistry(): MetricsRegistry {
             publicCacheRequestsTotal.reset();
             signatureVerificationsTotal.reset();
             manifestSecondsUntilExpiry.clear();
+            sparkleSecondsUntilExpiry.clear();
+            repoSecondsUntilExpiry.clear();
+            repoBuildDurationSeconds.reset();
             deltaPatchRatio.reset();
             mirrorSyncDurationSeconds.reset();
             mirrorSyncTotal.reset();

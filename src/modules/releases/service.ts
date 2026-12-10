@@ -100,14 +100,7 @@ export async function listProjectReleases(
         .select({
             releaseId: artifacts.releaseId,
             total: sql<number>`count(*)::int`,
-            verified: sql<number>`count(*) filter (where
-            ${artifacts.state}
-            =
-            'verified'
-            )
-            :
-            :
-            int`,
+            verified: sql<number>`count(*) filter (where ${artifacts.state} = 'verified')::int`,
         })
         .from(artifacts)
         .where(inArray(artifacts.releaseId, rows.map((row) => row.id)))

@@ -279,6 +279,30 @@ export async function invalidateChannelManifestCache(input: {
     await bumpNamespaceVersion(ns, prefix);
 }
 
+export async function invalidateChannelSparkleCache(input: {
+    orgSlug: string;
+    projectSlug: string;
+    channelSlug?: string;
+}): Promise<void> {
+    const ns = `pub:ns:sparkle:${input.orgSlug}:${input.projectSlug}`;
+    const prefix = input.channelSlug
+        ? `pub:sparkle:ptr:${input.orgSlug}:${input.projectSlug}:${input.channelSlug}:`
+        : `pub:sparkle:ptr:${input.orgSlug}:${input.projectSlug}:`;
+    await bumpNamespaceVersion(ns, prefix);
+}
+
+export async function invalidateChannelRepoCache(input: {
+    orgSlug: string;
+    projectSlug: string;
+    channelSlug?: string;
+}): Promise<void> {
+    const ns = `pub:ns:repo:${input.orgSlug}:${input.projectSlug}`;
+    const prefix = input.channelSlug
+        ? `pub:repo:${input.orgSlug}:${input.projectSlug}:${input.channelSlug}:`
+        : `pub:repo:${input.orgSlug}:${input.projectSlug}:`;
+    await bumpNamespaceVersion(ns, prefix);
+}
+
 export async function invalidateProjectAnnouncementsCache(projectId: string): Promise<void> {
     await bumpNamespaceVersion(`pub:ns:ann:${projectId}`, `pub:ann:${projectId}:`);
 }

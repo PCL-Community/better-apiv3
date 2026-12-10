@@ -7,6 +7,7 @@ import {
     artifacts,
     channelManifestPointers,
     channels,
+    channelSparklePointers,
     deployments,
     manifestPublications,
     objectMirrorStates,
@@ -168,7 +169,11 @@ async function activeSigningKeys(projectId: string) {
             keyId: signingKeys.keyId,
         })
         .from(signingKeys)
-        .where(and(eq(signingKeys.projectId, projectId), eq(signingKeys.state, "active")))
+        .where(and(
+            eq(signingKeys.projectId, projectId),
+            eq(signingKeys.usage, "manifest"),
+            eq(signingKeys.state, "active"),
+        ))
         .orderBy(desc(signingKeys.createdAt));
     const selected = new Map<string, { scheme: "ml-dsa-87" | "rsa-4096"; keyId: string }>();
     for (const row of rows) {
@@ -735,6 +740,7 @@ export async function submitManifestSignatures(
             .from(signingKeys)
             .where(and(
                 eq(signingKeys.projectId, projectId),
+                eq(signingKeys.usage, "manifest"),
                 eq(signingKeys.scheme, requirement.scheme),
                 eq(signingKeys.keyId, requirement.keyId),
             ))
@@ -873,14 +879,7 @@ export async function submitManifestSignatures(
                 const [counts] = await tx
                     .select({
                         preparedCount: sql<number>`count(*)::int`,
-                        verifiedCount: sql<number>`count(*) filter (where
-                        ${manifestPublications.state}
-                        =
-                        'verified'
-                        )
-                        :
-                        :
-                        int`,
+                        verifiedCount: sql<number>`count(*) filter (where ${manifestPublications.state} = 'verified')::int`,
                     })
                     .from(manifestPublications)
                     .where(eq(manifestPublications.preparationId, publication.preparationId));
@@ -1147,6 +1146,7 @@ export async function deployRelease(
                 .from(signingKeys)
                 .where(and(
                     eq(signingKeys.projectId, projectId),
+                    eq(signingKeys.usage, "manifest"),
                     inArray(signingKeys.keyId, uniqueKeyIds),
                 ));
             const keyStateByPair = new Map(
@@ -1280,6 +1280,52 @@ export async function deployRelease(
     }
     await invalidateProjectChannelCache(projectId, channelId);
     return outcome.dto;
+}
+
+export type CurrentChannelDeploymentDto = {
+    channelId: string;
+    deploymentId: string;
+    kind: "release" | "pause";
+    sequence: number;
+    createdAt: string;
+    releaseId: string | null;
+    releaseVersion: string | null;
+};
+
+export async function listCurrentChannelDeployments(
+    userId: string,
+    organizationId: string,
+    projectId: string,
+): Promise<CurrentChannelDeploymentDto[]> {
+    await requireProjectRole(userId, organizationId, projectId, "viewer");
+    const rows = await getDb()
+        .select({
+            channelId: channels.id,
+            deploymentId: deployments.id,
+            kind: deployments.kind,
+            sequence: deployments.sequence,
+            createdAt: deployments.createdAt,
+            releaseId: releases.id,
+            releaseVersion: releases.version,
+        })
+        .from(channels)
+        .leftJoin(deployments, eq(deployments.id, channels.currentDeploymentId))
+        .leftJoin(releases, eq(releases.id, deployments.releaseId))
+        .where(eq(channels.projectId, projectId));
+    return rows.flatMap((row) => {
+        if (!row.deploymentId || !row.createdAt || !row.kind || row.sequence === null) {
+            return [];
+        }
+        return [{
+            channelId: row.channelId,
+            deploymentId: row.deploymentId,
+            kind: row.kind,
+            sequence: row.sequence,
+            createdAt: row.createdAt.toISOString(),
+            releaseId: row.releaseId,
+            releaseVersion: row.releaseVersion,
+        }];
+    });
 }
 
 export async function listChannelDeployments(
@@ -1506,6 +1552,10 @@ export async function withdrawDeployment(
             reason: input.reason,
             createdBy: userId,
         });
+        const sparklePointers = await tx
+            .select({ targetId: channelSparklePointers.targetId })
+            .from(channelSparklePointers)
+            .where(eq(channelSparklePointers.channelId, deployment.channelId));
         await recordAudit(tx, {
             organizationId,
             actorUserId: userId,
@@ -1517,6 +1567,8 @@ export async function withdrawDeployment(
                 channelId: deployment.channelId,
                 replacementDeploymentId: replacement?.id ?? null,
                 pausePreparationId: pausePrep?.id ?? null,
+                sparkleActivePointers: sparklePointers.length,
+                sparklePauseSuggested: sparklePointers.length > 0,
             },
             requestId,
         });

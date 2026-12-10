@@ -181,6 +181,7 @@ export const CreateUploadSessionSchema = z
         purpose: UploadPurposeSchema,
         artifactId: z.uuid().optional(),
         patchId: z.uuid().optional(),
+        repoPackageId: z.uuid().optional(),
     })
     .superRefine((value, ctx) => {
         if (value.purpose === "artifact" && !value.artifactId) {
@@ -188,6 +189,13 @@ export const CreateUploadSessionSchema = z
         }
         if (value.purpose === "patch" && !value.patchId) {
             ctx.addIssue({ code: "custom", path: ["patchId"], message: "缺少 patchId" });
+        }
+        if (value.purpose === "repo_package" && !value.repoPackageId) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["repoPackageId"],
+                message: "缺少 repoPackageId",
+            });
         }
     })
     .openapi("CreateUploadSession");

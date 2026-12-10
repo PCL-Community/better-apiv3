@@ -21,12 +21,15 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { hostname } from "node:os";
 import { CancelledJobError, JobError } from "./lib/errors";
+import { processBuildRepoSnapshot } from "./processors/build-repo-snapshot";
 import { processCleanupUploadSessions } from "./processors/cleanup-upload-sessions";
 import { runHourlyMaintenanceTick, runMaintenanceTick } from "./processors/maintenance";
 import { processMirrorObject } from "./processors/mirror-object";
 import { processPrepareManifest } from "./processors/prepare-manifest";
+import { processPrepareSparkle } from "./processors/prepare-sparkle";
 import { processVerifyArtifact } from "./processors/verify-artifact";
 import { processVerifyDelta } from "./processors/verify-delta";
+import { processVerifyRepoPackage } from "./processors/verify-repo-package";
 
 const QUEUE_NAME = "better-apiv3-jobs";
 const logger = getLogger();
@@ -263,6 +266,15 @@ async function main(): Promise<void> {
                         break;
                     case "prepare_manifest":
                         result = await processPrepareManifest(context);
+                        break;
+                    case "prepare_sparkle":
+                        result = await processPrepareSparkle(context);
+                        break;
+                    case "verify_repo_package":
+                        result = await processVerifyRepoPackage(context);
+                        break;
+                    case "build_repo_snapshot":
+                        result = await processBuildRepoSnapshot(context);
                         break;
                     default:
                         throw new JobError("JOB_KIND_UNSUPPORTED", "不支持的任务类型", false);

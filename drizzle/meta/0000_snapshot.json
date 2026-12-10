@@ -1,5 +1,5 @@
 {
-    "id": "98c02e51-cb94-4422-ada9-5816c00a02a1",
+    "id": "654494a7-2673-4339-8b87-ff141cabd262",
     "prevId": "00000000-0000-0000-0000-000000000000",
     "version": "7",
     "dialect": "postgresql",
@@ -503,11 +503,11 @@
             "checkConstraints": {
                 "idempotency_records_status": {
                     "name": "idempotency_records_status",
-                    "value": "\"idempotency_records\".\"status\" IN ('processing', 'completed')"
+                    "value": "\"idempotency_records\".\"status\"\n            IN ('processing', 'completed')"
                 },
                 "idempotency_records_request_hash_format": {
                     "name": "idempotency_records_request_hash_format",
-                    "value": "\"idempotency_records\".\"request_hash\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"idempotency_records\".\"request_hash\"\n            ~ '^[0-9a-f]{64}$'"
                 }
             },
             "isRLSEnabled": false
@@ -624,7 +624,7 @@
             "checkConstraints": {
                 "job_attempts_attempt_positive": {
                     "name": "job_attempts_attempt_positive",
-                    "value": "\"job_attempts\".\"attempt\" > 0"
+                    "value": "\"job_attempts\".\"attempt\"\n        > 0"
                 }
             },
             "isRLSEnabled": false
@@ -699,7 +699,7 @@
                         }
                     ],
                     "isUnique": false,
-                    "where": "\"job_dispatches\".\"dispatched_at\" IS NULL",
+                    "where": "\"job_dispatches\".\"dispatched_at\"\n            IS NULL",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -755,7 +755,7 @@
             "checkConstraints": {
                 "job_dispatches_generation_positive": {
                     "name": "job_dispatches_generation_positive",
-                    "value": "\"job_dispatches\".\"dispatch_generation\" > 0"
+                    "value": "\"job_dispatches\".\"dispatch_generation\"\n        > 0"
                 }
             },
             "isRLSEnabled": false
@@ -1032,19 +1032,19 @@
             "checkConstraints": {
                 "jobs_attempt_nonnegative": {
                     "name": "jobs_attempt_nonnegative",
-                    "value": "\"jobs\".\"attempt\" >= 0"
+                    "value": "\"jobs\".\"attempt\"\n        >= 0"
                 },
                 "jobs_max_attempts_positive": {
                     "name": "jobs_max_attempts_positive",
-                    "value": "\"jobs\".\"max_attempts\" > 0"
+                    "value": "\"jobs\".\"max_attempts\"\n        > 0"
                 },
                 "jobs_progress_range": {
                     "name": "jobs_progress_range",
-                    "value": "\"jobs\".\"progress\" IS NULL OR (\"jobs\".\"progress\" >= 0 AND \"jobs\".\"progress\" <= 100)"
+                    "value": "\"jobs\".\"progress\"\n            IS NULL OR (\n            \"jobs\".\"progress\"\n            >=\n            0\n            AND\n            \"jobs\".\"progress\"\n            <=\n            100\n            )"
                 },
                 "jobs_revision_positive": {
                     "name": "jobs_revision_positive",
-                    "value": "\"jobs\".\"revision\" > 0"
+                    "value": "\"jobs\".\"revision\"\n        > 0"
                 }
             },
             "isRLSEnabled": false
@@ -1280,19 +1280,19 @@
             "checkConstraints": {
                 "artifacts_declared_sha256_format": {
                     "name": "artifacts_declared_sha256_format",
-                    "value": "\"artifacts\".\"declared_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"artifacts\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
                 },
                 "artifacts_verified_sha256_format": {
                     "name": "artifacts_verified_sha256_format",
-                    "value": "\"artifacts\".\"verified_sha256\" IS NULL OR \"artifacts\".\"verified_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"artifacts\".\"verified_sha256\"\n            IS NULL OR\n            \"artifacts\".\"verified_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
                 },
                 "artifacts_declared_size_range": {
                     "name": "artifacts_declared_size_range",
-                    "value": "\"artifacts\".\"declared_size\" > 0 AND \"artifacts\".\"declared_size\" <= 2147483648"
+                    "value": "\"artifacts\".\"declared_size\"\n            > 0 AND\n            \"artifacts\".\"declared_size\"\n            <=\n            2147483648"
                 },
                 "artifacts_verified_size_range": {
                     "name": "artifacts_verified_size_range",
-                    "value": "\"artifacts\".\"verified_size\" IS NULL OR (\"artifacts\".\"verified_size\" > 0 AND \"artifacts\".\"verified_size\" <= 2147483648)"
+                    "value": "\"artifacts\".\"verified_size\"\n            IS NULL OR (\n            \"artifacts\".\"verified_size\"\n            >\n            0\n            AND\n            \"artifacts\".\"verified_size\"\n            <=\n            2147483648\n            )"
                 }
             },
             "isRLSEnabled": false
@@ -1563,27 +1563,27 @@
             "checkConstraints": {
                 "delta_patches_algorithm": {
                     "name": "delta_patches_algorithm",
-                    "value": "\"delta_patches\".\"algorithm\" = 'bsdiff'"
+                    "value": "\"delta_patches\".\"algorithm\"\n        = 'bsdiff'"
                 },
                 "delta_patches_format": {
                     "name": "delta_patches_format",
-                    "value": "\"delta_patches\".\"format_version\" = 'BSDIFF40'"
+                    "value": "\"delta_patches\".\"format_version\"\n        = 'BSDIFF40'"
                 },
                 "delta_patches_file_name_format": {
                     "name": "delta_patches_file_name_format",
-                    "value": "\"delta_patches\".\"file_name\" ~ '^[0-9a-f]{64}_[0-9a-f]{64}\\.patch$'"
+                    "value": "\"delta_patches\".\"file_name\"\n            ~ '^[0-9a-f]{64}_[0-9a-f]{64}\\.patch$'"
                 },
                 "delta_patches_declared_sha256_format": {
                     "name": "delta_patches_declared_sha256_format",
-                    "value": "\"delta_patches\".\"declared_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"delta_patches\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
                 },
                 "delta_patches_verified_sha256_format": {
                     "name": "delta_patches_verified_sha256_format",
-                    "value": "\"delta_patches\".\"verified_sha256\" IS NULL OR \"delta_patches\".\"verified_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"delta_patches\".\"verified_sha256\"\n            IS NULL OR\n            \"delta_patches\".\"verified_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
                 },
                 "delta_patches_size_range": {
                     "name": "delta_patches_size_range",
-                    "value": "(\"delta_patches\".\"size\" > 0 AND \"delta_patches\".\"size\" <= 268435456) OR (\"delta_patches\".\"state\" IN ('skipped', 'rejected') AND \"delta_patches\".\"size\" = 0)"
+                    "value": "(\"delta_patches\".\"size\" > 0 AND \"delta_patches\".\"size\" <= 268435456)\n                OR (\n                \"delta_patches\".\"state\"\n                IN\n                (\n                'skipped'\n                ,\n                'rejected'\n                )\n                AND\n                \"delta_patches\".\"size\"\n                =\n                0\n                )"
                 }
             },
             "isRLSEnabled": false
@@ -1773,15 +1773,15 @@
             "checkConstraints": {
                 "releases_version_format": {
                     "name": "releases_version_format",
-                    "value": "\"releases\".\"version\" ~ '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$'"
+                    "value": "\"releases\".\"version\"\n            ~ '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$'"
                 },
                 "releases_version_code_range": {
                     "name": "releases_version_code_range",
-                    "value": "\"releases\".\"version_code\" > 0 AND \"releases\".\"version_code\" <= 2147483647"
+                    "value": "\"releases\".\"version_code\"\n            > 0 AND\n            \"releases\".\"version_code\"\n            <=\n            2147483647"
                 },
                 "releases_row_version_positive": {
                     "name": "releases_row_version_positive",
-                    "value": "\"releases\".\"row_version\" > 0"
+                    "value": "\"releases\".\"row_version\"\n        > 0"
                 }
             },
             "isRLSEnabled": false
@@ -4910,6 +4910,14 @@
                     "primaryKey": false,
                     "notNull": true
                 },
+                "usage": {
+                    "name": "usage",
+                    "type": "signing_key_usage",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'manifest'"
+                },
                 "scheme": {
                     "name": "scheme",
                     "type": "text",
@@ -4927,6 +4935,12 @@
                     "type": "text",
                     "primaryKey": false,
                     "notNull": true
+                },
+                "public_key_armor": {
+                    "name": "public_key_armor",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
                 },
                 "fingerprint": {
                     "name": "fingerprint",
@@ -4983,11 +4997,17 @@
                 }
             },
             "indexes": {
-                "signing_keys_project_scheme_key_idx": {
-                    "name": "signing_keys_project_scheme_key_idx",
+                "signing_keys_project_usage_scheme_key_idx": {
+                    "name": "signing_keys_project_usage_scheme_key_idx",
                     "columns": [
                         {
                             "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "usage",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
@@ -5015,6 +5035,12 @@
                     "columns": [
                         {
                             "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "usage",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
@@ -5066,21 +5092,13 @@
             "uniqueConstraints": {},
             "policies": {},
             "checkConstraints": {
-                "signing_keys_scheme": {
-                    "name": "signing_keys_scheme",
-                    "value": "\"signing_keys\".\"scheme\"\n            IN ('ml-dsa-87', 'rsa-4096')"
-                },
-                "signing_keys_key_id_format": {
-                    "name": "signing_keys_key_id_format",
-                    "value": "\"signing_keys\".\"key_id\"\n    ~ '^[0-9a-f]{64}$'"
-                },
-                "signing_keys_fingerprint_format": {
-                    "name": "signing_keys_fingerprint_format",
-                    "value": "\"signing_keys\".\"fingerprint\"\n    ~ '^[0-9a-f]{64}$'"
+                "signing_keys_usage_scheme_shape": {
+                    "name": "signing_keys_usage_scheme_shape",
+                    "value": "(\n                \"signing_keys\".\"usage\" IN ('manifest', 'sparkle_feed')\n                AND \"signing_keys\".\"scheme\" IN ('ml-dsa-87', 'rsa-4096')\n                AND \"signing_keys\".\"key_id\" ~ '^[0-9a-f]{64}$'\n                AND \"signing_keys\".\"fingerprint\" ~ '^[0-9a-f]{64}$'\n                AND \"signing_keys\".\"public_key_armor\" IS NULL\n            ) OR (\n                \"signing_keys\".\"usage\" IN ('apt_repo', 'rpm_repo', 'rpm_package')\n                AND \"signing_keys\".\"scheme\" IN ('openpgp-rsa4096', 'openpgp-pqc-mldsa87')\n                AND \"signing_keys\".\"key_id\" ~ '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'\n                AND \"signing_keys\".\"fingerprint\" = \"signing_keys\".\"key_id\"\n                AND \"signing_keys\".\"public_key_armor\" IS NOT NULL\n            )"
                 },
                 "signing_keys_state": {
                     "name": "signing_keys_state",
-                    "value": "\"signing_keys\".\"state\"\n            IN ('active', 'retired', 'revoked')"
+                    "value": "\"signing_keys\".\"state\" IN ('active', 'retired', 'revoked')"
                 }
             },
             "isRLSEnabled": false
@@ -5279,6 +5297,2192 @@
                 "withdrawals_target": {
                     "name": "withdrawals_target",
                     "value": "\"withdrawals\".\"replacement_deployment_id\"\n            IS NOT NULL OR\n            \"withdrawals\".\"pause_preparation_id\"\n            IS\n            NOT\n            NULL"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.channel_repo_memberships": {
+            "name": "channel_repo_memberships",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "repo_package_id": {
+                    "name": "repo_package_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "added_by": {
+                    "name": "added_by",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "added_at": {
+                    "name": "added_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "removed_at": {
+                    "name": "removed_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                }
+            },
+            "indexes": {
+                "channel_repo_memberships_active_idx": {
+                    "name": "channel_repo_memberships_active_idx",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "repo_package_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "where": "\"channel_repo_memberships\".\"removed_at\" IS NULL",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "channel_repo_memberships_channel_idx": {
+                    "name": "channel_repo_memberships_channel_idx",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "channel_repo_memberships_package_idx": {
+                    "name": "channel_repo_memberships_package_idx",
+                    "columns": [
+                        {
+                            "expression": "repo_package_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "channel_repo_memberships_channel_id_channels_id_fk": {
+                    "name": "channel_repo_memberships_channel_id_channels_id_fk",
+                    "tableFrom": "channel_repo_memberships",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "channel_repo_memberships_repo_package_id_repo_packages_id_fk": {
+                    "name": "channel_repo_memberships_repo_package_id_repo_packages_id_fk",
+                    "tableFrom": "channel_repo_memberships",
+                    "tableTo": "repo_packages",
+                    "columnsFrom": [
+                        "repo_package_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "restrict",
+                    "onUpdate": "no action"
+                },
+                "channel_repo_memberships_added_by_user_id_fk": {
+                    "name": "channel_repo_memberships_added_by_user_id_fk",
+                    "tableFrom": "channel_repo_memberships",
+                    "tableTo": "user",
+                    "columnsFrom": [
+                        "added_by"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "channel_repo_memberships_project_fk": {
+                    "name": "channel_repo_memberships_project_fk",
+                    "tableFrom": "channel_repo_memberships",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "channel_repo_memberships_channel_fk": {
+                    "name": "channel_repo_memberships_channel_fk",
+                    "tableFrom": "channel_repo_memberships",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "organization_id",
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.channel_repo_pointers": {
+            "name": "channel_repo_pointers",
+            "schema": "",
+            "columns": {
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "repo_arch_key": {
+                    "name": "repo_arch_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "publication_id": {
+                    "name": "publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "revision": {
+                    "name": "revision",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 1
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "channel_repo_pointers_publication_idx": {
+                    "name": "channel_repo_pointers_publication_idx",
+                    "columns": [
+                        {
+                            "expression": "publication_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "channel_repo_pointers_channel_id_channels_id_fk": {
+                    "name": "channel_repo_pointers_channel_id_channels_id_fk",
+                    "tableFrom": "channel_repo_pointers",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "channel_repo_pointers_publication_id_repo_publications_id_fk": {
+                    "name": "channel_repo_pointers_publication_id_repo_publications_id_fk",
+                    "tableFrom": "channel_repo_pointers",
+                    "tableTo": "repo_publications",
+                    "columnsFrom": [
+                        "publication_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "restrict",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "channel_repo_pointers_channel_id_format_repo_arch_key_pk": {
+                    "name": "channel_repo_pointers_channel_id_format_repo_arch_key_pk",
+                    "columns": [
+                        "channel_id",
+                        "format",
+                        "repo_arch_key"
+                    ]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "channel_repo_pointers_arch_key": {
+                    "name": "channel_repo_pointers_arch_key",
+                    "value": "(\"channel_repo_pointers\".\"format\" = 'apt' AND \"channel_repo_pointers\".\"repo_arch_key\" = '__all__') OR (\"channel_repo_pointers\".\"format\" = 'rpm' AND \"channel_repo_pointers\".\"repo_arch_key\" IN ('x86_64', 'aarch64'))"
+                },
+                "channel_repo_pointers_revision_positive": {
+                    "name": "channel_repo_pointers_revision_positive",
+                    "value": "\"channel_repo_pointers\".\"revision\" > 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.project_repo_configs": {
+            "name": "project_repo_configs",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "enabled": {
+                    "name": "enabled",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "allowed_package_names": {
+                    "name": "allowed_package_names",
+                    "type": "text[]",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "apt_origin": {
+                    "name": "apt_origin",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "''"
+                },
+                "apt_label": {
+                    "name": "apt_label",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "''"
+                },
+                "apt_component": {
+                    "name": "apt_component",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'main'"
+                },
+                "apt_valid_until_days": {
+                    "name": "apt_valid_until_days",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 14
+                },
+                "rpm_require_package_sig": {
+                    "name": "rpm_require_package_sig",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": true
+                },
+                "retention_days": {
+                    "name": "retention_days",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 30
+                },
+                "max_versions_per_channel": {
+                    "name": "max_versions_per_channel",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 5
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "project_repo_configs_project_format_idx": {
+                    "name": "project_repo_configs_project_format_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "project_repo_configs_project_fk": {
+                    "name": "project_repo_configs_project_fk",
+                    "tableFrom": "project_repo_configs",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "project_repo_configs_allowed_packages_nonempty": {
+                    "name": "project_repo_configs_allowed_packages_nonempty",
+                    "value": "cardinality(\"project_repo_configs\".\"allowed_package_names\") > 0"
+                },
+                "project_repo_configs_apt_component_format": {
+                    "name": "project_repo_configs_apt_component_format",
+                    "value": "\"project_repo_configs\".\"apt_component\" ~ '^[a-z0-9][a-z0-9-]{0,31}$'"
+                },
+                "project_repo_configs_apt_valid_days_range": {
+                    "name": "project_repo_configs_apt_valid_days_range",
+                    "value": "\"project_repo_configs\".\"apt_valid_until_days\" BETWEEN 1 AND 90"
+                },
+                "project_repo_configs_retention_days_range": {
+                    "name": "project_repo_configs_retention_days_range",
+                    "value": "\"project_repo_configs\".\"retention_days\" BETWEEN 1 AND 365"
+                },
+                "project_repo_configs_max_versions_range": {
+                    "name": "project_repo_configs_max_versions_range",
+                    "value": "\"project_repo_configs\".\"max_versions_per_channel\" BETWEEN 1 AND 50"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.repo_packages": {
+            "name": "repo_packages",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "release_id": {
+                    "name": "release_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "target_id": {
+                    "name": "target_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "package_name": {
+                    "name": "package_name",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "package_version": {
+                    "name": "package_version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "epoch": {
+                    "name": "epoch",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "release_tag": {
+                    "name": "release_tag",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "repo_arch": {
+                    "name": "repo_arch",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "file_name": {
+                    "name": "file_name",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "staging_key": {
+                    "name": "staging_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "object_key": {
+                    "name": "object_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "declared_sha256": {
+                    "name": "declared_sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "verified_sha256": {
+                    "name": "verified_sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "declared_size": {
+                    "name": "declared_size",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "verified_size": {
+                    "name": "verified_size",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "control_metadata": {
+                    "name": "control_metadata",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "rpm_sig_fingerprints": {
+                    "name": "rpm_sig_fingerprints",
+                    "type": "text[]",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "ARRAY[]::text[]"
+                },
+                "state": {
+                    "name": "state",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'pending_upload'"
+                },
+                "error_code": {
+                    "name": "error_code",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "delete_after_at": {
+                    "name": "delete_after_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_by": {
+                    "name": "created_by",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "verified_at": {
+                    "name": "verified_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "repo_packages_release_target_idx": {
+                    "name": "repo_packages_release_target_idx",
+                    "columns": [
+                        {
+                            "expression": "release_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "target_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_packages_verified_nevra_idx": {
+                    "name": "repo_packages_verified_nevra_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "package_name",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "package_version",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "repo_arch",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "where": "\"repo_packages\".\"state\" IN ('verified', 'retired')",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_packages_project_state_idx": {
+                    "name": "repo_packages_project_state_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_packages_delete_after_idx": {
+                    "name": "repo_packages_delete_after_idx",
+                    "columns": [
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "delete_after_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "where": "\"repo_packages\".\"delete_after_at\" IS NOT NULL",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "repo_packages_release_id_releases_id_fk": {
+                    "name": "repo_packages_release_id_releases_id_fk",
+                    "tableFrom": "repo_packages",
+                    "tableTo": "releases",
+                    "columnsFrom": [
+                        "release_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "restrict",
+                    "onUpdate": "no action"
+                },
+                "repo_packages_target_id_project_targets_id_fk": {
+                    "name": "repo_packages_target_id_project_targets_id_fk",
+                    "tableFrom": "repo_packages",
+                    "tableTo": "project_targets",
+                    "columnsFrom": [
+                        "target_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                },
+                "repo_packages_created_by_user_id_fk": {
+                    "name": "repo_packages_created_by_user_id_fk",
+                    "tableFrom": "repo_packages",
+                    "tableTo": "user",
+                    "columnsFrom": [
+                        "created_by"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "repo_packages_project_fk": {
+                    "name": "repo_packages_project_fk",
+                    "tableFrom": "repo_packages",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "repo_packages_repo_arch": {
+                    "name": "repo_packages_repo_arch",
+                    "value": "\"repo_packages\".\"repo_arch\" IN ('amd64', 'arm64', 'x86_64', 'aarch64')"
+                },
+                "repo_packages_state": {
+                    "name": "repo_packages_state",
+                    "value": "\"repo_packages\".\"state\" IN ('pending_upload', 'verifying', 'verified', 'rejected', 'retired')"
+                },
+                "repo_packages_declared_sha256_format": {
+                    "name": "repo_packages_declared_sha256_format",
+                    "value": "\"repo_packages\".\"declared_sha256\" ~ '^[0-9a-f]{64}$'"
+                },
+                "repo_packages_verified_sha256_format": {
+                    "name": "repo_packages_verified_sha256_format",
+                    "value": "\"repo_packages\".\"verified_sha256\" IS NULL OR \"repo_packages\".\"verified_sha256\" ~ '^[0-9a-f]{64}$'"
+                },
+                "repo_packages_declared_size_range": {
+                    "name": "repo_packages_declared_size_range",
+                    "value": "\"repo_packages\".\"declared_size\" > 0 AND \"repo_packages\".\"declared_size\" <= 2147483648"
+                },
+                "repo_packages_verified_size_range": {
+                    "name": "repo_packages_verified_size_range",
+                    "value": "\"repo_packages\".\"verified_size\" IS NULL OR (\"repo_packages\".\"verified_size\" > 0 AND \"repo_packages\".\"verified_size\" <= 2147483648)"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.repo_publication_files": {
+            "name": "repo_publication_files",
+            "schema": "",
+            "columns": {
+                "publication_id": {
+                    "name": "publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "logical_path": {
+                    "name": "logical_path",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "object_key": {
+                    "name": "object_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "sha256": {
+                    "name": "sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "size": {
+                    "name": "size",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "content_type": {
+                    "name": "content_type",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "is_immutable": {
+                    "name": "is_immutable",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": true
+                }
+            },
+            "indexes": {
+                "repo_publication_files_sha_idx": {
+                    "name": "repo_publication_files_sha_idx",
+                    "columns": [
+                        {
+                            "expression": "publication_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "sha256",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "repo_publication_files_publication_id_repo_publications_id_fk": {
+                    "name": "repo_publication_files_publication_id_repo_publications_id_fk",
+                    "tableFrom": "repo_publication_files",
+                    "tableTo": "repo_publications",
+                    "columnsFrom": [
+                        "publication_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "repo_publication_files_publication_id_logical_path_pk": {
+                    "name": "repo_publication_files_publication_id_logical_path_pk",
+                    "columns": [
+                        "publication_id",
+                        "logical_path"
+                    ]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "repo_publication_files_sha256": {
+                    "name": "repo_publication_files_sha256",
+                    "value": "\"repo_publication_files\".\"sha256\" ~ '^[0-9a-f]{64}$'"
+                },
+                "repo_publication_files_size_nonnegative": {
+                    "name": "repo_publication_files_size_nonnegative",
+                    "value": "\"repo_publication_files\".\"size\" >= 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.repo_publications": {
+            "name": "repo_publications",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "repo_arch": {
+                    "name": "repo_arch",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "publication_sequence": {
+                    "name": "publication_sequence",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "source": {
+                    "name": "source",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "state": {
+                    "name": "state",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'building'"
+                },
+                "unsigned_entry_key": {
+                    "name": "unsigned_entry_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "unsigned_entry_sha256": {
+                    "name": "unsigned_entry_sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "signed_entry_key": {
+                    "name": "signed_entry_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "detached_sig_key": {
+                    "name": "detached_sig_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "signing_key_id": {
+                    "name": "signing_key_id",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "valid_until": {
+                    "name": "valid_until",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "package_count": {
+                    "name": "package_count",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 0
+                },
+                "error_code": {
+                    "name": "error_code",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "error_message": {
+                    "name": "error_message",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "delete_after_at": {
+                    "name": "delete_after_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_by": {
+                    "name": "created_by",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "verified_at": {
+                    "name": "verified_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "published_at": {
+                    "name": "published_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                }
+            },
+            "indexes": {
+                "repo_publications_sequence_idx": {
+                    "name": "repo_publications_sequence_idx",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "COALESCE(\"repo_arch\", '__all__')",
+                            "asc": true,
+                            "isExpression": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "publication_sequence",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_publications_project_state_idx": {
+                    "name": "repo_publications_project_state_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "format",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_publications_valid_until_idx": {
+                    "name": "repo_publications_valid_until_idx",
+                    "columns": [
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "valid_until",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "where": "\"repo_publications\".\"valid_until\" IS NOT NULL",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "repo_publications_delete_after_idx": {
+                    "name": "repo_publications_delete_after_idx",
+                    "columns": [
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "delete_after_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "where": "\"repo_publications\".\"delete_after_at\" IS NOT NULL",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "repo_publications_channel_id_channels_id_fk": {
+                    "name": "repo_publications_channel_id_channels_id_fk",
+                    "tableFrom": "repo_publications",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "repo_publications_created_by_user_id_fk": {
+                    "name": "repo_publications_created_by_user_id_fk",
+                    "tableFrom": "repo_publications",
+                    "tableTo": "user",
+                    "columnsFrom": [
+                        "created_by"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "repo_publications_project_fk": {
+                    "name": "repo_publications_project_fk",
+                    "tableFrom": "repo_publications",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "repo_publications_channel_fk": {
+                    "name": "repo_publications_channel_fk",
+                    "tableFrom": "repo_publications",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "organization_id",
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "repo_publications_sequence_positive": {
+                    "name": "repo_publications_sequence_positive",
+                    "value": "\"repo_publications\".\"publication_sequence\" > 0"
+                },
+                "repo_publications_source": {
+                    "name": "repo_publications_source",
+                    "value": "\"repo_publications\".\"source\" IN ('release', 'withdrawal', 'renewal', 'rebuild')"
+                },
+                "repo_publications_state": {
+                    "name": "repo_publications_state",
+                    "value": "\"repo_publications\".\"state\" IN ('building', 'awaiting_signature', 'verified', 'rejected', 'superseded')"
+                },
+                "repo_publications_arch_shape": {
+                    "name": "repo_publications_arch_shape",
+                    "value": "(\"repo_publications\".\"format\" = 'apt' AND \"repo_publications\".\"repo_arch\" IS NULL) OR (\"repo_publications\".\"format\" = 'rpm' AND \"repo_publications\".\"repo_arch\" IN ('x86_64', 'aarch64'))"
+                },
+                "repo_publications_unsigned_sha256": {
+                    "name": "repo_publications_unsigned_sha256",
+                    "value": "\"repo_publications\".\"unsigned_entry_sha256\" IS NULL OR \"repo_publications\".\"unsigned_entry_sha256\" ~ '^[0-9a-f]{64}$'"
+                },
+                "repo_publications_package_count_nonnegative": {
+                    "name": "repo_publications_package_count_nonnegative",
+                    "value": "\"repo_publications\".\"package_count\" >= 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.channel_sparkle_pointers": {
+            "name": "channel_sparkle_pointers",
+            "schema": "",
+            "columns": {
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "target_id": {
+                    "name": "target_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "publication_id": {
+                    "name": "publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "channel_sparkle_pointers_publication_idx": {
+                    "name": "channel_sparkle_pointers_publication_idx",
+                    "columns": [
+                        {
+                            "expression": "publication_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "channel_sparkle_pointers_channel_id_channels_id_fk": {
+                    "name": "channel_sparkle_pointers_channel_id_channels_id_fk",
+                    "tableFrom": "channel_sparkle_pointers",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "channel_sparkle_pointers_target_id_project_targets_id_fk": {
+                    "name": "channel_sparkle_pointers_target_id_project_targets_id_fk",
+                    "tableFrom": "channel_sparkle_pointers",
+                    "tableTo": "project_targets",
+                    "columnsFrom": [
+                        "target_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "channel_sparkle_pointers_publication_id_sparkle_publications_id_fk": {
+                    "name": "channel_sparkle_pointers_publication_id_sparkle_publications_id_fk",
+                    "tableFrom": "channel_sparkle_pointers",
+                    "tableTo": "sparkle_publications",
+                    "columnsFrom": [
+                        "publication_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "channel_sparkle_pointers_channel_id_target_id_pk": {
+                    "name": "channel_sparkle_pointers_channel_id_target_id_pk",
+                    "columns": [
+                        "channel_id",
+                        "target_id"
+                    ]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.project_sparkle_configs": {
+            "name": "project_sparkle_configs",
+            "schema": "",
+            "columns": {
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "enabled": {
+                    "name": "enabled",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "bundle_identifier": {
+                    "name": "bundle_identifier",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "feed_title": {
+                    "name": "feed_title",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "feed_description": {
+                    "name": "feed_description",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "''"
+                },
+                "default_min_macos_version": {
+                    "name": "default_min_macos_version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'13.0.0'"
+                },
+                "notes_mode": {
+                    "name": "notes_mode",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'inline_markdown'"
+                },
+                "enclosure_base_url": {
+                    "name": "enclosure_base_url",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "include_mirrors_extension": {
+                    "name": "include_mirrors_extension",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": true
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "project_sparkle_configs_project_fk": {
+                    "name": "project_sparkle_configs_project_fk",
+                    "tableFrom": "project_sparkle_configs",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "project_sparkle_configs_bundle_id_format": {
+                    "name": "project_sparkle_configs_bundle_id_format",
+                    "value": "\"project_sparkle_configs\".\"bundle_identifier\" ~ '^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$'"
+                },
+                "project_sparkle_configs_min_macos_format": {
+                    "name": "project_sparkle_configs_min_macos_format",
+                    "value": "\"project_sparkle_configs\".\"default_min_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                },
+                "project_sparkle_configs_notes_mode": {
+                    "name": "project_sparkle_configs_notes_mode",
+                    "value": "\"project_sparkle_configs\".\"notes_mode\" IN ('inline_markdown', 'external_html')"
+                },
+                "project_sparkle_configs_enclosure_url_https": {
+                    "name": "project_sparkle_configs_enclosure_url_https",
+                    "value": "\"project_sparkle_configs\".\"enclosure_base_url\" IS NULL OR \"project_sparkle_configs\".\"enclosure_base_url\" ~ '^https://[^/\\s]+(?:/[^\\s]*)?$'"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.sparkle_artifact_metadata": {
+            "name": "sparkle_artifact_metadata",
+            "schema": "",
+            "columns": {
+                "artifact_id": {
+                    "name": "artifact_id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "sparkle_version": {
+                    "name": "sparkle_version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "short_version_string": {
+                    "name": "short_version_string",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "min_macos_version": {
+                    "name": "min_macos_version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "max_macos_version": {
+                    "name": "max_macos_version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "installation_type": {
+                    "name": "installation_type",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'application'"
+                },
+                "critical_update": {
+                    "name": "critical_update",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "phased_rollout_interval_seconds": {
+                    "name": "phased_rollout_interval_seconds",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "apple_team_id": {
+                    "name": "apple_team_id",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "sparkle_artifact_metadata_project_idx": {
+                    "name": "sparkle_artifact_metadata_project_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "sparkle_artifact_metadata_artifact_id_artifacts_id_fk": {
+                    "name": "sparkle_artifact_metadata_artifact_id_artifacts_id_fk",
+                    "tableFrom": "sparkle_artifact_metadata",
+                    "tableTo": "artifacts",
+                    "columnsFrom": [
+                        "artifact_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "sparkle_artifact_metadata_project_fk": {
+                    "name": "sparkle_artifact_metadata_project_fk",
+                    "tableFrom": "sparkle_artifact_metadata",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "sparkle_artifact_metadata_min_macos_format": {
+                    "name": "sparkle_artifact_metadata_min_macos_format",
+                    "value": "\"sparkle_artifact_metadata\".\"min_macos_version\" IS NULL OR \"sparkle_artifact_metadata\".\"min_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                },
+                "sparkle_artifact_metadata_max_macos_format": {
+                    "name": "sparkle_artifact_metadata_max_macos_format",
+                    "value": "\"sparkle_artifact_metadata\".\"max_macos_version\" IS NULL OR \"sparkle_artifact_metadata\".\"max_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                },
+                "sparkle_artifact_metadata_installation_type": {
+                    "name": "sparkle_artifact_metadata_installation_type",
+                    "value": "\"sparkle_artifact_metadata\".\"installation_type\" IN ('application', 'package')"
+                },
+                "sparkle_artifact_metadata_phased_rollout_positive": {
+                    "name": "sparkle_artifact_metadata_phased_rollout_positive",
+                    "value": "\"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\" IS NULL OR \"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\" > 0"
+                },
+                "sparkle_artifact_metadata_team_id_format": {
+                    "name": "sparkle_artifact_metadata_team_id_format",
+                    "value": "\"sparkle_artifact_metadata\".\"apple_team_id\" IS NULL OR \"sparkle_artifact_metadata\".\"apple_team_id\" ~ '^[A-Z0-9]{10}$'"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.sparkle_publications": {
+            "name": "sparkle_publications",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "target_id": {
+                    "name": "target_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "release_id": {
+                    "name": "release_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "deployment_id": {
+                    "name": "deployment_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "kind": {
+                    "name": "kind",
+                    "type": "publication_kind",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'release'"
+                },
+                "deployment_sequence": {
+                    "name": "deployment_sequence",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "publication_sequence": {
+                    "name": "publication_sequence",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "object_key": {
+                    "name": "object_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "sha256": {
+                    "name": "sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "signature_policy_snapshot": {
+                    "name": "signature_policy_snapshot",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "expires_at": {
+                    "name": "expires_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "state": {
+                    "name": "state",
+                    "type": "publication_state",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'awaiting_signature'"
+                },
+                "renewed_from_id": {
+                    "name": "renewed_from_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_by": {
+                    "name": "created_by",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "verified_at": {
+                    "name": "verified_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "published_at": {
+                    "name": "published_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                }
+            },
+            "indexes": {
+                "sparkle_publications_sequence_idx": {
+                    "name": "sparkle_publications_sequence_idx",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "target_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "publication_sequence",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "sparkle_publications_sha_idx": {
+                    "name": "sparkle_publications_sha_idx",
+                    "columns": [
+                        {
+                            "expression": "sha256",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "sparkle_publications_project_state_idx": {
+                    "name": "sparkle_publications_project_state_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "sparkle_publications_expires_idx": {
+                    "name": "sparkle_publications_expires_idx",
+                    "columns": [
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "expires_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "sparkle_publications_channel_id_channels_id_fk": {
+                    "name": "sparkle_publications_channel_id_channels_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_target_id_project_targets_id_fk": {
+                    "name": "sparkle_publications_target_id_project_targets_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "project_targets",
+                    "columnsFrom": [
+                        "target_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_release_id_releases_id_fk": {
+                    "name": "sparkle_publications_release_id_releases_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "releases",
+                    "columnsFrom": [
+                        "release_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_deployment_id_deployments_id_fk": {
+                    "name": "sparkle_publications_deployment_id_deployments_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "deployments",
+                    "columnsFrom": [
+                        "deployment_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_renewed_from_id_sparkle_publications_id_fk": {
+                    "name": "sparkle_publications_renewed_from_id_sparkle_publications_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "sparkle_publications",
+                    "columnsFrom": [
+                        "renewed_from_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_created_by_user_id_fk": {
+                    "name": "sparkle_publications_created_by_user_id_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "user",
+                    "columnsFrom": [
+                        "created_by"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "set null",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_project_fk": {
+                    "name": "sparkle_publications_project_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "sparkle_publications_channel_fk": {
+                    "name": "sparkle_publications_channel_fk",
+                    "tableFrom": "sparkle_publications",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "organization_id",
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "sparkle_publications_deployment_sequence_positive": {
+                    "name": "sparkle_publications_deployment_sequence_positive",
+                    "value": "\"sparkle_publications\".\"deployment_sequence\" > 0"
+                },
+                "sparkle_publications_sequence_positive": {
+                    "name": "sparkle_publications_sequence_positive",
+                    "value": "\"sparkle_publications\".\"publication_sequence\" > 0"
+                },
+                "sparkle_publications_sha256": {
+                    "name": "sparkle_publications_sha256",
+                    "value": "\"sparkle_publications\".\"sha256\" ~ '^[0-9a-f]{64}$'"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.sparkle_signatures": {
+            "name": "sparkle_signatures",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "organization_id": {
+                    "name": "organization_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "publication_id": {
+                    "name": "publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "scheme": {
+                    "name": "scheme",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "key_id": {
+                    "name": "key_id",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "signature_base64": {
+                    "name": "signature_base64",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "verified_at": {
+                    "name": "verified_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "sparkle_signatures_publication_scheme_key_idx": {
+                    "name": "sparkle_signatures_publication_scheme_key_idx",
+                    "columns": [
+                        {
+                            "expression": "publication_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "scheme",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "key_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "sparkle_signatures_publication_id_sparkle_publications_id_fk": {
+                    "name": "sparkle_signatures_publication_id_sparkle_publications_id_fk",
+                    "tableFrom": "sparkle_signatures",
+                    "tableTo": "sparkle_publications",
+                    "columnsFrom": [
+                        "publication_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "sparkle_signatures_project_fk": {
+                    "name": "sparkle_signatures_project_fk",
+                    "tableFrom": "sparkle_signatures",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "organization_id",
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "organization_id",
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "sparkle_signatures_scheme": {
+                    "name": "sparkle_signatures_scheme",
+                    "value": "\"sparkle_signatures\".\"scheme\" IN ('ml-dsa-87', 'rsa-4096')"
+                },
+                "sparkle_signatures_key_id_format": {
+                    "name": "sparkle_signatures_key_id_format",
+                    "value": "\"sparkle_signatures\".\"key_id\" ~ '^[0-9a-f]{64}$'"
                 }
             },
             "isRLSEnabled": false
@@ -5485,15 +7689,15 @@
             "checkConstraints": {
                 "object_mirror_states_sha256_format": {
                     "name": "object_mirror_states_sha256_format",
-                    "value": "\"object_mirror_states\".\"object_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"object_mirror_states\".\"object_sha256\"\n            ~ '^[0-9a-f]{64}$'"
                 },
                 "object_mirror_states_size_positive": {
                     "name": "object_mirror_states_size_positive",
-                    "value": "\"object_mirror_states\".\"object_size\" > 0"
+                    "value": "\"object_mirror_states\".\"object_size\"\n        > 0"
                 },
                 "object_mirror_states_attempts_nonnegative": {
                     "name": "object_mirror_states_attempts_nonnegative",
-                    "value": "\"object_mirror_states\".\"attempts\" >= 0"
+                    "value": "\"object_mirror_states\".\"attempts\"\n        >= 0"
                 }
             },
             "isRLSEnabled": false
@@ -5735,6 +7939,12 @@
                     "primaryKey": false,
                     "notNull": false
                 },
+                "repo_package_id": {
+                    "name": "repo_package_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
                 "file_name": {
                     "name": "file_name",
                     "type": "text",
@@ -5876,6 +8086,22 @@
                     "method": "btree",
                     "with": {}
                 },
+                "upload_sessions_repo_package_active_idx": {
+                    "name": "upload_sessions_repo_package_active_idx",
+                    "columns": [
+                        {
+                            "expression": "repo_package_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "where": "state IN ('created', 'uploading', 'completing')",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
                 "upload_sessions_project_state_idx": {
                     "name": "upload_sessions_project_state_idx",
                     "columns": [
@@ -5952,6 +8178,19 @@
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
+                "upload_sessions_repo_package_id_repo_packages_id_fk": {
+                    "name": "upload_sessions_repo_package_id_repo_packages_id_fk",
+                    "tableFrom": "upload_sessions",
+                    "tableTo": "repo_packages",
+                    "columnsFrom": [
+                        "repo_package_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
                 "upload_sessions_created_by_user_id_fk": {
                     "name": "upload_sessions_created_by_user_id_fk",
                     "tableFrom": "upload_sessions",
@@ -5987,23 +8226,23 @@
             "checkConstraints": {
                 "upload_sessions_one_target": {
                     "name": "upload_sessions_one_target",
-                    "value": "num_nonnulls(\"upload_sessions\".\"artifact_id\", \"upload_sessions\".\"patch_id\") = 1"
+                    "value": "num_nonnulls(\"upload_sessions\".\"artifact_id\", \"upload_sessions\".\"patch_id\", \"upload_sessions\".\"repo_package_id\") = 1"
                 },
                 "upload_sessions_purpose_matches_target": {
                     "name": "upload_sessions_purpose_matches_target",
-                    "value": "(\n                \"upload_sessions\".\"purpose\" = 'artifact' AND \"upload_sessions\".\"artifact_id\" IS NOT NULL\n            ) OR (\n                \"upload_sessions\".\"purpose\" = 'patch' AND \"upload_sessions\".\"patch_id\" IS NOT NULL\n            )"
+                    "value": "(\"upload_sessions\".\"purpose\" = 'artifact' AND \"upload_sessions\".\"artifact_id\" IS NOT NULL)\n                OR (\"upload_sessions\".\"purpose\" = 'patch' AND \"upload_sessions\".\"patch_id\" IS NOT NULL)\n                OR (\"upload_sessions\".\"purpose\" = 'repo_package' AND \"upload_sessions\".\"repo_package_id\" IS NOT NULL)"
                 },
                 "upload_sessions_declared_sha256_format": {
                     "name": "upload_sessions_declared_sha256_format",
-                    "value": "\"upload_sessions\".\"declared_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"upload_sessions\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
                 },
                 "upload_sessions_size_range": {
                     "name": "upload_sessions_size_range",
-                    "value": "\"upload_sessions\".\"declared_size\" > 0 AND \"upload_sessions\".\"declared_size\" <= 2147483648"
+                    "value": "\"upload_sessions\".\"declared_size\"\n            > 0 AND\n            \"upload_sessions\".\"declared_size\"\n            <=\n            2147483648"
                 },
                 "upload_sessions_part_range": {
                     "name": "upload_sessions_part_range",
-                    "value": "\"upload_sessions\".\"part_size\" >= 5242880 AND \"upload_sessions\".\"part_count\" > 0 AND \"upload_sessions\".\"part_count\" <= 64"
+                    "value": "\"upload_sessions\".\"part_size\"\n            >= 5242880 AND\n            \"upload_sessions\".\"part_count\"\n            >\n            0\n            AND\n            \"upload_sessions\".\"part_count\"\n            <=\n            64"
                 }
             },
             "isRLSEnabled": false
@@ -6027,7 +8266,10 @@
                 "verify_delta",
                 "mirror_object",
                 "cleanup_upload_sessions",
-                "prepare_manifest"
+                "prepare_manifest",
+                "prepare_sparkle",
+                "verify_repo_package",
+                "build_repo_snapshot"
             ]
         },
         "public.job_state": {
@@ -6121,7 +8363,9 @@
             "schema": "public",
             "values": [
                 "ml-dsa-87",
-                "rsa-4096"
+                "rsa-4096",
+                "openpgp-rsa4096",
+                "openpgp-pqc-mldsa87"
             ]
         },
         "public.deployment_kind": {
@@ -6190,6 +8434,25 @@
                 "revoked"
             ]
         },
+        "public.signing_key_usage": {
+            "name": "signing_key_usage",
+            "schema": "public",
+            "values": [
+                "manifest",
+                "sparkle_feed",
+                "apt_repo",
+                "rpm_repo",
+                "rpm_package"
+            ]
+        },
+        "public.repo_format": {
+            "name": "repo_format",
+            "schema": "public",
+            "values": [
+                "apt",
+                "rpm"
+            ]
+        },
         "public.mirror_kind": {
             "name": "mirror_kind",
             "schema": "public",
@@ -6213,7 +8476,8 @@
             "schema": "public",
             "values": [
                 "artifact",
-                "patch"
+                "patch",
+                "repo_package"
             ]
         },
         "public.upload_session_state": {

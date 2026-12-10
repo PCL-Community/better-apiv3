@@ -1,5 +1,5 @@
 import { getDb } from "@/infrastructure/db";
-import { artifacts, deltaPatches, uploadSessions } from "@/infrastructure/db/schema";
+import { artifacts, deltaPatches, repoPackages, uploadSessions } from "@/infrastructure/db/schema";
 import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
@@ -67,6 +67,7 @@ export async function createUploadSession(input: {
     let sha256: string;
     let artifactId: string | null = null;
     let patchId: string | null = null;
+    let repoPackageId: string | null = null;
 
     if (purpose === "artifact") {
         const [artifact] = await db
@@ -90,7 +91,7 @@ export async function createUploadSession(input: {
         size = artifact.declaredSize;
         sha256 = artifact.declaredSha256;
         artifactId = artifact.id;
-    } else {
+    } else if (purpose === "patch") {
         const [patch] = await db
             .select()
             .from(deltaPatches)
@@ -112,6 +113,28 @@ export async function createUploadSession(input: {
         size = patch.size;
         sha256 = patch.declaredSha256;
         patchId = patch.id;
+    } else {
+        const [repoPkg] = await db
+            .select()
+            .from(repoPackages)
+            .where(
+                and(
+                    eq(repoPackages.organizationId, input.organizationId),
+                    eq(repoPackages.projectId, input.projectId),
+                    eq(repoPackages.id, input.body.repoPackageId!),
+                ),
+            )
+            .limit(1);
+        if (!repoPkg) {
+            throw ApiError.notFound("REPO_PACKAGE_NOT_FOUND", "仓库软件包不存在");
+        }
+        if (repoPkg.state !== "pending_upload" && repoPkg.state !== "rejected") {
+            throw ApiError.conflict("REPO_PACKAGE_NOT_UPLOADABLE", "仓库软件包已上传或正在验证");
+        }
+        fileName = repoPkg.fileName;
+        size = repoPkg.declaredSize;
+        sha256 = repoPkg.declaredSha256;
+        repoPackageId = repoPkg.id;
     }
 
     const existing = await db
@@ -123,7 +146,9 @@ export async function createUploadSession(input: {
                 ...(
                     artifactId
                         ? [eq(uploadSessions.artifactId, artifactId)]
-                        : [eq(uploadSessions.patchId, patchId!)]
+                        : patchId
+                            ? [eq(uploadSessions.patchId, patchId)]
+                            : [eq(uploadSessions.repoPackageId, repoPackageId!)]
                 ),
                 sql`${uploadSessions.state}
                 IN ('created', 'uploading', 'completing')`,
@@ -211,18 +236,21 @@ export async function createUploadSession(input: {
 
     const [storageUsage] = await db
         .select({
-            bytes: sql<number>`coalesce(sum(
-            ${artifacts.verifiedSize}
-            ),
-            0
-            )
-            :
-            :
-            bigint`,
+            bytes: sql<number>`coalesce(sum(${artifacts.verifiedSize}), 0)::bigint`,
         })
         .from(artifacts)
         .where(and(eq(artifacts.projectId, input.projectId), eq(artifacts.state, "verified")));
-    const currentBytes = Number(storageUsage?.bytes ?? 0);
+    const [repoStorageUsage] = await db
+        .select({
+            bytes: sql<number>`coalesce(sum(${repoPackages.verifiedSize}), 0)::bigint`,
+        })
+        .from(repoPackages)
+        .where(and(
+            eq(repoPackages.projectId, input.projectId),
+            sql`${repoPackages.state}
+            IN ('verified', 'retired')`,
+        ));
+    const currentBytes = Number(storageUsage?.bytes ?? 0) + Number(repoStorageUsage?.bytes ?? 0);
     if (currentBytes + size > env.PROJECT_MAX_STORAGE_BYTES) {
         throw new ApiError(413, "PROJECT_STORAGE_QUOTA_EXCEEDED", "项目存储配额已满");
     }
@@ -264,6 +292,7 @@ export async function createUploadSession(input: {
                     purpose,
                     artifactId,
                     patchId,
+                    repoPackageId,
                     fileName,
                     declaredSize: size,
                     declaredSha256: sha256,
@@ -530,20 +559,44 @@ export async function completeUploadSession(input: {
             return { session: toSessionDto({ ...session, state: "completed" }), job };
         }
 
+        if (session.patchId) {
+            await tx
+                .update(deltaPatches)
+                .set({
+                    state: "verifying",
+                    stagingKey: session.stagingKey,
+                    errorCode: null,
+                    updatedAt: now,
+                })
+                .where(eq(deltaPatches.id, session.patchId));
+            const job = await createJob(tx, {
+                organizationId: input.organizationId,
+                projectId: input.projectId,
+                kind: "verify_delta",
+                payload: { patchId: session.patchId },
+                createdBy: input.userId,
+            });
+            await tx
+                .update(uploadSessions)
+                .set({ state: "completed", completedAt: now, updatedAt: now })
+                .where(eq(uploadSessions.id, session.id));
+            return { session: toSessionDto({ ...session, state: "completed" }), job };
+        }
+
         await tx
-            .update(deltaPatches)
+            .update(repoPackages)
             .set({
                 state: "verifying",
                 stagingKey: session.stagingKey,
                 errorCode: null,
                 updatedAt: now,
             })
-            .where(eq(deltaPatches.id, session.patchId!));
+            .where(eq(repoPackages.id, session.repoPackageId!));
         const job = await createJob(tx, {
             organizationId: input.organizationId,
             projectId: input.projectId,
-            kind: "verify_delta",
-            payload: { patchId: session.patchId },
+            kind: "verify_repo_package",
+            payload: { repoPackageId: session.repoPackageId },
             createdBy: input.userId,
         });
         await tx

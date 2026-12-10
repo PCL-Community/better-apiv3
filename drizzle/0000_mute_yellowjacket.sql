@@ -1,5 +1,5 @@
 CREATE TYPE "public"."announcement_state" AS ENUM('draft', 'published', 'archived');--> statement-breakpoint
-CREATE TYPE "public"."job_kind" AS ENUM('verify_artifact', 'verify_delta', 'mirror_object', 'cleanup_upload_sessions', 'prepare_manifest');--> statement-breakpoint
+CREATE TYPE "public"."job_kind" AS ENUM('verify_artifact', 'verify_delta', 'mirror_object', 'cleanup_upload_sessions', 'prepare_manifest', 'prepare_sparkle', 'verify_repo_package', 'build_repo_snapshot');--> statement-breakpoint
 CREATE TYPE "public"."job_state" AS ENUM('queued', 'running', 'succeeded', 'failed', 'cancelled');--> statement-breakpoint
 CREATE TYPE "public"."artifact_format" AS ENUM('single_file', 'zip', 'tar_gz');--> statement-breakpoint
 CREATE TYPE "public"."artifact_state" AS ENUM('pending_upload', 'verifying', 'verified', 'rejected', 'skipped');--> statement-breakpoint
@@ -9,7 +9,7 @@ CREATE TYPE "public"."org_role" AS ENUM('viewer', 'editor', 'maintainer', 'owner
 CREATE TYPE "public"."arch" AS ENUM('x64', 'arm64', 'universal');--> statement-breakpoint
 CREATE TYPE "public"."delivery" AS ENUM('direct', 'package_repo');--> statement-breakpoint
 CREATE TYPE "public"."platform" AS ENUM('windows', 'linux', 'macos');--> statement-breakpoint
-CREATE TYPE "public"."signature_scheme" AS ENUM('ml-dsa-87', 'rsa-4096');--> statement-breakpoint
+CREATE TYPE "public"."signature_scheme" AS ENUM('ml-dsa-87', 'rsa-4096', 'openpgp-rsa4096', 'openpgp-pqc-mldsa87');--> statement-breakpoint
 CREATE TYPE "public"."deployment_kind" AS ENUM('release', 'pause');--> statement-breakpoint
 CREATE TYPE "public"."preparation_kind" AS ENUM('release', 'pause');--> statement-breakpoint
 CREATE TYPE "public"."preparation_state" AS ENUM('processing', 'awaiting_signature', 'ready', 'failed', 'stale', 'deployed');--> statement-breakpoint
@@ -17,9 +17,11 @@ CREATE TYPE "public"."publication_kind" AS ENUM('release', 'pause', 'renewal');-
 CREATE TYPE "public"."publication_source" AS ENUM('prepared', 'pause', 'renewal');--> statement-breakpoint
 CREATE TYPE "public"."publication_state" AS ENUM('draft', 'awaiting_signature', 'verified', 'rejected', 'superseded');--> statement-breakpoint
 CREATE TYPE "public"."signing_key_state" AS ENUM('active', 'retired', 'revoked');--> statement-breakpoint
+CREATE TYPE "public"."signing_key_usage" AS ENUM('manifest', 'sparkle_feed', 'apt_repo', 'rpm_repo', 'rpm_package');--> statement-breakpoint
+CREATE TYPE "public"."repo_format" AS ENUM('apt', 'rpm');--> statement-breakpoint
 CREATE TYPE "public"."mirror_kind" AS ENUM('ftp', 'http');--> statement-breakpoint
 CREATE TYPE "public"."object_mirror_state" AS ENUM('pending', 'syncing', 'ready', 'failed');--> statement-breakpoint
-CREATE TYPE "public"."upload_purpose" AS ENUM('artifact', 'patch');--> statement-breakpoint
+CREATE TYPE "public"."upload_purpose" AS ENUM('artifact', 'patch', 'repo_package');--> statement-breakpoint
 CREATE TYPE "public"."upload_session_state" AS ENUM('created', 'uploading', 'completing', 'completed', 'aborted', 'expired', 'failed');--> statement-breakpoint
 CREATE TABLE "announcement_translations"
 (
@@ -57,15 +59,11 @@ CREATE TABLE "announcements"
     "created_by"      text,
     "created_at"      timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"      timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "announcements_source_version_positive" CHECK ("announcements"."source_version"
-        > 0),
-    CONSTRAINT "announcements_row_version_positive" CHECK ("announcements"."row_version"
-        > 0),
+    CONSTRAINT "announcements_source_version_positive" CHECK ("announcements"."source_version" > 0),
+    CONSTRAINT "announcements_row_version_positive" CHECK ("announcements"."row_version" > 0),
     CONSTRAINT "announcements_time_window" CHECK ("announcements"."starts_at" IS NULL OR
-                                                  "announcements"."ends_at" IS NULL
-        OR
-                                                  "announcements"."ends_at"
-                                                      >
+                                                  "announcements"."ends_at" IS NULL OR
+                                                  "announcements"."ends_at" >
                                                   "announcements"."starts_at")
 );
 --> statement-breakpoint
@@ -88,8 +86,7 @@ CREATE TABLE "idempotency_records"
     CONSTRAINT "idempotency_records_status" CHECK ("idempotency_records"."status" IN
                                                    ('processing', 'completed')),
     CONSTRAINT "idempotency_records_request_hash_format" CHECK ("idempotency_records"."request_hash" ~ '^[0-9a-f]{64}$'
-)
-    );
+) );
 --> statement-breakpoint
 CREATE TABLE "job_attempts"
 (
@@ -173,9 +170,26 @@ CREATE TABLE "artifacts"
     "updated_at"      timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "artifacts_declared_sha256_format" CHECK ("artifacts"."declared_sha256" ~ '^[0-9a-f]{64}$'
 ) ,
-	CONSTRAINT "artifacts_verified_sha256_format" CHECK ("artifacts"."verified_sha256" IS NULL OR "artifacts"."verified_sha256" ~ '^[0-9a-f]{64}$'),
-	CONSTRAINT "artifacts_declared_size_range" CHECK ("artifacts"."declared_size" > 0 AND "artifacts"."declared_size" <= 2147483648),
-	CONSTRAINT "artifacts_verified_size_range" CHECK ("artifacts"."verified_size" IS NULL OR ("artifacts"."verified_size" > 0 AND "artifacts"."verified_size" <= 2147483648))
+	CONSTRAINT "artifacts_verified_sha256_format" CHECK ("artifacts"."verified_sha256"
+            IS NULL OR
+            "artifacts"."verified_sha256"
+            ~
+            '^[0-9a-f]{64}$'),
+	CONSTRAINT "artifacts_declared_size_range" CHECK ("artifacts"."declared_size"
+            > 0 AND
+            "artifacts"."declared_size"
+            <=
+            2147483648),
+	CONSTRAINT "artifacts_verified_size_range" CHECK ("artifacts"."verified_size"
+            IS NULL OR (
+            "artifacts"."verified_size"
+            >
+            0
+            AND
+            "artifacts"."verified_size"
+            <=
+            2147483648
+            ))
 );
 --> statement-breakpoint
 CREATE TABLE "delta_patches"
@@ -204,9 +218,27 @@ CREATE TABLE "delta_patches"
     CONSTRAINT "delta_patches_format" CHECK ("delta_patches"."format_version" = 'BSDIFF40'),
     CONSTRAINT "delta_patches_file_name_format" CHECK ("delta_patches"."file_name" ~ '^[0-9a-f]{64}_[0-9a-f]{64}\.patch$'
 ) ,
-	CONSTRAINT "delta_patches_declared_sha256_format" CHECK ("delta_patches"."declared_sha256" ~ '^[0-9a-f]{64}$'),
-	CONSTRAINT "delta_patches_verified_sha256_format" CHECK ("delta_patches"."verified_sha256" IS NULL OR "delta_patches"."verified_sha256" ~ '^[0-9a-f]{64}$'),
-	CONSTRAINT "delta_patches_size_range" CHECK (("delta_patches"."size" > 0 AND "delta_patches"."size" <= 268435456) OR ("delta_patches"."state" IN ('skipped', 'rejected') AND "delta_patches"."size" = 0))
+	CONSTRAINT "delta_patches_declared_sha256_format" CHECK ("delta_patches"."declared_sha256"
+            ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "delta_patches_verified_sha256_format" CHECK ("delta_patches"."verified_sha256"
+            IS NULL OR
+            "delta_patches"."verified_sha256"
+            ~
+            '^[0-9a-f]{64}$'),
+	CONSTRAINT "delta_patches_size_range" CHECK (("delta_patches"."size" > 0 AND "delta_patches"."size" <= 268435456)
+                OR (
+                "delta_patches"."state"
+                IN
+                (
+                'skipped'
+                ,
+                'rejected'
+                )
+                AND
+                "delta_patches"."size"
+                =
+                0
+                ))
 );
 --> statement-breakpoint
 CREATE TABLE "releases"
@@ -224,8 +256,13 @@ CREATE TABLE "releases"
     "updated_at"      timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "releases_version_format" CHECK ("releases"."version" ~ '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$'
 ) ,
-	CONSTRAINT "releases_version_code_range" CHECK ("releases"."version_code" > 0 AND "releases"."version_code" <= 2147483647),
-	CONSTRAINT "releases_row_version_positive" CHECK ("releases"."row_version" > 0)
+	CONSTRAINT "releases_version_code_range" CHECK ("releases"."version_code"
+            > 0 AND
+            "releases"."version_code"
+            <=
+            2147483647),
+	CONSTRAINT "releases_row_version_positive" CHECK ("releases"."row_version"
+        > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "access_rules"
@@ -243,31 +280,12 @@ CREATE TABLE "access_rules"
     "created_at"       timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"       timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "access_rules_target_shape" CHECK (
-        (
-            "access_rules"."kind" = 'github_user'
-                AND "access_rules"."github_user_id" IS NOT NULL)
-            OR (
-            "access_rules"."kind"
-                =
-            'github_org'
-                AND
-            "access_rules"."github_org_slug" IS NOT NULL
-            )
-            OR
-        (
-            "access_rules"."kind"
-                =
-            'github_team'
-                AND
-            "access_rules"."github_org_slug" IS NOT NULL
-                AND
-            "access_rules"."github_team_slug" IS NOT NULL
-            )
-        ),
+        ("access_rules"."kind" = 'github_user' AND "access_rules"."github_user_id" IS NOT NULL) OR
+        ("access_rules"."kind" = 'github_org' AND "access_rules"."github_org_slug" IS NOT NULL) OR
+        ("access_rules"."kind" = 'github_team' AND "access_rules"."github_org_slug" IS NOT NULL AND
+         "access_rules"."github_team_slug" IS NOT NULL) ),
     CONSTRAINT "access_rules_role_required_for_organization" CHECK (
-        "access_rules"."organization_id" IS NULL
-            OR
-        "access_rules"."role" IS NOT NULL)
+        "access_rules"."organization_id" IS NULL OR "access_rules"."role" IS NOT NULL)
 );
 --> statement-breakpoint
 CREATE TABLE "audit_logs"
@@ -312,10 +330,8 @@ CREATE TABLE "organizations"
     "policy_version" integer                  DEFAULT 1                 NOT NULL,
     "created_at"     timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"     timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "organizations_slug_format" CHECK ("organizations"."slug"
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
-)
-    );
+    CONSTRAINT "organizations_slug_format" CHECK ("organizations"."slug" ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+) );
 --> statement-breakpoint
 CREATE TABLE "account"
 (
@@ -382,8 +398,7 @@ CREATE TABLE "lobby_services"
     "created_at"          timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"          timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "lobby_services_tenant_id_unique" UNIQUE ("organization_id", "project_id", "id"),
-    CONSTRAINT "lobby_services_slug_format" CHECK ("lobby_services"."slug"
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    CONSTRAINT "lobby_services_slug_format" CHECK ("lobby_services"."slug" ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
 ) ,
 	CONSTRAINT "lobby_services_stale_positive" CHECK ("lobby_services"."stale_after_seconds"
         > 0)
@@ -413,8 +428,7 @@ CREATE TABLE "channel_signature_requirements"
     "min_key_count" integer                  DEFAULT 1     NOT NULL,
     "created_at"    timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT "channel_signature_requirements_channel_id_scheme_pk" PRIMARY KEY ("channel_id", "scheme"),
-    CONSTRAINT "channel_signature_requirements_min_keys" CHECK ("channel_signature_requirements"."min_key_count"
-        > 0)
+    CONSTRAINT "channel_signature_requirements_min_keys" CHECK ("channel_signature_requirements"."min_key_count" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "channels"
@@ -430,8 +444,7 @@ CREATE TABLE "channels"
     "created_at"            timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"            timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "channels_organization_id_unique" UNIQUE ("organization_id", "id"),
-    CONSTRAINT "channels_slug_format" CHECK ("channels"."slug"
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    CONSTRAINT "channels_slug_format" CHECK ("channels"."slug" ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
 ) ,
 	CONSTRAINT "channels_revision_nonnegative" CHECK ("channels"."revision"
         >= 0)
@@ -449,10 +462,8 @@ CREATE TABLE "project_targets"
     "patch_supported" boolean                  DEFAULT true              NOT NULL,
     "label"           text,
     "created_at"      timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "project_targets_package_format" CHECK ("project_targets"."package"
-        ~ '^[a-z0-9][a-z0-9-]{0,31}$'
-)
-    );
+    CONSTRAINT "project_targets_package_format" CHECK ("project_targets"."package" ~ '^[a-z0-9][a-z0-9-]{0,31}$'
+) );
 --> statement-breakpoint
 CREATE TABLE "projects"
 (
@@ -468,8 +479,7 @@ CREATE TABLE "projects"
     "created_at"        timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"        timestamp with time zone DEFAULT now()             NOT NULL,
     CONSTRAINT "projects_organization_id_unique" UNIQUE ("organization_id", "id"),
-    CONSTRAINT "projects_slug_format" CHECK ("projects"."slug"
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    CONSTRAINT "projects_slug_format" CHECK ("projects"."slug" ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
 ) ,
 	CONSTRAINT "projects_visibility_public" CHECK ("projects"."visibility"
         = 'public'),
@@ -506,17 +516,11 @@ CREATE TABLE "deployments"
     "sequence"        integer                                    NOT NULL,
     "created_by"      text,
     "created_at"      timestamp with time zone DEFAULT now()     NOT NULL,
-    CONSTRAINT "deployments_sequence_positive" CHECK ("deployments"."sequence"
-        > 0),
+    CONSTRAINT "deployments_sequence_positive" CHECK ("deployments"."sequence" > 0),
     CONSTRAINT "deployments_release_shape" CHECK (("deployments"."kind" = 'pause' AND
-                                                   "deployments"."release_id" IS NULL)
-        OR (
-                                                      "deployments"."kind"
-                                                          =
-                                                      'release'
-                                                          AND
-                                                      "deployments"."release_id" IS NOT NULL
-                                                      ))
+                                                   "deployments"."release_id" IS NULL) OR
+                                                  ("deployments"."kind" = 'release' AND
+                                                   "deployments"."release_id" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "manifest_publications"
@@ -543,14 +547,10 @@ CREATE TABLE "manifest_publications"
     "created_at"                timestamp with time zone DEFAULT now()                NOT NULL,
     "verified_at"               timestamp with time zone,
     "published_at"              timestamp with time zone,
-    CONSTRAINT "manifest_publications_sequence_positive" CHECK ("manifest_publications"."publication_sequence"
-        > 0),
-    CONSTRAINT "manifest_publications_schema_version" CHECK ("manifest_publications"."schema_version"
-        = 1),
-    CONSTRAINT "manifest_publications_sha256" CHECK ("manifest_publications"."sha256"
-        ~ '^[0-9a-f]{64}$'
-)
-    );
+    CONSTRAINT "manifest_publications_sequence_positive" CHECK ("manifest_publications"."publication_sequence" > 0),
+    CONSTRAINT "manifest_publications_schema_version" CHECK ("manifest_publications"."schema_version" = 1),
+    CONSTRAINT "manifest_publications_sha256" CHECK ("manifest_publications"."sha256" ~ '^[0-9a-f]{64}$'
+) );
 --> statement-breakpoint
 CREATE TABLE "object_signatures"
 (
@@ -563,12 +563,9 @@ CREATE TABLE "object_signatures"
     "signature_base64" text                                               NOT NULL,
     "verified_at"      timestamp with time zone DEFAULT now()             NOT NULL,
     "created_at"       timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "object_signatures_scheme" CHECK ("object_signatures"."scheme"
-        IN ('ml-dsa-87', 'rsa-4096')),
-    CONSTRAINT "object_signatures_key_id_format" CHECK ("object_signatures"."key_id"
-        ~ '^[0-9a-f]{64}$'
-)
-    );
+    CONSTRAINT "object_signatures_scheme" CHECK ("object_signatures"."scheme" IN ('ml-dsa-87', 'rsa-4096')),
+    CONSTRAINT "object_signatures_key_id_format" CHECK ("object_signatures"."key_id" ~ '^[0-9a-f]{64}$'
+) );
 --> statement-breakpoint
 CREATE TABLE "release_notes"
 (
@@ -601,41 +598,46 @@ CREATE TABLE "release_preparations"
     "created_by"             text,
     "created_at"             timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"             timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "release_preparations_sequence_positive" CHECK ("release_preparations"."deployment_sequence"
-        > 0),
-    CONSTRAINT "release_preparations_channel_revision_nonnegative" CHECK ("release_preparations"."channel_revision"
-        >= 0),
-    CONSTRAINT "release_preparations_target_count_nonnegative" CHECK ("release_preparations"."target_count"
-        >= 0),
-    CONSTRAINT "release_preparations_ready_count_nonnegative" CHECK ("release_preparations"."ready_count"
-        >= 0)
+    CONSTRAINT "release_preparations_sequence_positive" CHECK ("release_preparations"."deployment_sequence" > 0),
+    CONSTRAINT "release_preparations_channel_revision_nonnegative" CHECK ("release_preparations"."channel_revision" >= 0),
+    CONSTRAINT "release_preparations_target_count_nonnegative" CHECK ("release_preparations"."target_count" >= 0),
+    CONSTRAINT "release_preparations_ready_count_nonnegative" CHECK ("release_preparations"."ready_count" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "signing_keys"
 (
-    "id"              uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
-    "organization_id" uuid                                               NOT NULL,
-    "project_id"      uuid                                               NOT NULL,
-    "scheme"          text                                               NOT NULL,
-    "key_id"          text                                               NOT NULL,
-    "public_key_der"  text                                               NOT NULL,
-    "fingerprint"     text                                               NOT NULL,
-    "state"           "signing_key_state"      DEFAULT 'active'          NOT NULL,
-    "valid_from"      timestamp with time zone DEFAULT now()             NOT NULL,
-    "valid_to"        timestamp with time zone,
-    "revoked_at"      timestamp with time zone,
-    "created_by"      text,
-    "created_at"      timestamp with time zone DEFAULT now()             NOT NULL,
-    "updated_at"      timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "signing_keys_scheme" CHECK ("signing_keys"."scheme"
-        IN ('ml-dsa-87', 'rsa-4096')),
-    CONSTRAINT "signing_keys_key_id_format" CHECK ("signing_keys"."key_id"
-        ~ '^[0-9a-f]{64}$'
-) ,
-	CONSTRAINT "signing_keys_fingerprint_format" CHECK ("signing_keys"."fingerprint"
-    ~ '^[0-9a-f]{64}$'),
-	CONSTRAINT "signing_keys_state" CHECK ("signing_keys"."state"
-            IN ('active', 'retired', 'revoked'))
+    "id"               uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id"  uuid                                               NOT NULL,
+    "project_id"       uuid                                               NOT NULL,
+    "usage"            "signing_key_usage"      DEFAULT 'manifest'        NOT NULL,
+    "scheme"           text                                               NOT NULL,
+    "key_id"           text                                               NOT NULL,
+    "public_key_der"   text                                               NOT NULL,
+    "public_key_armor" text,
+    "fingerprint"      text                                               NOT NULL,
+    "state"            "signing_key_state"      DEFAULT 'active'          NOT NULL,
+    "valid_from"       timestamp with time zone DEFAULT now()             NOT NULL,
+    "valid_to"         timestamp with time zone,
+    "revoked_at"       timestamp with time zone,
+    "created_by"       text,
+    "created_at"       timestamp with time zone DEFAULT now()             NOT NULL,
+    "updated_at"       timestamp with time zone DEFAULT now()             NOT NULL,
+    CONSTRAINT "signing_keys_usage_scheme_shape" CHECK (("signing_keys"."usage" IN
+                                                         ('manifest', 'sparkle_feed') AND
+                                                         "signing_keys"."scheme" IN
+                                                         ('ml-dsa-87', 'rsa-4096') AND
+                                                         "signing_keys"."key_id" ~ '^[0-9a-f]{64}$'
+                AND "signing_keys"."fingerprint" ~ '^[0-9a-f]{64}$'
+                AND "signing_keys"."public_key_armor" IS NULL) OR ("signing_keys"."usage" IN
+                                                                   ('apt_repo', 'rpm_repo',
+                                                                    'rpm_package') AND
+                                                                   "signing_keys"."scheme" IN
+                                                                   ('openpgp-rsa4096',
+                                                                    'openpgp-pqc-mldsa87') AND
+                                                                   "signing_keys"."key_id" ~ '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+                AND "signing_keys"."fingerprint" = "signing_keys"."key_id"
+                AND "signing_keys"."public_key_armor" IS NOT NULL)),
+    CONSTRAINT "signing_keys_state" CHECK ("signing_keys"."state" IN ('active', 'retired', 'revoked'))
 );
 --> statement-breakpoint
 CREATE TABLE "withdrawals"
@@ -653,6 +655,257 @@ CREATE TABLE "withdrawals"
     CONSTRAINT "withdrawals_target" CHECK ("withdrawals"."replacement_deployment_id" IS NOT NULL OR
                                            "withdrawals"."pause_preparation_id" IS NOT NULL)
 );
+--> statement-breakpoint
+CREATE TABLE "channel_repo_memberships"
+(
+    "id"              uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id" uuid                                               NOT NULL,
+    "project_id"      uuid                                               NOT NULL,
+    "channel_id"      uuid                                               NOT NULL,
+    "format"          "repo_format"                                      NOT NULL,
+    "repo_package_id" uuid                                               NOT NULL,
+    "added_by"        text,
+    "added_at"        timestamp with time zone DEFAULT now()             NOT NULL,
+    "removed_at"      timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE "channel_repo_pointers"
+(
+    "channel_id"     uuid                                   NOT NULL,
+    "format"         "repo_format"                          NOT NULL,
+    "repo_arch_key"  text                                   NOT NULL,
+    "publication_id" uuid                                   NOT NULL,
+    "revision"       integer                  DEFAULT 1     NOT NULL,
+    "updated_at"     timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "channel_repo_pointers_channel_id_format_repo_arch_key_pk" PRIMARY KEY ("channel_id", "format", "repo_arch_key"),
+    CONSTRAINT "channel_repo_pointers_arch_key" CHECK (("channel_repo_pointers"."format" = 'apt' AND
+                                                        "channel_repo_pointers"."repo_arch_key" =
+                                                        '__all__') OR
+                                                       ("channel_repo_pointers"."format" = 'rpm' AND
+                                                        "channel_repo_pointers"."repo_arch_key" IN
+                                                        ('x86_64', 'aarch64'))),
+    CONSTRAINT "channel_repo_pointers_revision_positive" CHECK ("channel_repo_pointers"."revision" > 0)
+);
+--> statement-breakpoint
+CREATE TABLE "project_repo_configs"
+(
+    "id"                       uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id"          uuid                                               NOT NULL,
+    "project_id"               uuid                                               NOT NULL,
+    "format"                   "repo_format"                                      NOT NULL,
+    "enabled"                  boolean                  DEFAULT false             NOT NULL,
+    "allowed_package_names"    text[] NOT NULL,
+    "apt_origin"               text                     DEFAULT ''                NOT NULL,
+    "apt_label"                text                     DEFAULT ''                NOT NULL,
+    "apt_component"            text                     DEFAULT 'main'            NOT NULL,
+    "apt_valid_until_days"     integer                  DEFAULT 14                NOT NULL,
+    "rpm_require_package_sig"  boolean                  DEFAULT true              NOT NULL,
+    "retention_days"           integer                  DEFAULT 30                NOT NULL,
+    "max_versions_per_channel" integer                  DEFAULT 5                 NOT NULL,
+    "created_at"               timestamp with time zone DEFAULT now()             NOT NULL,
+    "updated_at"               timestamp with time zone DEFAULT now()             NOT NULL,
+    CONSTRAINT "project_repo_configs_allowed_packages_nonempty" CHECK (cardinality("project_repo_configs"."allowed_package_names") >
+                                                                       0),
+    CONSTRAINT "project_repo_configs_apt_component_format" CHECK ("project_repo_configs"."apt_component" ~ '^[a-z0-9][a-z0-9-]{0,31}$'
+) ,
+	CONSTRAINT "project_repo_configs_apt_valid_days_range" CHECK ("project_repo_configs"."apt_valid_until_days" BETWEEN 1 AND 90),
+	CONSTRAINT "project_repo_configs_retention_days_range" CHECK ("project_repo_configs"."retention_days" BETWEEN 1 AND 365),
+	CONSTRAINT "project_repo_configs_max_versions_range" CHECK ("project_repo_configs"."max_versions_per_channel" BETWEEN 1 AND 50)
+);
+--> statement-breakpoint
+CREATE TABLE "repo_packages"
+(
+    "id"                   uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id"      uuid                                               NOT NULL,
+    "project_id"           uuid                                               NOT NULL,
+    "release_id"           uuid                                               NOT NULL,
+    "target_id"            uuid                                               NOT NULL,
+    "format"               "repo_format"                                      NOT NULL,
+    "package_name"         text,
+    "package_version"      text,
+    "epoch"                text,
+    "release_tag"          text,
+    "repo_arch"            text                                               NOT NULL,
+    "file_name"            text                                               NOT NULL,
+    "staging_key"          text,
+    "object_key"           text,
+    "declared_sha256"      text                                               NOT NULL,
+    "verified_sha256"      text,
+    "declared_size"        bigint                                             NOT NULL,
+    "verified_size"        bigint,
+    "control_metadata"     jsonb,
+    "rpm_sig_fingerprints" text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    "state"                text                     DEFAULT 'pending_upload'  NOT NULL,
+    "error_code"           text,
+    "delete_after_at"      timestamp with time zone,
+    "created_by"           text,
+    "verified_at"          timestamp with time zone,
+    "created_at"           timestamp with time zone DEFAULT now()             NOT NULL,
+    "updated_at"           timestamp with time zone DEFAULT now()             NOT NULL,
+    CONSTRAINT "repo_packages_repo_arch" CHECK ("repo_packages"."repo_arch" IN
+                                                ('amd64', 'arm64', 'x86_64', 'aarch64')),
+    CONSTRAINT "repo_packages_state" CHECK ("repo_packages"."state" IN
+                                            ('pending_upload', 'verifying', 'verified', 'rejected',
+                                             'retired')),
+    CONSTRAINT "repo_packages_declared_sha256_format" CHECK ("repo_packages"."declared_sha256" ~ '^[0-9a-f]{64}$'
+) ,
+	CONSTRAINT "repo_packages_verified_sha256_format" CHECK ("repo_packages"."verified_sha256" IS NULL OR "repo_packages"."verified_sha256" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "repo_packages_declared_size_range" CHECK ("repo_packages"."declared_size" > 0 AND "repo_packages"."declared_size" <= 2147483648),
+	CONSTRAINT "repo_packages_verified_size_range" CHECK ("repo_packages"."verified_size" IS NULL OR ("repo_packages"."verified_size" > 0 AND "repo_packages"."verified_size" <= 2147483648))
+);
+--> statement-breakpoint
+CREATE TABLE "repo_publication_files"
+(
+    "publication_id" uuid                 NOT NULL,
+    "logical_path"   text                 NOT NULL,
+    "object_key"     text                 NOT NULL,
+    "sha256"         text                 NOT NULL,
+    "size"           bigint               NOT NULL,
+    "content_type"   text                 NOT NULL,
+    "is_immutable"   boolean DEFAULT true NOT NULL,
+    CONSTRAINT "repo_publication_files_publication_id_logical_path_pk" PRIMARY KEY ("publication_id", "logical_path"),
+    CONSTRAINT "repo_publication_files_sha256" CHECK ("repo_publication_files"."sha256" ~ '^[0-9a-f]{64}$'
+) ,
+	CONSTRAINT "repo_publication_files_size_nonnegative" CHECK ("repo_publication_files"."size" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "repo_publications"
+(
+    "id"                    uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id"       uuid                                               NOT NULL,
+    "project_id"            uuid                                               NOT NULL,
+    "channel_id"            uuid                                               NOT NULL,
+    "format"                "repo_format"                                      NOT NULL,
+    "repo_arch"             text,
+    "publication_sequence"  integer                                            NOT NULL,
+    "source"                text                                               NOT NULL,
+    "state"                 text                     DEFAULT 'building'        NOT NULL,
+    "unsigned_entry_key"    text,
+    "unsigned_entry_sha256" text,
+    "signed_entry_key"      text,
+    "detached_sig_key"      text,
+    "signing_key_id"        text,
+    "valid_until"           timestamp with time zone,
+    "package_count"         integer                  DEFAULT 0                 NOT NULL,
+    "error_code"            text,
+    "error_message"         text,
+    "delete_after_at"       timestamp with time zone,
+    "created_by"            text,
+    "created_at"            timestamp with time zone DEFAULT now()             NOT NULL,
+    "verified_at"           timestamp with time zone,
+    "published_at"          timestamp with time zone,
+    CONSTRAINT "repo_publications_sequence_positive" CHECK ("repo_publications"."publication_sequence" > 0),
+    CONSTRAINT "repo_publications_source" CHECK ("repo_publications"."source" IN
+                                                 ('release', 'withdrawal', 'renewal', 'rebuild')),
+    CONSTRAINT "repo_publications_state" CHECK ("repo_publications"."state" IN
+                                                ('building', 'awaiting_signature', 'verified',
+                                                 'rejected', 'superseded')),
+    CONSTRAINT "repo_publications_arch_shape" CHECK (("repo_publications"."format" = 'apt' AND
+                                                      "repo_publications"."repo_arch" IS NULL) OR
+                                                     ("repo_publications"."format" = 'rpm' AND
+                                                      "repo_publications"."repo_arch" IN
+                                                      ('x86_64', 'aarch64'))),
+    CONSTRAINT "repo_publications_unsigned_sha256" CHECK ("repo_publications"."unsigned_entry_sha256" IS NULL OR
+                                                          "repo_publications"."unsigned_entry_sha256" ~ '^[0-9a-f]{64}$'
+) ,
+	CONSTRAINT "repo_publications_package_count_nonnegative" CHECK ("repo_publications"."package_count" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "channel_sparkle_pointers"
+(
+    "channel_id"     uuid                                   NOT NULL,
+    "target_id"      uuid                                   NOT NULL,
+    "publication_id" uuid                                   NOT NULL,
+    "updated_at"     timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "channel_sparkle_pointers_channel_id_target_id_pk" PRIMARY KEY ("channel_id", "target_id")
+);
+--> statement-breakpoint
+CREATE TABLE "project_sparkle_configs"
+(
+    "project_id"                uuid PRIMARY KEY                                   NOT NULL,
+    "organization_id"           uuid                                               NOT NULL,
+    "enabled"                   boolean                  DEFAULT false             NOT NULL,
+    "bundle_identifier"         text                                               NOT NULL,
+    "feed_title"                text                                               NOT NULL,
+    "feed_description"          text                     DEFAULT ''                NOT NULL,
+    "default_min_macos_version" text                     DEFAULT '13.0.0'          NOT NULL,
+    "notes_mode"                text                     DEFAULT 'inline_markdown' NOT NULL,
+    "enclosure_base_url"        text,
+    "include_mirrors_extension" boolean                  DEFAULT true              NOT NULL,
+    "created_at"                timestamp with time zone DEFAULT now()             NOT NULL,
+    "updated_at"                timestamp with time zone DEFAULT now()             NOT NULL,
+    CONSTRAINT "project_sparkle_configs_bundle_id_format" CHECK ("project_sparkle_configs"."bundle_identifier" ~ '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'
+) ,
+	CONSTRAINT "project_sparkle_configs_min_macos_format" CHECK ("project_sparkle_configs"."default_min_macos_version" ~ '^\d+\.\d+(?:\.\d+)?$'),
+	CONSTRAINT "project_sparkle_configs_notes_mode" CHECK ("project_sparkle_configs"."notes_mode" IN ('inline_markdown', 'external_html')),
+	CONSTRAINT "project_sparkle_configs_enclosure_url_https" CHECK ("project_sparkle_configs"."enclosure_base_url" IS NULL OR "project_sparkle_configs"."enclosure_base_url" ~ '^https://[^/\s]+(?:/[^\s]*)?$')
+);
+--> statement-breakpoint
+CREATE TABLE "sparkle_artifact_metadata"
+(
+    "artifact_id"                     uuid PRIMARY KEY                               NOT NULL,
+    "organization_id"                 uuid                                           NOT NULL,
+    "project_id"                      uuid                                           NOT NULL,
+    "sparkle_version"                 text                                           NOT NULL,
+    "short_version_string"            text                                           NOT NULL,
+    "min_macos_version"               text,
+    "max_macos_version"               text,
+    "installation_type"               text                     DEFAULT 'application' NOT NULL,
+    "critical_update"                 boolean                  DEFAULT false         NOT NULL,
+    "phased_rollout_interval_seconds" integer,
+    "apple_team_id"                   text,
+    "created_at"                      timestamp with time zone DEFAULT now()         NOT NULL,
+    "updated_at"                      timestamp with time zone DEFAULT now()         NOT NULL,
+    CONSTRAINT "sparkle_artifact_metadata_min_macos_format" CHECK ("sparkle_artifact_metadata"."min_macos_version" IS NULL OR
+                                                                   "sparkle_artifact_metadata"."min_macos_version" ~ '^\d+\.\d+(?:\.\d+)?$'
+) ,
+	CONSTRAINT "sparkle_artifact_metadata_max_macos_format" CHECK ("sparkle_artifact_metadata"."max_macos_version" IS NULL OR "sparkle_artifact_metadata"."max_macos_version" ~ '^\d+\.\d+(?:\.\d+)?$'),
+	CONSTRAINT "sparkle_artifact_metadata_installation_type" CHECK ("sparkle_artifact_metadata"."installation_type" IN ('application', 'package')),
+	CONSTRAINT "sparkle_artifact_metadata_phased_rollout_positive" CHECK ("sparkle_artifact_metadata"."phased_rollout_interval_seconds" IS NULL OR "sparkle_artifact_metadata"."phased_rollout_interval_seconds" > 0),
+	CONSTRAINT "sparkle_artifact_metadata_team_id_format" CHECK ("sparkle_artifact_metadata"."apple_team_id" IS NULL OR "sparkle_artifact_metadata"."apple_team_id" ~ '^[A-Z0-9]{10}$')
+);
+--> statement-breakpoint
+CREATE TABLE "sparkle_publications"
+(
+    "id"                        uuid PRIMARY KEY         DEFAULT gen_random_uuid()    NOT NULL,
+    "organization_id"           uuid                                                  NOT NULL,
+    "project_id"                uuid                                                  NOT NULL,
+    "channel_id"                uuid                                                  NOT NULL,
+    "target_id"                 uuid                                                  NOT NULL,
+    "release_id"                uuid,
+    "deployment_id"             uuid,
+    "kind"                      "publication_kind"       DEFAULT 'release'            NOT NULL,
+    "deployment_sequence"       integer                                               NOT NULL,
+    "publication_sequence"      integer                                               NOT NULL,
+    "object_key"                text                                                  NOT NULL,
+    "sha256"                    text                                                  NOT NULL,
+    "signature_policy_snapshot" jsonb                                                 NOT NULL,
+    "expires_at"                timestamp with time zone                              NOT NULL,
+    "state"                     "publication_state"      DEFAULT 'awaiting_signature' NOT NULL,
+    "renewed_from_id"           uuid,
+    "created_by"                text,
+    "created_at"                timestamp with time zone DEFAULT now()                NOT NULL,
+    "verified_at"               timestamp with time zone,
+    "published_at"              timestamp with time zone,
+    CONSTRAINT "sparkle_publications_deployment_sequence_positive" CHECK ("sparkle_publications"."deployment_sequence" > 0),
+    CONSTRAINT "sparkle_publications_sequence_positive" CHECK ("sparkle_publications"."publication_sequence" > 0),
+    CONSTRAINT "sparkle_publications_sha256" CHECK ("sparkle_publications"."sha256" ~ '^[0-9a-f]{64}$'
+) );
+--> statement-breakpoint
+CREATE TABLE "sparkle_signatures"
+(
+    "id"               uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
+    "organization_id"  uuid                                               NOT NULL,
+    "project_id"       uuid                                               NOT NULL,
+    "publication_id"   uuid                                               NOT NULL,
+    "scheme"           text                                               NOT NULL,
+    "key_id"           text                                               NOT NULL,
+    "signature_base64" text                                               NOT NULL,
+    "verified_at"      timestamp with time zone DEFAULT now()             NOT NULL,
+    "created_at"       timestamp with time zone DEFAULT now()             NOT NULL,
+    CONSTRAINT "sparkle_signatures_scheme" CHECK ("sparkle_signatures"."scheme" IN ('ml-dsa-87', 'rsa-4096')),
+    CONSTRAINT "sparkle_signatures_key_id_format" CHECK ("sparkle_signatures"."key_id" ~ '^[0-9a-f]{64}$'
+) );
 --> statement-breakpoint
 CREATE TABLE "object_mirror_states"
 (
@@ -674,8 +927,10 @@ CREATE TABLE "object_mirror_states"
     CONSTRAINT "object_mirror_states_object_key_mirror_id_pk" PRIMARY KEY ("object_key", "mirror_id"),
     CONSTRAINT "object_mirror_states_sha256_format" CHECK ("object_mirror_states"."object_sha256" ~ '^[0-9a-f]{64}$'
 ) ,
-	CONSTRAINT "object_mirror_states_size_positive" CHECK ("object_mirror_states"."object_size" > 0),
-	CONSTRAINT "object_mirror_states_attempts_nonnegative" CHECK ("object_mirror_states"."attempts" >= 0)
+	CONSTRAINT "object_mirror_states_size_positive" CHECK ("object_mirror_states"."object_size"
+        > 0),
+	CONSTRAINT "object_mirror_states_attempts_nonnegative" CHECK ("object_mirror_states"."attempts"
+        >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "storage_mirrors"
@@ -694,8 +949,7 @@ CREATE TABLE "storage_mirrors"
     "enabled"                        boolean                  DEFAULT true              NOT NULL,
     "created_at"                     timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"                     timestamp with time zone DEFAULT now()             NOT NULL,
-    CONSTRAINT "storage_mirrors_https" CHECK ("storage_mirrors"."public_base_url"
-        ~ '^https://'
+    CONSTRAINT "storage_mirrors_https" CHECK ("storage_mirrors"."public_base_url" ~ '^https://'
 ) ,
 	CONSTRAINT "storage_mirrors_ftp_endpoint" CHECK ("storage_mirrors"."kind"
             <> 'ftp' OR (
@@ -728,6 +982,7 @@ CREATE TABLE "upload_sessions"
     "purpose"             "upload_purpose"                                            NOT NULL,
     "artifact_id"         uuid,
     "patch_id"            uuid,
+    "repo_package_id"     uuid,
     "file_name"           text                                                        NOT NULL,
     "content_type"        text                     DEFAULT 'application/octet-stream' NOT NULL,
     "declared_size"       bigint                                                      NOT NULL,
@@ -746,20 +1001,34 @@ CREATE TABLE "upload_sessions"
     "created_at"          timestamp with time zone DEFAULT now()                      NOT NULL,
     "updated_at"          timestamp with time zone DEFAULT now()                      NOT NULL,
     CONSTRAINT "upload_sessions_one_target" CHECK (num_nonnulls("upload_sessions"."artifact_id",
-                                                                "upload_sessions"."patch_id") = 1),
-    CONSTRAINT "upload_sessions_purpose_matches_target" CHECK ((
-                                                                   "upload_sessions"."purpose" =
-                                                                   'artifact' AND
-                                                                   "upload_sessions"."artifact_id" IS NOT NULL
-                                                                   ) OR (
-                                                                   "upload_sessions"."purpose" =
-                                                                   'patch' AND
-                                                                   "upload_sessions"."patch_id" IS NOT NULL
-                                                                   )),
+                                                                "upload_sessions"."patch_id",
+                                                                "upload_sessions"."repo_package_id") =
+                                                   1),
+    CONSTRAINT "upload_sessions_purpose_matches_target" CHECK (("upload_sessions"."purpose" =
+                                                                'artifact' AND
+                                                                "upload_sessions"."artifact_id" IS NOT NULL) OR
+                                                               ("upload_sessions"."purpose" =
+                                                                'patch' AND
+                                                                "upload_sessions"."patch_id" IS NOT NULL) OR
+                                                               ("upload_sessions"."purpose" =
+                                                                'repo_package' AND
+                                                                "upload_sessions"."repo_package_id" IS NOT NULL)),
     CONSTRAINT "upload_sessions_declared_sha256_format" CHECK ("upload_sessions"."declared_sha256" ~ '^[0-9a-f]{64}$'
 ) ,
-	CONSTRAINT "upload_sessions_size_range" CHECK ("upload_sessions"."declared_size" > 0 AND "upload_sessions"."declared_size" <= 2147483648),
-	CONSTRAINT "upload_sessions_part_range" CHECK ("upload_sessions"."part_size" >= 5242880 AND "upload_sessions"."part_count" > 0 AND "upload_sessions"."part_count" <= 64)
+	CONSTRAINT "upload_sessions_size_range" CHECK ("upload_sessions"."declared_size"
+            > 0 AND
+            "upload_sessions"."declared_size"
+            <=
+            2147483648),
+	CONSTRAINT "upload_sessions_part_range" CHECK ("upload_sessions"."part_size"
+            >= 5242880 AND
+            "upload_sessions"."part_count"
+            >
+            0
+            AND
+            "upload_sessions"."part_count"
+            <=
+            64)
 );
 --> statement-breakpoint
 ALTER TABLE "announcement_translations"
@@ -910,6 +1179,72 @@ ALTER TABLE "withdrawals"
     ADD CONSTRAINT "withdrawals_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "withdrawals"
     ADD CONSTRAINT "withdrawals_channel_fk" FOREIGN KEY ("organization_id", "channel_id") REFERENCES "public"."channels" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_memberships"
+    ADD CONSTRAINT "channel_repo_memberships_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_memberships"
+    ADD CONSTRAINT "channel_repo_memberships_repo_package_id_repo_packages_id_fk" FOREIGN KEY ("repo_package_id") REFERENCES "public"."repo_packages" ("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_memberships"
+    ADD CONSTRAINT "channel_repo_memberships_added_by_user_id_fk" FOREIGN KEY ("added_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_memberships"
+    ADD CONSTRAINT "channel_repo_memberships_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_memberships"
+    ADD CONSTRAINT "channel_repo_memberships_channel_fk" FOREIGN KEY ("organization_id", "channel_id") REFERENCES "public"."channels" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_pointers"
+    ADD CONSTRAINT "channel_repo_pointers_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_repo_pointers"
+    ADD CONSTRAINT "channel_repo_pointers_publication_id_repo_publications_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."repo_publications" ("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_repo_configs"
+    ADD CONSTRAINT "project_repo_configs_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_packages"
+    ADD CONSTRAINT "repo_packages_release_id_releases_id_fk" FOREIGN KEY ("release_id") REFERENCES "public"."releases" ("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_packages"
+    ADD CONSTRAINT "repo_packages_target_id_project_targets_id_fk" FOREIGN KEY ("target_id") REFERENCES "public"."project_targets" ("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_packages"
+    ADD CONSTRAINT "repo_packages_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_packages"
+    ADD CONSTRAINT "repo_packages_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_publication_files"
+    ADD CONSTRAINT "repo_publication_files_publication_id_repo_publications_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."repo_publications" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_publications"
+    ADD CONSTRAINT "repo_publications_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_publications"
+    ADD CONSTRAINT "repo_publications_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_publications"
+    ADD CONSTRAINT "repo_publications_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_publications"
+    ADD CONSTRAINT "repo_publications_channel_fk" FOREIGN KEY ("organization_id", "channel_id") REFERENCES "public"."channels" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_sparkle_pointers"
+    ADD CONSTRAINT "channel_sparkle_pointers_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_sparkle_pointers"
+    ADD CONSTRAINT "channel_sparkle_pointers_target_id_project_targets_id_fk" FOREIGN KEY ("target_id") REFERENCES "public"."project_targets" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "channel_sparkle_pointers"
+    ADD CONSTRAINT "channel_sparkle_pointers_publication_id_sparkle_publications_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."sparkle_publications" ("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_sparkle_configs"
+    ADD CONSTRAINT "project_sparkle_configs_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_artifact_metadata"
+    ADD CONSTRAINT "sparkle_artifact_metadata_artifact_id_artifacts_id_fk" FOREIGN KEY ("artifact_id") REFERENCES "public"."artifacts" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_artifact_metadata"
+    ADD CONSTRAINT "sparkle_artifact_metadata_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_target_id_project_targets_id_fk" FOREIGN KEY ("target_id") REFERENCES "public"."project_targets" ("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_release_id_releases_id_fk" FOREIGN KEY ("release_id") REFERENCES "public"."releases" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_deployment_id_deployments_id_fk" FOREIGN KEY ("deployment_id") REFERENCES "public"."deployments" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_renewed_from_id_sparkle_publications_id_fk" FOREIGN KEY ("renewed_from_id") REFERENCES "public"."sparkle_publications" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_publications"
+    ADD CONSTRAINT "sparkle_publications_channel_fk" FOREIGN KEY ("organization_id", "channel_id") REFERENCES "public"."channels" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_signatures"
+    ADD CONSTRAINT "sparkle_signatures_publication_id_sparkle_publications_id_fk" FOREIGN KEY ("publication_id") REFERENCES "public"."sparkle_publications" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sparkle_signatures"
+    ADD CONSTRAINT "sparkle_signatures_project_fk" FOREIGN KEY ("organization_id", "project_id") REFERENCES "public"."projects" ("organization_id", "id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "object_mirror_states"
     ADD CONSTRAINT "object_mirror_states_mirror_id_storage_mirrors_id_fk" FOREIGN KEY ("mirror_id") REFERENCES "public"."storage_mirrors" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "storage_mirrors"
@@ -918,6 +1253,8 @@ ALTER TABLE "upload_sessions"
     ADD CONSTRAINT "upload_sessions_artifact_id_artifacts_id_fk" FOREIGN KEY ("artifact_id") REFERENCES "public"."artifacts" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "upload_sessions"
     ADD CONSTRAINT "upload_sessions_patch_id_delta_patches_id_fk" FOREIGN KEY ("patch_id") REFERENCES "public"."delta_patches" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "upload_sessions"
+    ADD CONSTRAINT "upload_sessions_repo_package_id_repo_packages_id_fk" FOREIGN KEY ("repo_package_id") REFERENCES "public"."repo_packages" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "upload_sessions"
     ADD CONSTRAINT "upload_sessions_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "upload_sessions"
@@ -966,8 +1303,7 @@ CREATE INDEX "projects_organization_id_idx" ON "projects" USING btree ("organiza
 CREATE INDEX "channel_manifest_pointers_publication_idx" ON "channel_manifest_pointers" USING btree ("publication_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "deployments_channel_sequence_idx" ON "deployments" USING btree ("channel_id","sequence");--> statement-breakpoint
 CREATE UNIQUE INDEX "deployments_preparation_idx" ON "deployments" USING btree ("preparation_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "deployments_channel_release_idx" ON "deployments" USING btree ("channel_id","release_id") WHERE "deployments"."release_id"
-    IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "deployments_channel_release_idx" ON "deployments" USING btree ("channel_id","release_id") WHERE "deployments"."release_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "deployments_project_created_idx" ON "deployments" USING btree ("project_id","created_at","id");--> statement-breakpoint
 CREATE INDEX "deployments_release_idx" ON "deployments" USING btree ("release_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "manifest_publications_sequence_idx" ON "manifest_publications" USING btree ("channel_id","target_id","publication_sequence");--> statement-breakpoint
@@ -978,16 +1314,33 @@ CREATE INDEX "manifest_publications_deployment_idx" ON "manifest_publications" U
 CREATE INDEX "manifest_publications_expires_idx" ON "manifest_publications" USING btree ("state","expires_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "object_signatures_publication_scheme_key_idx" ON "object_signatures" USING btree ("publication_id","scheme","key_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "release_preparations_channel_sequence_idx" ON "release_preparations" USING btree ("channel_id","deployment_sequence");--> statement-breakpoint
-CREATE UNIQUE INDEX "release_preparations_release_channel_idx" ON "release_preparations" USING btree ("release_id","channel_id") WHERE "release_preparations"."release_id"
-    IS NOT NULL AND
-    "release_preparations"."state"
-    <>
-    'deployed';--> statement-breakpoint
+CREATE UNIQUE INDEX "release_preparations_release_channel_idx" ON "release_preparations" USING btree ("release_id","channel_id") WHERE "release_preparations"."release_id" IS NOT NULL AND "release_preparations"."state" <> 'deployed';--> statement-breakpoint
 CREATE INDEX "release_preparations_project_state_idx" ON "release_preparations" USING btree ("project_id","state");--> statement-breakpoint
 CREATE INDEX "release_preparations_channel_created_idx" ON "release_preparations" USING btree ("channel_id","created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "signing_keys_project_scheme_key_idx" ON "signing_keys" USING btree ("project_id","scheme","key_id");--> statement-breakpoint
-CREATE INDEX "signing_keys_project_state_idx" ON "signing_keys" USING btree ("project_id","state");--> statement-breakpoint
+CREATE UNIQUE INDEX "signing_keys_project_usage_scheme_key_idx" ON "signing_keys" USING btree ("project_id","usage","scheme","key_id");--> statement-breakpoint
+CREATE INDEX "signing_keys_project_state_idx" ON "signing_keys" USING btree ("project_id","usage","state");--> statement-breakpoint
 CREATE INDEX "withdrawals_channel_created_idx" ON "withdrawals" USING btree ("channel_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "channel_repo_memberships_active_idx" ON "channel_repo_memberships" USING btree ("channel_id","format","repo_package_id") WHERE "channel_repo_memberships"."removed_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "channel_repo_memberships_channel_idx" ON "channel_repo_memberships" USING btree ("channel_id","format");--> statement-breakpoint
+CREATE INDEX "channel_repo_memberships_package_idx" ON "channel_repo_memberships" USING btree ("repo_package_id");--> statement-breakpoint
+CREATE INDEX "channel_repo_pointers_publication_idx" ON "channel_repo_pointers" USING btree ("publication_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "project_repo_configs_project_format_idx" ON "project_repo_configs" USING btree ("project_id","format");--> statement-breakpoint
+CREATE UNIQUE INDEX "repo_packages_release_target_idx" ON "repo_packages" USING btree ("release_id","target_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "repo_packages_verified_nevra_idx" ON "repo_packages" USING btree ("project_id","format","package_name","package_version","repo_arch") WHERE "repo_packages"."state" IN ('verified', 'retired');--> statement-breakpoint
+CREATE INDEX "repo_packages_project_state_idx" ON "repo_packages" USING btree ("project_id","format","state");--> statement-breakpoint
+CREATE INDEX "repo_packages_delete_after_idx" ON "repo_packages" USING btree ("state","delete_after_at") WHERE "repo_packages"."delete_after_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "repo_publication_files_sha_idx" ON "repo_publication_files" USING btree ("publication_id","sha256");--> statement-breakpoint
+CREATE UNIQUE INDEX "repo_publications_sequence_idx" ON "repo_publications" USING btree ("channel_id","format", COALESCE ("repo_arch", '__all__'),"publication_sequence");--> statement-breakpoint
+CREATE INDEX "repo_publications_project_state_idx" ON "repo_publications" USING btree ("project_id","format","state");--> statement-breakpoint
+CREATE INDEX "repo_publications_valid_until_idx" ON "repo_publications" USING btree ("state","valid_until") WHERE "repo_publications"."valid_until" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "repo_publications_delete_after_idx" ON "repo_publications" USING btree ("state","delete_after_at") WHERE "repo_publications"."delete_after_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "channel_sparkle_pointers_publication_idx" ON "channel_sparkle_pointers" USING btree ("publication_id");--> statement-breakpoint
+CREATE INDEX "sparkle_artifact_metadata_project_idx" ON "sparkle_artifact_metadata" USING btree ("project_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "sparkle_publications_sequence_idx" ON "sparkle_publications" USING btree ("channel_id","target_id","publication_sequence");--> statement-breakpoint
+CREATE INDEX "sparkle_publications_sha_idx" ON "sparkle_publications" USING btree ("sha256");--> statement-breakpoint
+CREATE INDEX "sparkle_publications_project_state_idx" ON "sparkle_publications" USING btree ("project_id","state");--> statement-breakpoint
+CREATE INDEX "sparkle_publications_expires_idx" ON "sparkle_publications" USING btree ("state","expires_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "sparkle_signatures_publication_scheme_key_idx" ON "sparkle_signatures" USING btree ("publication_id","scheme","key_id");--> statement-breakpoint
 CREATE INDEX "object_mirror_states_state_idx" ON "object_mirror_states" USING btree ("state","next_retry_at");--> statement-breakpoint
 CREATE INDEX "object_mirror_states_project_idx" ON "object_mirror_states" USING btree ("project_id");--> statement-breakpoint
 CREATE INDEX "object_mirror_states_project_key_idx" ON "object_mirror_states" USING btree ("project_id","object_key");--> statement-breakpoint
@@ -997,5 +1350,6 @@ CREATE INDEX "storage_mirrors_project_idx" ON "storage_mirrors" USING btree ("pr
 CREATE INDEX "storage_mirrors_group_idx" ON "storage_mirrors" USING btree ("project_id","group_name");--> statement-breakpoint
 CREATE UNIQUE INDEX "upload_sessions_artifact_active_idx" ON "upload_sessions" USING btree ("artifact_id") WHERE state IN ('created', 'uploading', 'completing');--> statement-breakpoint
 CREATE UNIQUE INDEX "upload_sessions_patch_active_idx" ON "upload_sessions" USING btree ("patch_id") WHERE state IN ('created', 'uploading', 'completing');--> statement-breakpoint
+CREATE UNIQUE INDEX "upload_sessions_repo_package_active_idx" ON "upload_sessions" USING btree ("repo_package_id") WHERE state IN ('created', 'uploading', 'completing');--> statement-breakpoint
 CREATE INDEX "upload_sessions_project_state_idx" ON "upload_sessions" USING btree ("project_id","state","expires_at");--> statement-breakpoint
 CREATE INDEX "upload_sessions_state_expires_idx" ON "upload_sessions" USING btree ("state","expires_at");

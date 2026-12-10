@@ -34,7 +34,7 @@ export const artifactStateValues = [
 ] as const;
 export type ArtifactState = (typeof artifactStateValues)[number];
 
-export const uploadPurposeValues = ["artifact", "patch"] as const;
+export const uploadPurposeValues = ["artifact", "patch", "repo_package"] as const;
 export type UploadPurpose = (typeof uploadPurposeValues)[number];
 
 export const uploadSessionStateValues = [
@@ -54,6 +54,9 @@ export const jobKindValues = [
     "mirror_object",
     "cleanup_upload_sessions",
     "prepare_manifest",
+    "prepare_sparkle",
+    "verify_repo_package",
+    "build_repo_snapshot",
 ] as const;
 export type JobKind = (typeof jobKindValues)[number];
 
@@ -63,8 +66,25 @@ export type JobState = (typeof jobStateValues)[number];
 export const mirrorStateValues = ["pending", "syncing", "ready", "failed"] as const;
 export type MirrorState = (typeof mirrorStateValues)[number];
 
-export const signatureSchemeValues = ["ml-dsa-87", "rsa-4096"] as const;
+export const signingKeyUsageValues = [
+    "manifest",
+    "sparkle_feed",
+    "apt_repo",
+    "rpm_repo",
+    "rpm_package",
+] as const;
+export type SigningKeyUsage = (typeof signingKeyUsageValues)[number];
+
+export const signatureSchemeValues = [
+    "ml-dsa-87",
+    "rsa-4096",
+    "openpgp-rsa4096",
+    "openpgp-pqc-mldsa87",
+] as const;
 export type SignatureScheme = (typeof signatureSchemeValues)[number];
+
+export const repoFormatValues = ["apt", "rpm"] as const;
+export type RepoFormat = (typeof repoFormatValues)[number];
 
 export const preparationKindValues = ["release", "pause"] as const;
 export type PreparationKind = (typeof preparationKindValues)[number];

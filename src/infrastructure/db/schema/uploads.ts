@@ -17,6 +17,7 @@ import { user } from "./auth";
 import { uploadPurposeValues, uploadSessionStateValues } from "./enums";
 import { projects } from "./projects";
 import { artifacts, deltaPatches } from "./releases";
+import { repoPackages } from "./repositories";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -40,6 +41,9 @@ export const uploadSessions = pgTable(
             onDelete: "cascade",
         }),
         patchId: uuid("patch_id").references(() => deltaPatches.id, {
+            onDelete: "cascade",
+        }),
+        repoPackageId: uuid("repo_package_id").references(() => repoPackages.id, {
             onDelete: "cascade",
         }),
         fileName: text("file_name").notNull(),
@@ -70,6 +74,9 @@ export const uploadSessions = pgTable(
         uniqueIndex("upload_sessions_patch_active_idx")
             .on(table.patchId)
             .where(activeStates),
+        uniqueIndex("upload_sessions_repo_package_active_idx")
+            .on(table.repoPackageId)
+            .where(activeStates),
         index("upload_sessions_project_state_idx").on(
             table.projectId,
             table.state,
@@ -86,21 +93,32 @@ export const uploadSessions = pgTable(
             sql`num_nonnulls
             (
             ${table.artifactId},
-            ${table.patchId}
+            ${table.patchId},
+            ${table.repoPackageId}
             )
             =
             1`,
         ),
         check(
             "upload_sessions_purpose_matches_target",
-            sql`(
-                    ${table.purpose} = 'artifact' AND ${table.artifactId} IS NOT NULL)
+            sql`(${table.purpose} = 'artifact' AND ${table.artifactId} IS NOT NULL)
                 OR (
                 ${table.purpose}
                 =
                 'patch'
                 AND
                 ${table.patchId}
+                IS
+                NOT
+                NULL
+                )
+                OR
+                (
+                ${table.purpose}
+                =
+                'repo_package'
+                AND
+                ${table.repoPackageId}
                 IS
                 NOT
                 NULL

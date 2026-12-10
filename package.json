@@ -30,6 +30,7 @@
         "storage:init": "tsx scripts/init-storage.ts",
         "e2e:server:process": "tsx scripts/e2e-server.ts",
         "sign:manifest": "tsx scripts/sign-manifest.ts",
+        "sign:repo": "tsx scripts/sign-repo.ts",
         "signing-key:generate": "tsx scripts/generate-signing-key.ts"
     },
     "dependencies": {

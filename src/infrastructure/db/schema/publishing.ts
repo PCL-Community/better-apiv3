@@ -24,6 +24,7 @@ import {
     publicationSourceValues,
     publicationStateValues,
     signingKeyStateValues,
+    signingKeyUsageValues,
 } from "./enums";
 import { channels, projects, projectTargets } from "./projects";
 import { releases } from "./releases";
@@ -37,6 +38,7 @@ export const publicationState = pgEnum("publication_state", publicationStateValu
 export const publicationSource = pgEnum("publication_source", publicationSourceValues);
 export const deploymentKind = pgEnum("deployment_kind", deploymentKindValues);
 export const signingKeyState = pgEnum("signing_key_state", signingKeyStateValues);
+export const signingKeyUsage = pgEnum("signing_key_usage", signingKeyUsageValues);
 
 const sha256Check = (column: AnyPgColumn) =>
     sql`${column}
@@ -70,9 +72,11 @@ export const signingKeys = pgTable(
         id: uuid("id").defaultRandom().primaryKey(),
         organizationId: uuid("organization_id").notNull(),
         projectId: uuid("project_id").notNull(),
+        usage: signingKeyUsage("usage").default("manifest").notNull(),
         scheme: text("scheme").notNull(),
         keyId: text("key_id").notNull(),
         publicKeyDer: text("public_key_der").notNull(),
+        publicKeyArmor: text("public_key_armor"),
         fingerprint: text("fingerprint").notNull(),
         state: signingKeyState("state").default("active").notNull(),
         validFrom: timestampColumn("valid_from").defaultNow().notNull(),
@@ -86,20 +90,55 @@ export const signingKeys = pgTable(
             .notNull(),
     },
     (table) => [
-        uniqueIndex("signing_keys_project_scheme_key_idx").on(
+        uniqueIndex("signing_keys_project_usage_scheme_key_idx").on(
             table.projectId,
+            table.usage,
             table.scheme,
             table.keyId,
         ),
-        index("signing_keys_project_state_idx").on(table.projectId, table.state),
+        index("signing_keys_project_state_idx").on(table.projectId, table.usage, table.state),
         foreignKeyProjects(table, "signing_keys_project_fk"),
         check(
-            "signing_keys_scheme",
-            sql`${table.scheme}
-            IN ('ml-dsa-87', 'rsa-4096')`,
+            "signing_keys_usage_scheme_shape",
+            sql`(
+                    ${table.usage} IN ('manifest', 'sparkle_feed')
+                    AND ${table.scheme} IN ('ml-dsa-87', 'rsa-4096')
+                    AND ${table.keyId} ~ '^[0-9a-f]{64}$'
+                    AND ${table.fingerprint} ~ '^[0-9a-f]{64}$'
+                    AND ${table.publicKeyArmor} IS NULL)
+                OR (
+                ${table.usage}
+                IN
+                (
+                'apt_repo'
+                ,
+                'rpm_repo'
+                ,
+                'rpm_package'
+                )
+                AND
+                ${table.scheme}
+                IN
+                (
+                'openpgp-rsa4096'
+                ,
+                'openpgp-pqc-mldsa87'
+                )
+                AND
+                ${table.keyId}
+                ~
+                '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+                AND
+                ${table.fingerprint}
+                =
+                ${table.keyId}
+                AND
+                ${table.publicKeyArmor}
+                IS
+                NOT
+                NULL
+                )`,
         ),
-        check("signing_keys_key_id_format", sha256Check(table.keyId)),
-        check("signing_keys_fingerprint_format", sha256Check(table.fingerprint)),
         check(
             "signing_keys_state",
             sql`${table.state}

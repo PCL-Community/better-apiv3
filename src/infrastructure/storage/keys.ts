@@ -31,6 +31,39 @@ export function patchObjectKey(input: {
     return `patches/${input.projectId}/bsdiff/BSDIFF40/${input.baseSha256}_${input.targetSha256}_${input.patchSha256}.patch`;
 }
 
+export function sparklePublicationKey(input: {
+    projectId: string;
+    sha256: string;
+}): string {
+    return `sparkle/${input.projectId}/publications/${input.sha256}.xml`;
+}
+
+export function sparkleSignatureKey(input: {
+    projectId: string;
+    sha256: string;
+    suffix: "mldsa" | "rsa";
+}): string {
+    return `sparkle/${input.projectId}/signatures/${input.sha256}.xml.${input.suffix}`;
+}
+
+export function repoPackageKey(input: {
+    projectId: string;
+    format: "apt" | "rpm";
+    sha256: string;
+    fileName: string;
+}): string {
+    return `repos/${input.projectId}/packages/${input.format}/${input.sha256}/${safeFileName(input.fileName)}`;
+}
+
+export function repoSnapshotFileKey(input: {
+    projectId: string;
+    publicationId: string;
+    logicalPath: string;
+}): string {
+    const cleanPath = input.logicalPath.replace(/^\/+/, "");
+    return `repos/${input.projectId}/snapshots/${input.publicationId}/${cleanPath}`;
+}
+
 export function publicObjectUrl(objectKey: string): string | null {
     const base = getEnv().S3_PUBLIC_BASE_URL?.replace(/\/+$/, "");
     return base

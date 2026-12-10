@@ -9,6 +9,8 @@ import { createAnnouncementPublicRoutes } from "@/modules/announcements/public-r
 import { createLobbyPublicRoutes } from "@/modules/lobby/public-routes";
 import { createProjectPublicRoutes } from "@/modules/projects/public-routes";
 import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes";
+import { createRepositoryPublicRoutes } from "@/modules/repositories/public-routes";
+import { createSparklePublicRoutes } from "@/modules/sparkle/public-routes";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
 import { cors } from "hono/cors";
@@ -220,6 +222,8 @@ export function createPublicApp() {
 
     app.route("/", createProjectPublicRoutes());
     app.route("/", createPublishingPublicRoutes());
+    app.route("/", createSparklePublicRoutes());
+    app.route("/", createRepositoryPublicRoutes());
     app.route("/", createAnnouncementPublicRoutes());
     app.route("/", createLobbyPublicRoutes());
 

@@ -15,6 +15,7 @@ import {
     createReleasePreparation,
     deployRelease,
     getPublicationContent,
+    listCurrentChannelDeployments,
     listPreparationPublications,
     renewManifestPublication,
     submitManifestSignatures,
@@ -224,6 +225,20 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
             null,
         );
         expect(deployment.kind).toBe("release");
+
+        const currentDeployments = await listCurrentChannelDeployments(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+        );
+        expect(currentDeployments).toContainEqual(
+            expect.objectContaining({
+                channelId: prep.channelId,
+                deploymentId: deployment.id,
+                kind: "release",
+                releaseId: prep.releaseId,
+            }),
+        );
 
         const publicApp = createPublicApp();
         const publicResponse = await publicApp.request(

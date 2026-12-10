@@ -2,10 +2,17 @@ import { closeDatabase, getDb } from "@/infrastructure/db";
 import {
     artifacts,
     channelManifestPointers,
+    channelRepoPointers,
+    channelSparklePointers,
     deltaPatches,
     manifestPublications,
     objectSignatures,
+    repoPackages,
+    repoPublicationFiles,
+    repoPublications,
     signingKeys,
+    sparklePublications,
+    sparkleSignatures,
 } from "@/infrastructure/db/schema";
 import {
     MANIFEST_SCHEMES,
@@ -22,7 +29,14 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 type Issue = {
-    scope: "pointer" | "manifest" | "signature" | "artifact" | "patch";
+    scope:
+        | "pointer"
+        | "manifest"
+        | "signature"
+        | "artifact"
+        | "patch"
+        | "sparkle"
+        | "repo";
     id: string;
     detail: string;
 };
@@ -104,6 +118,7 @@ async function main(): Promise<void> {
                 signingKeys,
                 and(
                     eq(signingKeys.projectId, objectSignatures.projectId),
+                    eq(signingKeys.usage, "manifest"),
                     eq(signingKeys.scheme, objectSignatures.scheme),
                     eq(signingKeys.keyId, objectSignatures.keyId),
                 ),
@@ -272,8 +287,221 @@ async function main(): Promise<void> {
         }
     }
 
+    console.log("Checking channel_sparkle_pointers & active Sparkle appcasts...");
+    const sparklePtrs = await db
+        .select({
+            channelId: channelSparklePointers.channelId,
+            targetId: channelSparklePointers.targetId,
+            publicationId: channelSparklePointers.publicationId,
+            state: sparklePublications.state,
+            objectKey: sparklePublications.objectKey,
+            sha256: sparklePublications.sha256,
+            expiresAt: sparklePublications.expiresAt,
+        })
+        .from(channelSparklePointers)
+        .innerJoin(
+            sparklePublications,
+            eq(sparklePublications.id, channelSparklePointers.publicationId),
+        );
+
+    for (const ptr of sparklePtrs) {
+        if (ptr.state !== "verified") {
+            issues.push({
+                scope: "sparkle",
+                id: `${ptr.channelId}:${ptr.targetId}`,
+                detail: `Sparkle pointer targets publication ${ptr.publicationId} with state=${ptr.state}`,
+            });
+        }
+        if (ptr.expiresAt.getTime() <= Date.now()) {
+            issues.push({
+                scope: "sparkle",
+                id: ptr.publicationId,
+                detail: `Active Sparkle appcast expired at ${ptr.expiresAt.toISOString()}`,
+            });
+        }
+        try {
+            const xmlBytes = await readObjectBytes({ bucket, key: ptr.objectKey });
+            const actualSha = createHash("sha256").update(xmlBytes).digest("hex");
+            if (actualSha !== ptr.sha256) {
+                issues.push({
+                    scope: "sparkle",
+                    id: ptr.publicationId,
+                    detail: `Sparkle XML SHA-256 mismatch: expected ${ptr.sha256}, actual ${actualSha}`,
+                });
+            }
+            const sigs = await db
+                .select({
+                    scheme: sparkleSignatures.scheme,
+                    keyId: sparkleSignatures.keyId,
+                    signatureBase64: sparkleSignatures.signatureBase64,
+                    publicKeyDer: signingKeys.publicKeyDer,
+                    keyState: signingKeys.state,
+                })
+                .from(sparkleSignatures)
+                .leftJoin(
+                    signingKeys,
+                    and(
+                        eq(signingKeys.projectId, sparkleSignatures.projectId),
+                        eq(signingKeys.usage, "sparkle_feed"),
+                        eq(signingKeys.scheme, sparkleSignatures.scheme),
+                        eq(signingKeys.keyId, sparkleSignatures.keyId),
+                    ),
+                )
+                .where(eq(sparkleSignatures.publicationId, ptr.publicationId));
+
+            for (const scheme of MANIFEST_SCHEMES) {
+                const match = sigs.find((s) => s.scheme === scheme);
+                if (!match || !match.publicKeyDer || match.keyState === "revoked") {
+                    issues.push({
+                        scope: "sparkle",
+                        id: ptr.publicationId,
+                        detail: `Missing or revoked Sparkle ${scheme} signature`,
+                    });
+                    continue;
+                }
+                const ok = verifyManifestSignature({
+                    bytes: xmlBytes,
+                    scheme: scheme as ManifestScheme,
+                    publicKeyDer: match.publicKeyDer,
+                    signatureBase64: match.signatureBase64,
+                    domain: "sparkle",
+                });
+                if (!ok) {
+                    issues.push({
+                        scope: "sparkle",
+                        id: ptr.publicationId,
+                        detail: `Sparkle ${scheme} signature verification failed (domain apiv3-sparkle-v1)`,
+                    });
+                }
+            }
+        } catch (error) {
+            issues.push({
+                scope: "sparkle",
+                id: ptr.publicationId,
+                detail: `Missing or unreadable Sparkle XML ${ptr.objectKey}: ${error
+                                                                               instanceof Error
+                    ? error.message
+                    : String(error)}`,
+            });
+        }
+    }
+
+    console.log("Checking channel_repo_pointers & verified repo packages...");
+    const repoPtrs = await db
+        .select({
+            channelId: channelRepoPointers.channelId,
+            format: channelRepoPointers.format,
+            repoArchKey: channelRepoPointers.repoArchKey,
+            publicationId: channelRepoPointers.publicationId,
+            state: repoPublications.state,
+            validUntil: repoPublications.validUntil,
+        })
+        .from(channelRepoPointers)
+        .innerJoin(
+            repoPublications,
+            eq(repoPublications.id, channelRepoPointers.publicationId),
+        );
+
+    for (const ptr of repoPtrs) {
+        if (ptr.state !== "verified") {
+            issues.push({
+                scope: "repo",
+                id: `${ptr.channelId}:${ptr.format}:${ptr.repoArchKey}`,
+                detail: `Repo pointer targets publication ${ptr.publicationId} with state=${ptr.state}`,
+            });
+        }
+        if (ptr.validUntil && ptr.validUntil.getTime() <= Date.now()) {
+            issues.push({
+                scope: "repo",
+                id: ptr.publicationId,
+                detail: `Active repo snapshot expired at ${ptr.validUntil.toISOString()}`,
+            });
+        }
+        const files = await db
+            .select()
+            .from(repoPublicationFiles)
+            .where(eq(repoPublicationFiles.publicationId, ptr.publicationId));
+        if (files.length === 0) {
+            issues.push({
+                scope: "repo",
+                id: ptr.publicationId,
+                detail: "Repo snapshot has zero publication files",
+            });
+        }
+        for (const file of files) {
+            try {
+                const meta = await headObject({ bucket, key: file.objectKey });
+                if (!meta) {
+                    issues.push({
+                        scope: "repo",
+                        id: ptr.publicationId,
+                        detail: `Missing S3 repo snapshot file ${file.objectKey}`,
+                    });
+                } else if (meta.size !== file.size) {
+                    issues.push({
+                        scope: "repo",
+                        id: ptr.publicationId,
+                        detail: `Size mismatch for ${file.objectKey}: DB=${file.size}, S3=${meta.size}`,
+                    });
+                }
+            } catch (error) {
+                issues.push({
+                    scope: "repo",
+                    id: ptr.publicationId,
+                    detail: `S3 HEAD failed for ${file.objectKey}: ${error instanceof Error
+                        ? error.message
+                        : String(error)}`,
+                });
+            }
+        }
+    }
+
+    const verifiedRepoPackages = await db
+        .select({
+            id: repoPackages.id,
+            objectKey: repoPackages.objectKey,
+            verifiedSize: repoPackages.verifiedSize,
+        })
+        .from(repoPackages)
+        .where(eq(repoPackages.state, "verified"));
+
+    for (const pkg of verifiedRepoPackages) {
+        if (!pkg.objectKey) {
+            issues.push({
+                scope: "repo",
+                id: pkg.id,
+                detail: "Verified repo package has null objectKey",
+            });
+            continue;
+        }
+        try {
+            const meta = await headObject({ bucket, key: pkg.objectKey });
+            if (!meta) {
+                issues.push({
+                    scope: "repo",
+                    id: pkg.id,
+                    detail: `Missing S3 repo package ${pkg.objectKey}`,
+                });
+            } else if (pkg.verifiedSize !== null && meta.size !== pkg.verifiedSize) {
+                issues.push({
+                    scope: "repo",
+                    id: pkg.id,
+                    detail: `Size mismatch for ${pkg.objectKey}: DB=${pkg.verifiedSize}, S3=${meta.size}`,
+                });
+            }
+        } catch (error) {
+            issues.push({
+                scope: "repo",
+                id: pkg.id,
+                detail: `S3 HEAD failed for ${pkg.objectKey}: ${error instanceof Error
+                    ? error.message
+                    : String(error)}`,
+            });
+        }
+    }
+
     console.log(
-        `Consistency check complete: ${pointers.length} pointers, ${verifiedArtifacts.length} artifacts, ${verifiedPatches.length} patches checked.`,
+        `Consistency check complete: ${pointers.length} manifest pointers, ${sparklePtrs.length} sparkle pointers, ${repoPtrs.length} repo pointers, ${verifiedArtifacts.length} artifacts, ${verifiedPatches.length} patches, ${verifiedRepoPackages.length} repo packages checked.`,
     );
 
     if (issues.length > 0) {

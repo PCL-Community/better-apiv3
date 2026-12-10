@@ -5,6 +5,7 @@ import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 
 import {
     CreateSigningKeySchema,
+    SigningKeyListQuerySchema,
     SigningKeyListSchema,
     SigningKeyParamsSchema,
     SigningKeySchema,
@@ -21,7 +22,10 @@ const listRoute = createRoute({
     tags,
     operationId: "listSigningKeys",
     summary: "列出项目签名公钥",
-    request: { params: ProjectParamsSchema },
+    request: {
+        params: ProjectParamsSchema,
+        query: SigningKeyListQuerySchema,
+    },
     responses: {
         200: {
             description: "签名公钥列表",
@@ -75,7 +79,11 @@ export function createSigningKeyRoutes() {
     app.openapi(listRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId } = c.req.valid("param");
-        return c.json({ items: await listSigningKeys(session.user.id, orgId, projectId) }, 200);
+        const { usage } = c.req.valid("query");
+        return c.json(
+            { items: await listSigningKeys(session.user.id, orgId, projectId, usage) },
+            200,
+        );
     });
 
     app.openapi(createRouteDefinition, async (c) => {
@@ -94,13 +102,15 @@ export function createSigningKeyRoutes() {
     app.openapi(updateRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId, keyId } = c.req.valid("param");
+        const body = c.req.valid("json");
         const key = await updateSigningKey(
             session.user.id,
             orgId,
             projectId,
             keyId,
-            c.req.valid("json").state,
+            body.state,
             c.get("requestId") ?? null,
+            body.usage,
         );
         return c.json(key, 200);
     });

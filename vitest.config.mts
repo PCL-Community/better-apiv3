@@ -1,4 +1,5 @@
 import { config } from "dotenv";
+import { resolve } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 config({ path: ".env.local", quiet: true });
@@ -29,6 +30,9 @@ export default defineConfig({
             DATABASE_URL: testDatabaseUrl,
             S3_PUBLIC_BASE_URL: process.env.S3_PUBLIC_BASE_URL || "https://cdn.test",
             ENABLE_COMPAT_PROJECTION: "true",
+            SQV_PATH: resolve(process.cwd(), "tests/fixtures/shims/sqv"),
+            DPKG_DEB_PATH: resolve(process.cwd(), "tests/fixtures/shims/dpkg-deb"),
+            CREATEREPO_C_PATH: resolve(process.cwd(), "tests/fixtures/shims/createrepo_c"),
         },
         testTimeout: 20_000,
         hookTimeout: 30_000,
