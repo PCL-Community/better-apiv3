@@ -35,12 +35,12 @@ ENV NODE_ENV=production
 ENV BSDIFF_PATH=/usr/local/bin/bsdiff
 ENV BSPATCH_PATH=/usr/local/bin/bspatch
 ENV WORKER_METRICS_PORT=9101
-ENV TMPDIR=/tmp/worker
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates libbz2-1.0 dpkg rpm createrepo-c sqv xz-utils gzip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/worker \
     && chown -R node:node /app /tmp/worker
+ENV TMPDIR=/tmp/worker
 COPY --from=bspatch /usr/local/bin/bspatch /usr/local/bin/bspatch
 COPY --from=bspatch /usr/local/bin/bsdiff /usr/local/bin/bsdiff
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules

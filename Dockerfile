@@ -7,7 +7,14 @@ FROM docker.io/oven/bun:1.4.5 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+# Build-time placeholders; runtime values are injected by the deployment.
+ENV APP_ORIGIN=http://localhost:3000 \
+    BETTER_AUTH_URL=http://localhost:3000 \
+    BETTER_AUTH_SECRET=build-only-secret-value-32-bytes-long \
+    DATABASE_URL=postgres://build:build@127.0.0.1:5432/build \
+    GITHUB_CLIENT_ID=build-only-client-id \
+    GITHUB_CLIENT_SECRET=build-only-client-secret \
+    NEXT_TELEMETRY_DISABLED=1
 RUN bun run build
 
 FROM docker.io/library/node:24-trixie-slim AS runner
