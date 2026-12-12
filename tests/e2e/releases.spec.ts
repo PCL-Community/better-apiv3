@@ -29,7 +29,7 @@ test("creates a release and uploads an artifact", async ({ page }) => {
     await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
         timeout: 60_000,
     });
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
     await expect(page.getByRole("table").getByText("已验证")).toBeVisible();
 });
 
@@ -76,7 +76,7 @@ test("verifies an external bsdiff patch", async ({ page }) => {
         await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
             timeout: 60_000,
         });
-        await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+        await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
         await expect(page.getByRole("table").getByText("已验证")).toBeVisible();
     }
 
@@ -107,7 +107,7 @@ test("verifies an external bsdiff patch", async ({ page }) => {
         await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
             timeout: 60_000,
         });
-        await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+        await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
         await expect(page.getByText(expectedName)).toBeVisible();
         await expect(
             page.getByText(expectedName).locator("..").getByText("已验证"),

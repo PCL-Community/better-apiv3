@@ -50,6 +50,10 @@ export default defineConfig(
             url: `http://localhost:${port}/login`,
             reuseExistingServer: process.env.E2E_REUSE_SERVER === "1" && !process.env.CI,
             timeout: 120_000,
+            gracefulShutdown: {
+                signal: "SIGTERM",
+                timeout: 10_000,
+            },
             env: {
                 ...process.env,
                 DATABASE_URL: testDatabaseUrl,

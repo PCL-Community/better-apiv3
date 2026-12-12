@@ -261,11 +261,13 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
                     const titleBox = await headings.first().boundingBox();
                     if (route.name === "project" && titleBox) {
                         const firstCard = await page.locator(".stat-card").first().boundingBox();
+                        const metaStrip = await page.locator(".gh-meta-strip").first().boundingBox();
+                        const contentTop = metaStrip
+                            ? metaStrip.y + metaStrip.height
+                            : titleBox.y + titleBox.height;
                         expect(firstCard).not.toBeNull();
                         if (firstCard) {
-                            expect(firstCard.y - (
-                                titleBox.y + titleBox.height
-                            )).toBeLessThanOrEqual(40);
+                            expect(firstCard.y - contentTop).toBeLessThanOrEqual(40);
                         }
                     }
 

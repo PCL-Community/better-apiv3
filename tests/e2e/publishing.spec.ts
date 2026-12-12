@@ -58,7 +58,7 @@ test("prepares, signs, and deploys a channel manifest", async ({ page }) => {
         });
         await upload.getByRole("button", { name: "开始上传" }).click();
         await expect(upload.getByText("已完成", { exact: true })).toBeVisible({ timeout: 60_000 });
-        await upload.getByRole("button", { name: "关闭", exact: true }).click();
+        await upload.getByRole("button", { name: "关闭", exact: true }).last().click();
         await expect(page.getByRole("table").getByText("已验证").first()).toBeVisible();
     }
 
