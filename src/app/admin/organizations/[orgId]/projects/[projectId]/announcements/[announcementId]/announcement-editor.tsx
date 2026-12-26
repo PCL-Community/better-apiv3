@@ -8,6 +8,7 @@ import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { ApiClientError, apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AnnouncementAction, AnnouncementDetailDto } from "@/modules/announcements/schemas";
+import { packagePresets } from "@/modules/projects/packages";
 import {
     AlertIcon,
     CheckCircleIcon,
@@ -63,15 +64,6 @@ const PLATFORM_SCOPE_LABELS: Record<(typeof platformScopeValues)[number], string
     linux: "Linux",
     macos: "macOS",
 };
-
-const PACKAGE_PRESETS = [
-    "portable",
-    "tar-gz",
-    "macos-app",
-    "macos-dmg",
-    "deb",
-    "rpm",
-] as const;
 
 function parseList(value: string): string[] {
     return value
@@ -649,6 +641,11 @@ export function AnnouncementEditor(
     const selectedPlatformSet = new Set(parseList(scopePlatforms));
     const selectedChannelSet = new Set(channelScope);
     const selectedPackageSet = new Set(parseList(scopePackages));
+    const presets = platformScopeValues.flatMap((platform) =>
+        selectedPlatformSet.size === 0 || selectedPlatformSet.has(platform)
+            ? packagePresets[platform]
+            : packagePresets[platform].filter((name) => selectedPackageSet.has(name)),
+    );
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
@@ -1205,7 +1202,7 @@ export function AnnouncementEditor(
                                     }}
                                 />
                                 <div className="gh-chip-group" style={{ marginTop: 6 }}>
-                                    {PACKAGE_PRESETS.map((preset) => {
+                                    {presets.map((preset) => {
                                         const selected = selectedPackageSet.has(preset);
                                         return (
                                             <button

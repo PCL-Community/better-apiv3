@@ -567,6 +567,7 @@
         "osLabel": "Operating system",
         "archLabel": "CPU architecture",
         "sectionPackage": "Package & display",
+        "repoPlatforms": "DEB and RPM require Linux on x64 or ARM64.",
         "packageCaption": "Used as the package_format query parameter and cannot be changed after creation.",
         "displayNameOptional": "Display name (optional)",
         "displayNamePlaceholder": "Windows x64 Portable",

@@ -10,6 +10,7 @@ import { localizeApiError } from "@/i18n/errors";
 import { archValues, platformValues } from "@/infrastructure/db/schema/enums";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { isRepoPackage, packagePresets, supportsPackageRepo } from "@/modules/projects/packages";
 import type { TargetDto } from "@/modules/projects/schemas";
 import { PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
 import {
@@ -58,8 +59,8 @@ export function TargetManager(
     const router = useRouter();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
-    const [platform, setPlatform] = useState<string>("windows");
-    const [arch, setArch] = useState<string>("x64");
+    const [platform, setPlatform] = useState<TargetDto["platform"]>("windows");
+    const [arch, setArch] = useState<TargetDto["arch"]>("x64");
     const [packageName, setPackageName] = useState("portable");
     const [patchSupported, setPatchSupported] = useState(true);
     const [label, setLabel] = useState("");
@@ -69,8 +70,32 @@ export function TargetManager(
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const repo = isRepoPackage(packageName.trim());
+    const repoSupported = supportsPackageRepo(platform, arch);
+    const invalidRepo = repo && !repoSupported;
+    const presets = packagePresets[platform].filter((name) => repoSupported
+                                                              || !isRepoPackage(name));
+
+    function selectPreset(name: string) {
+        setPackageName(name);
+        setPatchSupported(name === "portable");
+    }
+
+    function selectPlatform(next: TargetDto["platform"], nextArch: TargetDto["arch"]) {
+        if ((
+                next !== platform && packagePresets[platform].includes(packageName.trim())
+            )
+            || (
+                repo && !supportsPackageRepo(next, nextArch)
+            )) {
+            selectPreset(packagePresets[next][0]);
+        }
+        setPlatform(next);
+        setArch(nextArch);
+    }
+
     async function createTarget() {
-        if (pending) {
+        if (pending || invalidRepo) {
             return;
         }
         setPending(true);
@@ -84,10 +109,10 @@ export function TargetManager(
                         platform,
                         arch,
                         packageFormat: packageName.trim(),
-                        delivery: ["deb", "rpm"].includes(packageName.trim())
+                        delivery: repo
                             ? "package_repo"
                             : "direct",
-                        patchSupported,
+                        patchSupported: !repo && patchSupported,
                         ...(
                             label.trim()
                                 ? { label: label.trim() }
@@ -264,13 +289,13 @@ export function TargetManager(
                         confirmLabel={t("addTarget")}
                         width="xlarge"
                         pending={pending}
-                        confirmDisabled={!packageName.trim()}
+                        confirmDisabled={!packageName.trim() || invalidRepo}
                         onCancel={() => {
                             if (!pending) {
                                 setCreateOpen(false);
                                 setPlatform("windows");
                                 setArch("x64");
-                                setPackageName("portable");
+                                selectPreset("portable");
                                 setLabel("");
                                 setError(null);
                             }
@@ -296,7 +321,7 @@ export function TargetManager(
                                                     key={value}
                                                     selected={platform === value}
                                                     disabled={pending}
-                                                    onClick={() => setPlatform(value)}
+                                                    onClick={() => selectPlatform(value, arch)}
                                                 >
                                                     {PLATFORM_LABELS[value]}
                                                 </SegmentedControl.Button>
@@ -311,7 +336,7 @@ export function TargetManager(
                                                     key={value}
                                                     selected={arch === value}
                                                     disabled={pending}
-                                                    onClick={() => setArch(value)}
+                                                    onClick={() => selectPlatform(platform, value)}
                                                 >
                                                     {ARCH_LABELS[value]}
                                                 </SegmentedControl.Button>
@@ -331,11 +356,13 @@ export function TargetManager(
                                             block
                                             value={packageName}
                                             onChange={(event) => setPackageName(event.target.value.toLowerCase())}
-                                            placeholder="portable"
+                                            placeholder={packagePresets[platform][0]}
                                         />
-                                        <FormControl.Caption>
-                                            {t("packageCaption")}
-                                        </FormControl.Caption>
+                                        {invalidRepo
+                                            ? <FormControl.Validation variant="error">{t(
+                                                "repoPlatforms")}</FormControl.Validation>
+                                            :
+                                            <FormControl.Caption>{t("packageCaption")}</FormControl.Caption>}
                                     </FormControl>
                                     <FormControl disabled={pending}>
                                         <FormControl.Label>{t("displayNameOptional")}</FormControl.Label>
@@ -354,14 +381,7 @@ export function TargetManager(
                                     <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
                                         {t("presetsLabel")}
                                     </Text>
-                                    {[
-                                        "portable",
-                                        "tar-gz",
-                                        "macos-app",
-                                        "macos-dmg",
-                                        "deb",
-                                        "rpm",
-                                    ].map((preset) => (
+                                    {presets.map((preset) => (
                                         <button
                                             key={preset}
                                             type="button"
@@ -370,20 +390,7 @@ export function TargetManager(
                                                 ? "true"
                                                 : undefined}
                                             disabled={pending}
-                                            onClick={() => {
-                                                setPackageName(preset);
-                                                setPatchSupported(
-                                                    ![
-                                                        "tar-gz",
-                                                        "deb",
-                                                        "rpm",
-                                                        "macos-app",
-                                                        "macos-dmg",
-                                                    ].includes(
-                                                        preset,
-                                                    ),
-                                                );
-                                            }}
+                                            onClick={() => selectPreset(preset)}
                                         >
                                             {preset}
                                         </button>
@@ -395,8 +402,8 @@ export function TargetManager(
                                 <DialogOptionRow
                                     title={t("patchSupportedTitle")}
                                     description={t("patchSupportedDesc")}
-                                    checked={patchSupported}
-                                    disabled={pending}
+                                    checked={!repo && patchSupported}
+                                    disabled={pending || repo}
                                     onChange={setPatchSupported}
                                 />
                             </div>

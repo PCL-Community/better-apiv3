@@ -567,6 +567,7 @@
         "osLabel": "操作系统",
         "archLabel": "CPU 架构",
         "sectionPackage": "包形态与展示",
+        "repoPlatforms": "DEB 和 RPM 仅支持 Linux x64 或 ARM64。",
         "packageCaption": "作为查询参数 package_format，创建后不可修改。",
         "displayNameOptional": "显示名称（可选）",
         "displayNamePlaceholder": "Windows x64 便携版",

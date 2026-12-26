@@ -2,6 +2,8 @@ import { archValues, deliveryValues, platformValues } from "@/infrastructure/db/
 import { LocaleSchema } from "@/infrastructure/i18n/schemas";
 import { z } from "@hono/zod-openapi";
 
+import { isRepoPackage, supportsPackageRepo } from "./packages";
+
 const slugSchema = z
     .string()
     .trim()
@@ -141,15 +143,26 @@ export const CreateTargetSchema = z
     })
     .superRefine((value, ctx) => {
         const delivery = value.delivery ?? "direct";
-        const isRepoPackage = value.packageFormat === "deb" || value.packageFormat === "rpm";
-        if (isRepoPackage && delivery !== "package_repo") {
+        const repo = isRepoPackage(value.packageFormat);
+        if (repo && !supportsPackageRepo(value.platform, value.arch)) {
+            ctx.addIssue({
+                code: "custom",
+                path: [
+                    value.platform === "linux"
+                        ? "arch"
+                        : "platform",
+                ],
+                message: "deb 和 rpm 仅支持 Linux x64 或 ARM64",
+            });
+        }
+        if (repo && delivery !== "package_repo") {
             ctx.addIssue({
                 code: "custom",
                 path: ["delivery"],
                 message: "deb/rpm 目标必须使用 package_repo",
             });
         }
-        if (!isRepoPackage && delivery === "package_repo") {
+        if (!repo && delivery === "package_repo") {
             ctx.addIssue({
                 code: "custom",
                 path: ["delivery"],

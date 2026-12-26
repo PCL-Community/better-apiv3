@@ -156,6 +156,40 @@ describe("projects API", () => {
         ).code).toBe("TARGET_EXISTS");
     });
 
+    it.each([
+        ["windows", "x64", "deb", 400],
+        ["macos", "arm64", "rpm", 400],
+        ["linux", "universal", "deb", 400],
+        ["linux", "arm64", "deb", 201],
+        ["linux", "x64", "rpm", 201],
+    ] as const)(
+        "checks repository support for %s %s %s",
+        async (platform, arch, packageFormat, status) => {
+            const app = createTestAdminApp(editorSession);
+            const project = await createProject({ organizationId: ORG_A, slug: "pcl-ce" });
+            const response = await app.request(
+                `/api/v3/organizations/${ORG_A}/projects/${project.id}/targets`,
+                {
+                    method: "POST",
+                    headers: jsonHeaders,
+                    body: JSON.stringify({
+                        platform,
+                        arch,
+                        packageFormat,
+                        delivery: "package_repo",
+                    }),
+                },
+            );
+            expect(response.status).toBe(status);
+            if (status === 201) {
+                expect(await response.json()).toMatchObject({
+                    packageFormat,
+                    patchSupported: false,
+                });
+            }
+        },
+    );
+
     it("validates target package slugs", async () => {
         const app = createTestAdminApp(editorSession);
         const project = await createProject({ organizationId: ORG_A, slug: "pcl-ce" });
@@ -167,7 +201,7 @@ describe("projects API", () => {
                 body: JSON.stringify({
                     platform: "windows",
                     arch: "x64",
-                    package: "Portable Build",
+                    packageFormat: "Portable Build",
                 }),
             },
         );

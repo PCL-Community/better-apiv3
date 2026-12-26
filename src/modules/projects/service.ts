@@ -371,7 +371,9 @@ export async function createProjectTarget(
                     arch: input.arch,
                     packageFormat: input.packageFormat,
                     delivery: input.delivery ?? "direct",
-                    patchSupported: input.patchSupported ?? true,
+                    patchSupported: input.delivery !== "package_repo" && (
+                        input.patchSupported ?? true
+                    ),
                     label: input.label ?? null,
                 })
                 .returning();
