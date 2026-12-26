@@ -53,6 +53,33 @@ multilingual announcements, lobby status services, and cryptographically signed 
 
 ## Local Development
 
+### Run the full stack with Compose
+
+Copy `.env.example` to `.env.local` if you don't already have one. Set `BETTER_AUTH_SECRET`,
+`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `BOOTSTRAP_OWNER_GITHUB_ID`. Configure
+`MIRROR_CREDENTIAL_KEY` for mirrors and `S3_PUBLIC_BASE_URL` for public downloads.
+
+```bash
+docker compose --profile app up -d --build
+curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://localhost:3000/v3/ready
+```
+
+The `app` profile uses the same local volumes as `bun run infra:up`. The one-time `setup` service
+applies migrations and configures the storage buckets before Web and Worker start. On Podman,
+replace `docker compose` with `podman-compose`.
+
+After signing in at [http://localhost:3000/login](http://localhost:3000/login), create the first
+organization and grant ownership with your numeric GitHub ID.
+
+```bash
+docker compose --profile app run --rm --no-deps setup bun scripts/bootstrap-owner.ts \
+  --github-id <github-id> --org-slug pcl --org-name "PCL Community"
+```
+
+Run `docker compose --profile app down` to stop the stack and keep the data volumes.
+
+### Run Web and Worker on the host
+
 ```bash
 # 1. Start local PostgreSQL, Redis, and SeaweedFS
 bun run infra:up

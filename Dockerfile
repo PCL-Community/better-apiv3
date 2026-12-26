@@ -3,10 +3,10 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
-FROM docker.io/oven/bun:1.4.5 AS builder
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS setup
 COPY . .
+
+FROM setup AS builder
 # Build-time placeholders; runtime values are injected by the deployment.
 ENV APP_ORIGIN=http://localhost:3000 \
     BETTER_AUTH_URL=http://localhost:3000 \
