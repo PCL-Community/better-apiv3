@@ -2,38 +2,42 @@ import { getEnv } from "@/infrastructure/env";
 import { getLogger } from "@/infrastructure/http/logger";
 import Redis from "ioredis";
 
-let client: Redis | null | undefined;
+const globalForRedis = globalThis as typeof globalThis & {
+    __betterApiv3Redis?: Redis | null;
+};
 
 export function getRedis(): Redis | null {
+    const client = globalForRedis.__betterApiv3Redis;
     if (client !== undefined) {
         return client;
     }
 
     const redisUrl = getEnv().REDIS_URL;
     if (!redisUrl) {
-        client = null;
-        return client;
+        globalForRedis.__betterApiv3Redis = null;
+        return null;
     }
 
-    client = new Redis(redisUrl, {
+    const connection = new Redis(redisUrl, {
         connectTimeout: 2_000,
-        enableOfflineQueue: false,
+        commandTimeout: 1_500,
+        socketTimeout: 3_000,
         maxRetriesPerRequest: 1,
     });
 
-    client.on("error", (error) => {
+    globalForRedis.__betterApiv3Redis = connection;
+    connection.once("ready", () => {
+        connection.options.enableOfflineQueue = false;
+    });
+    connection.on("error", (error) => {
         getLogger().warn({ err: error }, "redis connection error");
     });
 
-    return client;
+    return connection;
 }
 
 export async function closeRedis(): Promise<void> {
-    if (!client) {
-        client = undefined;
-        return;
-    }
-
-    await client.quit().catch(() => undefined);
-    client = undefined;
+    const client = globalForRedis.__betterApiv3Redis;
+    globalForRedis.__betterApiv3Redis = undefined;
+    await client?.quit().catch(() => undefined);
 }

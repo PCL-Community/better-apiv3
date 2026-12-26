@@ -1,5 +1,6 @@
-import { getDb } from "@/infrastructure/db";
+import { getPool } from "@/infrastructure/db";
 import { getEnv } from "@/infrastructure/env";
+import { etagMatchesHeader } from "@/infrastructure/http/cache";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/http/middleware";
 import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
@@ -12,7 +13,7 @@ import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes
 import { createRepositoryPublicRoutes } from "@/modules/repositories/public-routes";
 import { createSparklePublicRoutes } from "@/modules/sparkle/public-routes";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { sql } from "drizzle-orm";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { createHash } from "node:crypto";
 
@@ -85,22 +86,78 @@ const CONDITIONAL_304_HEADERS = [
     "referrer-policy",
 ] as const;
 
-function etagMatchesHeader(ifNoneMatch: string, etagValue: string): boolean {
-    const trimmed = ifNoneMatch.trim();
-    if (trimmed === "*") {
-        return true;
+async function checkDependency(probe: () => Promise<boolean>): Promise<"ok" | "error"> {
+    try {
+        return await probe()
+            ? "ok"
+            : "error";
+    } catch {
+        return "error";
     }
-    const stripWeak = (value: string) => value.trim().replace(/^W\//i, "");
-    const target = stripWeak(etagValue);
-    return trimmed.split(",").some((candidate) => stripWeak(candidate) === target);
 }
 
-export function createPublicApp() {
+function createPostgresProbe() {
+    let pending: Promise<boolean> | undefined;
+    return async () => {
+        const probe = { text: "SELECT 1", query_timeout: 1_500 };
+        pending ??= getPool().query(probe)
+            .then(() => true)
+            .finally(() => {
+                pending = undefined;
+            });
+        let timer: NodeJS.Timeout | undefined;
+        const deadline = new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), 1_500);
+        });
+        try {
+            return await Promise.race([pending, deadline]);
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+}
+
+async function checkDependencies(
+    probePostgres: () => Promise<boolean>,
+): Promise<z.infer<typeof readySchema>["checks"]> {
+    const client = getRedis();
+    const [postgres, redis, storage] = await Promise.all([
+        checkDependency(probePostgres),
+        client
+            ? checkDependency(async () => (
+                                              await client.ping()
+                                          ) === "PONG")
+            : "skipped",
+        isStorageConfigured()
+            ? checkDependency(() => headBucket(undefined, AbortSignal.timeout(1_500)))
+            : "skipped",
+    ] as const);
+    return { postgres, redis, storage };
+}
+
+export function createPublicApp(options?: { compress?: boolean }) {
     const app = new OpenAPIHono<AppEnv>({
         defaultHook: validationHook,
         strict: false,
     }).basePath("/v3");
 
+    if (options?.compress) {
+        const encode = compress();
+        app.use("*", async (c, next) => {
+            if (c.req.path === "/v3/health" || c.req.path === "/v3/ready") {
+                return next();
+            }
+            await encode(c, next);
+            if (c.res.status === 304) {
+                c.header("vary", "Accept-Encoding", { append: true });
+                // Hono weakens ETags on compression, but skips bodyless responses.
+                const etag = c.res.headers.get("etag");
+                if (etag && c.req.header("if-none-match")?.trim() === `W/${etag}`) {
+                    c.header("etag", `W/${etag}`);
+                }
+            }
+        });
+    }
     app.use("*", requestContext({ surface: "public" }));
     app.use("*", secureHeaders());
     app.use(
@@ -125,7 +182,8 @@ export function createPublicApp() {
             (
                 c.req.method !== "GET" && c.req.method !== "HEAD"
             ) ||
-            c.res.status !== 200
+            c.res.status !== 200 ||
+            c.res.headers.get("cache-control") === "no-store"
         ) {
             return;
         }
@@ -169,51 +227,23 @@ export function createPublicApp() {
         );
     });
 
+    const probePostgres = createPostgresProbe();
+    let readiness: ReturnType<typeof checkDependencies> | undefined;
     app.openapi(readyRoute, async (c) => {
         c.header("cache-control", "no-store");
-        let postgres: "ok" | "error" = "ok";
-        try {
-            await getDb().execute(sql`SELECT 1`);
-        } catch {
-            postgres = "error";
-        }
-
-        let redis: "ok" | "skipped" | "error" = "skipped";
-        const redisClient = getRedis();
-        if (redisClient) {
-            try {
-                await redisClient.ping();
-                redis = "ok";
-            } catch {
-                redis = "error";
-            }
-        }
-
-        let storage: "ok" | "skipped" | "error" = "skipped";
-        if (isStorageConfigured()) {
-            try {
-                storage = (
-                    await headBucket()
-                )
-                    ? "ok"
-                    : "error";
-            } catch {
-                storage = "error";
-            }
-        }
-
-        const isReady = postgres === "ok" && storage !== "error";
-        const body = {
-            status: (
-                isReady
-                    ? "ready"
-                    : "degraded"
-            ) as "ready" | "degraded",
-            checks: { postgres, redis, storage },
-            time: new Date().toISOString(),
-        };
+        readiness ??= checkDependencies(probePostgres).finally(() => {
+            readiness = undefined;
+        });
+        const checks = await readiness;
+        const isReady = checks.postgres === "ok" && checks.storage !== "error";
         return c.json(
-            body,
+            {
+                status: isReady
+                    ? "ready" as const
+                    : "degraded" as const,
+                checks,
+                time: new Date().toISOString(),
+            },
             isReady
                 ? 200
                 : 503,

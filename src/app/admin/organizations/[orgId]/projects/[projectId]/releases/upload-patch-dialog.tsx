@@ -10,7 +10,7 @@ import type { VerifiedArtifactCandidate } from "@/modules/releases/service";
 import { Banner, Dialog, FormControl, Select, Text } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { JobProgress } from "./job-progress";
 import { sha256File, uploadSessionFile, type UploadSessionResponse } from "./upload-session";
@@ -53,6 +53,8 @@ export function UploadPatchDialog(
     );
     const [baseArtifactId, setBaseArtifactId] = useState(candidates[0]?.id ?? "");
     const [file, setFile] = useState<File | null>(null);
+    const transfer = useRef<AbortController | null>(null);
+    useEffect(() => () => transfer.current?.abort(), []);
     const [stage, setStage] = useState<Stage>("idle");
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -90,37 +92,50 @@ export function UploadPatchDialog(
             return;
         }
         setError(null);
+        const controller = new AbortController();
+        transfer.current = controller;
+        const { signal } = controller;
         setStage("hashing");
         setProgress(0);
         try {
-            const sha256 = await sha256File(file, setProgress);
+            const sha256 = await sha256File(file, setProgress, signal);
             setStage("creating");
             setProgress(0);
-            const updated = await apiFetch<ReleaseDetailDto>(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/releases/${release.id}/patches`,
-                {
-                    method: "POST",
-                    body: JSON.stringify({
-                        baseArtifactId: baseArtifact.id,
-                        targetArtifactId: targetArtifact.id,
-                        fileName: expectedName,
-                        size: file.size,
-                        sha256,
-                    }),
-                },
-            );
-            const patch = updated.patches.find(
-                (item) =>
-                    item.baseArtifactId === baseArtifact.id &&
-                    item.targetArtifactId === targetArtifact.id,
-            );
+            const matches = (item: ReleaseDetailDto["patches"][number]) =>
+                item.baseArtifactId === baseArtifact.id &&
+                item.targetArtifactId === targetArtifact.id;
+            let patch = release.patches.find(matches);
+            if (!patch) {
+                const updated = await apiFetch<ReleaseDetailDto>(
+                    `/api/v3/organizations/${organizationId}/projects/${projectId}/releases/${release.id}/patches`,
+                    {
+                        method: "POST",
+                        signal,
+                        body: JSON.stringify({
+                            baseArtifactId: baseArtifact.id,
+                            targetArtifactId: targetArtifact.id,
+                            fileName: expectedName,
+                            size: file.size,
+                            sha256,
+                        }),
+                    },
+                );
+                patch = updated.patches.find(matches);
+            }
             if (!patch) {
                 throw new Error(t("uploadPatchMissingRecord"));
+            }
+            if (patch.state !== "pending_upload" && patch.state !== "rejected") {
+                throw new Error(tApiErrors("PATCH_NOT_UPLOADABLE"));
+            }
+            if (patch.size !== file.size || patch.sha256 !== sha256) {
+                throw new Error(tApiErrors("PATCH_EXISTS"));
             }
             const session = await apiFetch<UploadSessionResponse>(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions`,
                 {
                     method: "POST",
+                    signal,
                     body: JSON.stringify({ purpose: "patch", patchId: patch.id }),
                 },
             );
@@ -131,6 +146,7 @@ export function UploadPatchDialog(
                 projectId,
                 session,
                 file,
+                signal,
                 onProgress: setProgress,
                 errors: {
                     missingPresignedPartUrl: t("uploadMissingPresignedPartUrl"),
@@ -143,8 +159,13 @@ export function UploadPatchDialog(
             showFlash(t("uploadPatchCompletedFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("uploadPatchFailed")));
+            if (!signal.aborted) {
+                setError(localizeApiError(submitError, tApiErrors, t("uploadPatchFailed")));
+            }
             setStage("idle");
+            router.refresh();
+        } finally {
+            transfer.current = null;
         }
     }
 
@@ -172,9 +193,16 @@ export function UploadPatchDialog(
                     ]
                     : [
                         {
-                            content: tCommon("close"),
-                            onClick: onClose,
-                            disabled: busy,
+                            content: busy
+                                ? tCommon("cancel")
+                                : tCommon("close"),
+                            onClick: () => {
+                                if (busy) {
+                                    transfer.current?.abort();
+                                } else {
+                                    onClose();
+                                }
+                            },
                         },
                         {
                             content: t("startUploadButton"),
@@ -287,10 +315,10 @@ export function UploadPatchDialog(
                             job={job}
                             canManage
                             onTerminal={(terminalJob) => {
-                                if (terminalJob.state === "succeeded") {
-                                    setStage("done");
-                                    router.refresh();
-                                }
+                                setStage(terminalJob.state === "succeeded"
+                                    ? "done"
+                                    : "idle");
+                                router.refresh();
                             }}
                         />
                     )

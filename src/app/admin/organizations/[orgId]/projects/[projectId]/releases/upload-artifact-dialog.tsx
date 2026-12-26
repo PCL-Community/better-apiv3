@@ -11,7 +11,7 @@ import type { ReleaseDetailDto } from "@/modules/releases/schemas";
 import { Banner, Dialog, FormControl, Select, Text } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { JobProgress } from "./job-progress";
 import { sha256File, uploadSessionFile, type UploadSessionResponse } from "./upload-session";
@@ -51,6 +51,8 @@ export function UploadArtifactDialog(
         initialTargetId ?? firstMissingTarget?.id ?? directTargets[0]?.id ?? "",
     );
     const [file, setFile] = useState<File | null>(null);
+    const transfer = useRef<AbortController | null>(null);
+    useEffect(() => () => transfer.current?.abort(), []);
     const [stage, setStage] = useState<Stage>("idle");
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -71,10 +73,13 @@ export function UploadArtifactDialog(
             return;
         }
         setError(null);
+        const controller = new AbortController();
+        transfer.current = controller;
+        const { signal } = controller;
         setStage("hashing");
         setProgress(0);
         try {
-            const sha256 = await sha256File(file, setProgress);
+            const sha256 = await sha256File(file, setProgress, signal);
             const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
             const format = detectArtifactFormat(file.name, head);
             if (!format) {
@@ -99,11 +104,11 @@ export function UploadArtifactDialog(
             const updatedRelease = existing
                 ? await apiFetch<ReleaseDetailDto>(
                     `/api/v3/organizations/${organizationId}/projects/${projectId}/releases/${release.id}/artifacts/${existing.id}`,
-                    { method: "PATCH", body: JSON.stringify(declaration) },
+                    { method: "PATCH", signal, body: JSON.stringify(declaration) },
                 )
                 : await apiFetch<ReleaseDetailDto>(
                     `/api/v3/organizations/${organizationId}/projects/${projectId}/releases/${release.id}/artifacts`,
-                    { method: "POST", body: JSON.stringify(declaration) },
+                    { method: "POST", signal, body: JSON.stringify(declaration) },
                 );
             const artifact = updatedRelease.artifacts.find(
                 (item) => item.targetId === targetId,
@@ -116,6 +121,7 @@ export function UploadArtifactDialog(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions`,
                 {
                     method: "POST",
+                    signal,
                     body: JSON.stringify({ purpose: "artifact", artifactId: artifact.id }),
                 },
             );
@@ -127,6 +133,7 @@ export function UploadArtifactDialog(
                 projectId,
                 session: uploadSession,
                 file,
+                signal,
                 onProgress: setProgress,
                 errors: {
                     missingPresignedPartUrl: t("uploadMissingPresignedPartUrl"),
@@ -139,8 +146,13 @@ export function UploadArtifactDialog(
             showFlash(t("uploadArtifactCompletedFlash"), "success");
             router.refresh();
         } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("uploadFailed")));
+            if (!signal.aborted) {
+                setError(localizeApiError(submitError, tApiErrors, t("uploadFailed")));
+            }
             setStage("idle");
+            router.refresh();
+        } finally {
+            transfer.current = null;
         }
     }
 
@@ -168,9 +180,16 @@ export function UploadArtifactDialog(
                     ]
                     : [
                         {
-                            content: tCommon("close"),
-                            onClick: onClose,
-                            disabled: busy,
+                            content: busy
+                                ? tCommon("cancel")
+                                : tCommon("close"),
+                            onClick: () => {
+                                if (busy) {
+                                    transfer.current?.abort();
+                                } else {
+                                    onClose();
+                                }
+                            },
                         },
                         {
                             content: t("startUploadButton"),
@@ -255,10 +274,10 @@ export function UploadArtifactDialog(
                             job={job}
                             canManage
                             onTerminal={(terminalJob) => {
-                                if (terminalJob.state === "succeeded") {
-                                    setStage("done");
-                                    router.refresh();
-                                }
+                                setStage(terminalJob.state === "succeeded"
+                                    ? "done"
+                                    : "idle");
+                                router.refresh();
                             }}
                         />
                     )

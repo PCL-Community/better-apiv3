@@ -87,18 +87,30 @@ export function ChannelDeploymentsView(
         ].includes(pausePreparation.state)) {
             return;
         }
-        const timer = window.setInterval(() => {
-            void apiFetch<{
-                id: string;
-                state: string;
-                readyCount: number;
-                targetCount: number;
-                errorMessage: string | null;
-            }>(`${base}/preparations/${pausePreparation.id}`)
-                .then(setPausePreparation)
-                .catch(() => undefined);
-        }, 2000);
-        return () => window.clearInterval(timer);
+        const controller = new AbortController();
+        const path = `${base}/preparations/${pausePreparation.id}`;
+        let timer: number;
+
+        async function poll() {
+            try {
+                const next = await apiFetch<NonNullable<typeof pausePreparation>>(path, {
+                    signal: controller.signal,
+                });
+                if (!controller.signal.aborted) {
+                    setPausePreparation(next);
+                }
+            } catch {
+                if (!controller.signal.aborted) {
+                    timer = window.setTimeout(poll, 3_000);
+                }
+            }
+        }
+
+        timer = window.setTimeout(poll, 2_000);
+        return () => {
+            controller.abort();
+            window.clearTimeout(timer);
+        };
     }, [base, pausePreparation]);
 
     async function preparePause() {

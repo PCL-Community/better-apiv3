@@ -1,7 +1,9 @@
 import {
     clearPublicL1Cache,
+    getNamespaceVersion,
     getOrLoadCached,
     invalidateProjectAnnouncementsCache,
+    isTransientInfraError,
 } from "@/infrastructure/cache/public-cache";
 import {
     decryptSecret,
@@ -10,11 +12,12 @@ import {
     resolveMirrorCredentials,
     splitMirrorEndpoint,
 } from "@/infrastructure/crypto/secrets";
+import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
 import { ApiError } from "@/infrastructure/http/errors";
 import { consumeRateLimit, resetLocalRateLimits } from "@/infrastructure/http/rate-limit";
 import { getMetrics, normalizeRoutePath } from "@/infrastructure/metrics";
-import { computeAnnouncementCacheMaxAge } from "@/modules/announcements/queries";
-import { beforeEach, describe, expect, it } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { diffPublicOpenApi } from "../../scripts/check-openapi-compat";
 
 describe("P5 security & reliability hardening unit tests", () => {
@@ -72,16 +75,19 @@ describe("P5 security & reliability hardening unit tests", () => {
     describe("announcement dynamic cache max-age", () => {
         it("clamps max-age to the next visibility boundary", () => {
             const now = new Date("2026-01-01T00:00:00.000Z");
-            expect(computeAnnouncementCacheMaxAge(null, now, 60)).toBe(60);
+            expect(cacheMaxAgeUntil(null, now, 60)).toBe(60);
             expect(
-                computeAnnouncementCacheMaxAge(new Date("2026-01-01T00:05:00.000Z"), now, 60),
+                cacheMaxAgeUntil(new Date("2026-01-01T00:05:00.000Z"), now, 60),
             ).toBe(60);
             expect(
-                computeAnnouncementCacheMaxAge(new Date("2026-01-01T00:00:17.000Z"), now, 60),
+                cacheMaxAgeUntil(new Date("2026-01-01T00:00:17.000Z"), now, 60),
             ).toBe(17);
             expect(
-                computeAnnouncementCacheMaxAge(new Date("2025-12-31T23:59:59.000Z"), now, 60),
-            ).toBe(1);
+                cacheMaxAgeUntil(new Date("2025-12-31T23:59:59.000Z"), now, 60),
+            ).toBe(0);
+            expect(
+                cacheMaxAgeUntil(new Date("2026-01-01T00:00:00.900Z"), now, 60),
+            ).toBe(0);
         });
     });
 
@@ -105,6 +111,134 @@ describe("P5 security & reliability hardening unit tests", () => {
     });
 
     describe("public cache L1 hit, stale-on-error fallback, and invalidation", () => {
+        it("distinguishes a wrapped connection reset from failed queries and API errors", () => {
+            const reset = Object.assign(new Error("database disconnected"), { code: "ECONNRESET" });
+            expect(isTransientInfraError(new DrizzleQueryError("select 1", [], reset))).toBe(true);
+            expect(isTransientInfraError(new DrizzleQueryError(
+                "select 1",
+                [],
+                new Error("bad query"),
+            )))
+                .toBe(false);
+            expect(isTransientInfraError(ApiError.notFound("NOT_FOUND", "timeout exceeded")))
+                .toBe(false);
+        });
+
+        it(
+            "keeps a late public read from refilling the current cache after an admin edit",
+            async () => {
+                vi.resetModules();
+                const admin = await import("@/infrastructure/cache/public-cache");
+                const read = async (content: string) => {
+                    const version = await getNamespaceVersion("pub:ns:ann:dual");
+                    return getOrLoadCached({
+                        kind: "announcements_list",
+                        key: `pub:ann:dual:${version}:list`,
+                        ttlSeconds: 60,
+                        loader: async () => content,
+                    });
+                };
+
+                const pending = read("old");
+                await admin.invalidateProjectAnnouncementsCache("dual");
+                expect((
+                    await pending
+                ).value).toBe("old");
+                expect((
+                    await read("new")
+                ).value).toBe("new");
+            },
+        );
+
+        it("shares concurrent loads per key and retries after a failed load", async () => {
+            const loader = vi.fn()
+                .mockRejectedValueOnce(new Error("unavailable"))
+                .mockResolvedValue("recovered");
+            const read = () => getOrLoadCached({
+                kind: "announcements_list",
+                key: "pub:ann:proj1:v1:list",
+                ttlSeconds: 60,
+                loader,
+            });
+
+            const attempts = await Promise.allSettled(Array.from({ length: 50 }, read));
+            expect(attempts.every((result) => result.status === "rejected")).toBe(true);
+            expect(loader).toHaveBeenCalledTimes(1);
+            expect(await read()).toEqual({ value: "recovered", stale: false });
+            expect(loader).toHaveBeenCalledTimes(2);
+        });
+
+        it("bypasses cached deployments when their namespace cannot be checked", async () => {
+            const loader = vi.fn().mockResolvedValueOnce("active").mockResolvedValueOnce("paused");
+            const input = {
+                kind: "manifest_pointer",
+                key: "pub:manifest:unavailable",
+                ttlSeconds: 60,
+                loader,
+            };
+            expect((
+                await getOrLoadCached(input)
+            ).value).toBe("active");
+            const read = () => getOrLoadCached({ ...input, cacheable: false });
+            expect((
+                await read()
+            ).value).toBe("paused");
+            loader.mockRejectedValue(Object.assign(
+                new Error("disconnected"),
+                { code: "ECONNRESET" },
+            ));
+            await expect(read()).rejects.toThrow("disconnected");
+        });
+
+        it("caches a valid retry and rejects two consecutive expired loads", async () => {
+            const loader = vi.fn()
+                .mockResolvedValueOnce(1)
+                .mockResolvedValueOnce(2)
+                .mockResolvedValueOnce(3)
+                .mockResolvedValueOnce(4);
+            const read = () => getOrLoadCached({
+                kind: "announcements_list",
+                key: "pub:ann:proj1:v1:list",
+                ttlSeconds: 60,
+                isUsable: (version: number) => version >= 4,
+                loader,
+            });
+            await expect(read()).rejects.toMatchObject({ status: 503 });
+            expect(await read()).toEqual({ value: 4, stale: false });
+            expect(await read()).toEqual({ value: 4, stale: false });
+            expect(loader).toHaveBeenCalledTimes(4);
+        });
+
+        it("never falls back to an announcement past its visibility deadline", async () => {
+            const entry = {
+                kind: "announcements_detail",
+                key: "pub:ann:proj1:v1:detail",
+                ttlSeconds: 60,
+                staleGraceSeconds: 120,
+                isUsable: (value: { endsAt: number }) => value.endsAt > Date.now(),
+            };
+            const endsAt = Date.now() + 20_000;
+            await getOrLoadCached({
+                ...entry,
+                loader: async () => (
+                    { endsAt }
+                ),
+            });
+            vi.useFakeTimers({ toFake: ["Date"] });
+            try {
+                vi.setSystemTime(endsAt);
+                const unavailable = Object.assign(new Error("unavailable"), { code: "ETIMEDOUT" });
+                await expect(getOrLoadCached({
+                    ...entry,
+                    loader: async () => {
+                        throw unavailable;
+                    },
+                })).rejects.toBe(unavailable);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it(
             "caches fresh values, serves stale on transient DB errors, and invalidates by prefix",
             async () => {

@@ -1,9 +1,8 @@
 import { archValues, deliveryValues, platformValues } from "@/infrastructure/db/schema/enums";
-import { ApiError } from "@/infrastructure/http/errors";
+import { cacheMaxAgeUntil, etagMatchesHeader } from "@/infrastructure/http/cache";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
 import { createHash } from "node:crypto";
 
 import {
@@ -49,6 +48,7 @@ const updateRoute = createRoute({
             description: "签名更新清单原始字节",
             content: { "application/json": { schema: z.record(z.string(), z.unknown()) } },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -69,6 +69,7 @@ const manifestObjectRoute = createRoute({
             description: "清单或签名原始字节",
             content: { "application/octet-stream": { schema: z.string() } },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -101,6 +102,7 @@ const releaseNotesRoute = createRoute({
                 },
             },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -122,78 +124,61 @@ function manifestHeaders(sha256: string, cacheControl: string): Record<string, s
 export function createPublishingPublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
-    app.openapi(
-        updateRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const params = c.req.param();
-                const org = params.org!;
-                const project = params.project!;
-                const channel = params.channel!;
-                const parsedQuery = manifestQuerySchema.safeParse(c.req.query());
-                if (!parsedQuery.success) {
-                    throw ApiError.badRequest("VALIDATION_ERROR", "查询参数不合法");
-                }
-                const query = parsedQuery.data;
-                const publication = await getPublicManifest({
-                    org,
-                    project,
-                    channel,
-                    platform: query.platform,
-                    arch: query.arch,
-                    packageFormat: query.package_format,
-                    delivery: query.delivery ?? null,
-                });
-                const manifestPath = `/v3/${org}/${project}/manifests/${publication.sha256}.json`;
-                const headers: Record<string, string> = {
-                    ...manifestHeaders(
-                        publication.sha256,
-                        "public, max-age=60, stale-while-revalidate=30",
-                    ),
-                    link: [
-                        `<${manifestPath}.mldsa>; rel="signature"; type="application/octet-stream"`,
-                        `<${manifestPath}.rsa>; rel="signature"; type="application/octet-stream"`,
-                    ].join(", "),
-                };
-                if (publication.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.body(publication.bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
+    app.openapi(updateRoute, async (c) => {
+        const { org, project, channel } = c.req.valid("param");
+        const query = c.req.valid("query");
+        const publication = await getPublicManifest({
+            org,
+            project,
+            channel,
+            platform: query.platform,
+            arch: query.arch,
+            packageFormat: query.package_format,
+            delivery: query.delivery ?? null,
+        });
+        const manifestPath = `/v3/${org}/${project}/manifests/${publication.sha256}.json`;
+        const headers: Record<string, string> = {
+            ...manifestHeaders(
+                publication.sha256,
+                `public, max-age=${cacheMaxAgeUntil(new Date(publication.expiresAt))}, must-revalidate`,
+            ),
+            link: [
+                `<${manifestPath}.mldsa>; rel="signature"; type="application/octet-stream"`,
+                `<${manifestPath}.rsa>; rel="signature"; type="application/octet-stream"`,
+            ].join(", "),
+        };
+        if (publication.stale) {
+            headers.warning = "110 - \"Response is Stale\"";
+        }
+        if (etagMatchesHeader(c.req.header("if-none-match"), headers.etag!)) {
+            return c.body(null, 304, headers);
+        }
+        return c.body(publication.bytes, 200, headers);
+    });
 
-    app.openapi(
-        manifestObjectRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const params = c.req.param();
-                const org = params.org!;
-                const project = params.project!;
-                const file = params.file!;
-                const sha256 = file.slice(0, 64);
-                const suffix = file.endsWith(".mldsa")
-                    ? "mldsa"
-                    : file.endsWith(".rsa")
-                        ? "rsa"
-                        : null;
-                const object = await getPublicManifestObject({ org, project, sha256, suffix });
-                const headers: Record<string, string> = {
-                    "content-type": object.contentType,
-                    "cache-control": "public, max-age=31536000, immutable",
-                    "x-content-type-options": "nosniff",
-                    etag: `"${sha256}${suffix
-                        ? `.${suffix}`
-                        : ".json"}"`,
-                    "content-digest": digest(object.bytes),
-                };
-                if (object.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.body(object.bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
+    app.openapi(manifestObjectRoute, async (c) => {
+        const { org, project, file } = c.req.valid("param");
+        const sha256 = file.slice(0, 64);
+        const suffix = file.endsWith(".mldsa")
+            ? "mldsa"
+            : file.endsWith(".rsa")
+                ? "rsa"
+                : null;
+        const object = await getPublicManifestObject({ org, project, sha256, suffix });
+        const headers: Record<string, string> = {
+            "content-type": object.contentType,
+            "cache-control": "public, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+            etag: `"${sha256}${suffix
+                ? `.${suffix}`
+                : ".json"}"`,
+            "content-digest": digest(object.bytes),
+        };
+        if (object.stale) {
+            headers.warning = "110 - \"Response is Stale\"";
+        }
+        return c.body(object.bytes, 200, headers);
+    });
 
     app.openapi(releaseNotesRoute, async (c) => {
         const { org, project, releaseId } = c.req.valid("param");

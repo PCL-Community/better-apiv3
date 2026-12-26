@@ -14,6 +14,19 @@ export type PublicAnnouncementFilters = {
     package?: string;
 };
 
+function attachTranslations(
+    rows: Array<typeof announcements.$inferSelect>,
+    translations: Array<typeof announcementTranslations.$inferSelect>,
+) {
+    const grouped = Map.groupBy(translations, (translation) => translation.announcementId);
+    return rows.map((announcement) => (
+        {
+            announcement,
+            translations: grouped.get(announcement.id) ?? [],
+        }
+    ));
+}
+
 export async function listAdminAnnouncements(db: Database, projectId: string) {
     const rows = await db
         .select()
@@ -34,14 +47,7 @@ export async function listAdminAnnouncements(db: Database, projectId: string) {
             .orderBy(announcementTranslations.locale)
         : [];
 
-    return rows.map((announcement) => (
-        {
-            announcement,
-            translations: translations.filter(
-                (translation) => translation.announcementId === announcement.id,
-            ),
-        }
-    ));
+    return attachTranslations(rows, translations);
 }
 
 export async function getAdminAnnouncement(
@@ -148,14 +154,7 @@ export async function listPublicAnnouncements(
         : [];
 
     return {
-        rows: page.map((announcement) => (
-            {
-                announcement,
-                translations: translations.filter(
-                    (translation) => translation.announcementId === announcement.id,
-                ),
-            }
-        )),
+        rows: attachTranslations(page, translations),
         hasMore,
     };
 }
@@ -200,9 +199,9 @@ export async function getNextAnnouncementVisibilityChange(
 ): Promise<Date | null> {
     const result = await db.execute(sql`
         SELECT LEAST(
-            MIN(CASE WHEN ${announcements.startsAt} > ${now} THEN ${announcements.startsAt} END),
-            MIN(CASE WHEN ${announcements.endsAt} > ${now} THEN ${announcements.endsAt} END)
-        ) AS next_change_at
+                   MIN(CASE WHEN ${announcements.startsAt} > ${now} THEN ${announcements.startsAt} END),
+                   MIN(CASE WHEN ${announcements.endsAt} > ${now} THEN ${announcements.endsAt} END)
+               ) AS next_change_at
         FROM ${announcements}
         WHERE ${announcements.projectId} = ${projectId}
           AND ${announcements.state} = 'published'
@@ -218,21 +217,4 @@ export async function getNextAnnouncementVisibilityChange(
     return raw instanceof Date
         ? raw
         : new Date(raw);
-}
-
-export function computeAnnouncementCacheMaxAge(
-    nextChangeAt: Date | null,
-    now = new Date(),
-    defaultMaxAge = 60,
-): number {
-    if (!nextChangeAt) {
-        return defaultMaxAge;
-    }
-    const remainingSeconds = Math.floor((
-                                            nextChangeAt.getTime() - now.getTime()
-                                        ) / 1000);
-    if (remainingSeconds <= 0) {
-        return 1;
-    }
-    return Math.max(1, Math.min(defaultMaxAge, remainingSeconds));
 }

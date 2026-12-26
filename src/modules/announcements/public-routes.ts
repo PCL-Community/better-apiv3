@@ -1,3 +1,4 @@
+import { etagMatchesHeader } from "@/infrastructure/http/cache";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
@@ -28,6 +29,7 @@ const listRoute = createRoute({
             description: "公告列表",
             content: { "application/json": { schema: PublicAnnouncementListSchema } },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -51,6 +53,7 @@ const detailRoute = createRoute({
             description: "公告详情",
             content: { "application/json": { schema: PublicAnnouncementDetailSchema } },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -68,23 +71,18 @@ export function createAnnouncementPublicRoutes() {
             acceptLanguage: c.req.header("accept-language") ?? null,
         });
 
-        const swr = Math.min(30, result.maxAge);
         const headers: Record<string, string> = {
-            "cache-control": `public, max-age=${result.maxAge}, stale-while-revalidate=${swr}`,
+            "cache-control": result.cacheControl,
+            etag: result.etag,
             vary: "Accept-Language",
         };
         if (result.stale) {
             headers.warning = "110 - \"Response is Stale\"";
         }
-        return c.json(
-            {
-                items: result.items,
-                nextCursor: result.nextCursor,
-                requestedLocale: result.requestedLocale,
-            },
-            200,
-            headers,
-        );
+        if (etagMatchesHeader(c.req.header("if-none-match"), result.etag)) {
+            return c.body(null, 304, headers);
+        }
+        return c.body(result.json, 200, { ...headers, "content-type": "application/json" });
     });
 
     app.openapi(detailRoute, async (c) => {
@@ -98,23 +96,19 @@ export function createAnnouncementPublicRoutes() {
             acceptLanguage: c.req.header("accept-language") ?? null,
         });
 
-        const swr = Math.min(30, result.maxAge);
         const headers: Record<string, string> = {
-            "cache-control": `public, max-age=${result.maxAge}, stale-while-revalidate=${swr}`,
-            "content-language": result.announcement.locale,
+            "cache-control": result.cacheControl,
+            etag: result.etag,
+            "content-language": result.locale,
             vary: "Accept-Language",
         };
         if (result.stale) {
             headers.warning = "110 - \"Response is Stale\"";
         }
-        return c.json(
-            {
-                ...result.announcement,
-                requestedLocale: result.requestedLocale,
-            },
-            200,
-            headers,
-        );
+        if (etagMatchesHeader(c.req.header("if-none-match"), result.etag)) {
+            return c.body(null, 304, headers);
+        }
+        return c.body(result.json, 200, { ...headers, "content-type": "application/json" });
     });
 
     return app;

@@ -1,8 +1,10 @@
+import { clearPublicL1Cache } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
     artifacts,
     channels,
     jobs,
+    manifestPublications,
     releasePreparations,
     releases,
     signingKeys,
@@ -25,7 +27,7 @@ import { createSigningKey } from "@/modules/signing/service";
 import { createPublicApp } from "@/server/public-app";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { generateKeyPairSync } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { processPrepareManifest } from "../../worker/processors/prepare-manifest";
 
 import {
@@ -295,6 +297,36 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
         expect(parsed.asset.releasedAt).toBeTruthy();
         expect(parsed.asset.sha256).toBe("a".repeat(64));
 
+        const expiresAt = Date.now() + 30_000;
+        await db.update(manifestPublications)
+            .set({ expiresAt: new Date(expiresAt) })
+            .where(eq(manifestPublications.id, publicationId));
+        clearPublicL1Cache();
+        const url = "/v3/publish-org/publish-project/updates/stable?platform=windows&arch=x64&package_format=portable";
+        const conditional = { headers: { "If-None-Match": publicResponse.headers.get("etag")! } };
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(expiresAt - 2_500);
+            const current = await publicApp.request(url, conditional);
+            expect(current.status).toBe(304);
+            expect(current.headers.get("cache-control")).toBe("public, max-age=2, must-revalidate");
+            vi.setSystemTime(expiresAt);
+            const expired = await publicApp.request(url, conditional);
+            expect(expired.status).toBe(503);
+            expect(expired.headers.get("cache-control")).toBe("no-store");
+            expect(await expired.json()).toMatchObject({ code: "MANIFEST_EXPIRED" });
+            const historical = await publicApp.request(
+                `/v3/publish-org/publish-project/manifests/${publicManifest.sha256}.json`,
+            );
+            expect(historical.status).toBe(200);
+        } finally {
+            vi.useRealTimers();
+            await db.update(manifestPublications)
+                .set({ expiresAt: new Date(publicManifest.expiresAt) })
+                .where(eq(manifestPublications.id, publicationId));
+            clearPublicL1Cache();
+        }
+
         const renewed = await renewManifestPublication(
             OWNER,
             ORG_ID,
@@ -313,6 +345,9 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
             packageFormat: "portable",
         });
         expect(afterRenew.sha256).not.toBe(publicManifest.sha256);
+        const refreshed = await publicApp.request(url, conditional);
+        expect(refreshed.status).toBe(200);
+        expect(refreshed.headers.get("etag")).toBe(`"${afterRenew.sha256}"`);
 
         const pause = await createPausePreparation(OWNER, ORG_ID, PROJECT_ID, prep.channelId, null);
         await runPrepareJob(pause.id);
@@ -332,6 +367,20 @@ describe.skipIf(!process.env.S3_ENDPOINT)("publishing integration", () => {
             { pausePreparationId: pause.id, reason: "test pause" },
             null,
         );
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(Date.parse(renewed.expiresAt) + 1);
+            await expect(withdrawDeployment(
+                OWNER,
+                ORG_ID,
+                PROJECT_ID,
+                pause.deploymentId,
+                { replacementDeploymentId: deployment.id, reason: "expired replacement" },
+                null,
+            )).rejects.toMatchObject({ code: "MANIFEST_EXPIRED" });
+        } finally {
+            vi.useRealTimers();
+        }
         const paused = await getPublicManifest({
             org: "publish-org",
             project: "publish-project",

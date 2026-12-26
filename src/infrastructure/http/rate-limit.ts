@@ -19,7 +19,10 @@ end
 return current
 `;
 
-const localBuckets = new Map<string, LocalBucket>();
+const globalForRateLimit = globalThis as typeof globalThis & {
+    __betterApiv3RateLimits?: Map<string, LocalBucket>;
+};
+const localBuckets = globalForRateLimit.__betterApiv3RateLimits ??= new Map<string, LocalBucket>();
 
 function isRateLimitEnabled(): boolean {
     const env = getEnv();
@@ -37,7 +40,7 @@ function normalizeIp(raw: string | null | undefined): string | null {
             : null;
 }
 
-function clientIp(c: Context): string {
+function clientIp(c: Context<AppEnv>): string {
     const cfIp = normalizeIp(c.req.header("cf-connecting-ip"));
     if (cfIp) {
         return cfIp;
@@ -59,7 +62,7 @@ function clientIp(c: Context): string {
             return rightmost;
         }
     }
-    return "unknown";
+    return normalizeIp(c.env?.remoteAddress) ?? "unknown";
 }
 
 export async function consumeRateLimit(input: {

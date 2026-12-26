@@ -42,8 +42,10 @@ export async function getPublicManifest(input: {
 
     const { value, stale } = await getOrLoadCached({
         kind: "manifest_pointer",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 60,
+        isUsable: (entry) => entry.expiresAt > Date.now(),
         loader: async () => {
             const db = getDb();
             const projectRow = await getPublicProjectBySlugs(db, input.org, input.project);
@@ -90,13 +92,21 @@ export async function getPublicManifest(input: {
             if (!pointer || pointer.publication.state !== "verified") {
                 throw ApiError.notFound("NO_DEPLOYMENT", "当前频道没有可用部署");
             }
+            const expiresAt = pointer.publication.expiresAt.getTime();
+            if (expiresAt <= Date.now()) {
+                throw ApiError.unavailable("MANIFEST_EXPIRED", "更新清单已过期，请稍后重试");
+            }
             let bytes: Uint8Array;
             try {
-                bytes = await readObjectBytes({ key: pointer.publication.objectKey });
+                bytes = await readObjectBytes({
+                    key: pointer.publication.objectKey,
+                    abortSignal: AbortSignal.timeout(5_000),
+                });
             } catch {
                 throw ApiError.unavailable("MANIFEST_UNAVAILABLE", "清单对象暂时不可用");
             }
             return {
+                expiresAt,
                 id: pointer.publication.id,
                 sha256: pointer.publication.sha256,
                 objectKey: pointer.publication.objectKey,
@@ -106,10 +116,14 @@ export async function getPublicManifest(input: {
     });
 
     return {
+        expiresAt: value.expiresAt,
         id: value.id,
         sha256: value.sha256,
         objectKey: value.objectKey,
-        bytes: new Uint8Array(Buffer.from(value.bytesBase64, "base64")),
+        get bytes() {
+            const bytes = Buffer.from(value.bytesBase64, "base64");
+            return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        },
         stale,
     };
 }
@@ -167,7 +181,10 @@ export async function getPublicManifestObject(input: {
                 };
             }
             try {
-                const bytes = await readObjectBytes({ key: publication.objectKey });
+                const bytes = await readObjectBytes({
+                    key: publication.objectKey,
+                    abortSignal: AbortSignal.timeout(5_000),
+                });
                 return {
                     bytesBase64: Buffer.from(bytes).toString("base64"),
                     contentType: "application/json",
@@ -179,7 +196,7 @@ export async function getPublicManifestObject(input: {
     });
 
     return {
-        bytes: new Uint8Array(Buffer.from(value.bytesBase64, "base64")),
+        bytes: Buffer.from(value.bytesBase64, "base64"),
         contentType: value.contentType,
         stale,
     };
@@ -201,6 +218,7 @@ export async function getPublicReleaseNotes(input: {
 
     const { value, stale } = await getOrLoadCached({
         kind: "release_notes",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 60,
         loader: async () => {

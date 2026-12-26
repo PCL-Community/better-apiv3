@@ -15,29 +15,28 @@ const securityHeaders = [
         value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
     },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-    ...(
-        isProduction
-            ? [
-                {
-                    key: "Strict-Transport-Security",
-                    value: "max-age=31536000; includeSubDomains",
-                },
-            ]
-            : []
-    ),
+];
+
+export const productionSecurityHeaders = [
+    ...securityHeaders,
+    {
+        key: "Strict-Transport-Security",
+        value: "max-age=31536000; includeSubDomains",
+    },
 ];
 
 const nextConfig: NextConfig = {
     cacheComponents: false,
     distDir: process.env.NEXT_DIST_DIR ?? ".next",
-    output: "standalone",
     poweredByHeader: false,
     serverExternalPackages: ["pg", "pino", "pino-pretty"],
     async headers() {
         return [
             {
                 source: "/(.*)",
-                headers: securityHeaders,
+                headers: isProduction
+                    ? productionSecurityHeaders
+                    : securityHeaders,
             },
             {
                 source: "/admin/:path*",

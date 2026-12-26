@@ -1,8 +1,12 @@
+import { getDb } from "@/infrastructure/db";
+import { jobs } from "@/infrastructure/db/schema";
+import { enqueueMirrorSync } from "@/modules/mirrors/sync";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
 import {
     addMember,
+    addMirror,
     createOrganization,
     createProject,
     createUser,
@@ -36,6 +40,20 @@ describe("storage mirrors API", () => {
     beforeEach(async () => {
         await truncateAll();
         await seed();
+    });
+
+    it("queues only new enabled mirrors when a sync is repeated", async () => {
+        const project = await createProject({ organizationId: ORG_ID, slug: "mirror-sync" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const first = await addMirror({ ...scope, name: "first" });
+        await addMirror({ ...scope, name: "disabled", enabled: false });
+        const object = { ...scope, objectKey: "test.bin", objectSize: 8, objectSha256: "a".repeat(64) };
+        const db = getDb();
+        await enqueueMirrorSync(db, object);
+        const second = await addMirror({ ...scope, name: "second" });
+        await enqueueMirrorSync(db, object);
+        const rows = await db.select({ payload: jobs.payload }).from(jobs);
+        expect(rows.map((row) => row.payload.mirrorId).sort()).toEqual([first.id, second.id].sort());
     });
 
     it("rejects a non-HTTPS public base URL", async () => {

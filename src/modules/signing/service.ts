@@ -246,7 +246,7 @@ export async function getActiveSigningKeys(
     usage: "manifest" | "sparkle_feed" = "manifest",
 ): Promise<Array<{ scheme: ManifestScheme; keyId: string; publicKeyDer: string }>> {
     const rows = await getDb()
-        .select({
+        .selectDistinctOn([signingKeys.scheme], {
             scheme: signingKeys.scheme,
             keyId: signingKeys.keyId,
             publicKeyDer: signingKeys.publicKeyDer,
@@ -259,20 +259,8 @@ export async function getActiveSigningKeys(
                 eq(signingKeys.state, "active"),
             ),
         )
-        .orderBy(desc(signingKeys.createdAt));
-    const selected = new Map<
-        ManifestScheme,
-        {
-            scheme: ManifestScheme;
-            keyId: string;
-            publicKeyDer: string;
-        }
-    >();
-    for (const row of rows) {
-        const scheme = row.scheme as ManifestScheme;
-        if (!selected.has(scheme)) {
-            selected.set(scheme, { ...row, scheme });
-        }
-    }
-    return Array.from(selected.values());
+        .orderBy(signingKeys.scheme, desc(signingKeys.createdAt), desc(signingKeys.id));
+    return rows.map((row) => (
+        { ...row, scheme: row.scheme as ManifestScheme }
+    ));
 }

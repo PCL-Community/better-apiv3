@@ -4,7 +4,15 @@ import { EmptyState } from "@/components/admin/empty-state";
 import type { Column, UniqueRow } from "@primer/react/experimental";
 import { DataTable, Table } from "@primer/react/experimental";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { useId, useSyncExternalStore } from "react";
+
+const cardBreakpoint = "(max-width: 768px)";
+
+function subscribeToLayout(onChange: () => void) {
+    const query = window.matchMedia(cardBreakpoint);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+}
 
 export function AdminDataTable<T extends UniqueRow>(
     {
@@ -29,6 +37,14 @@ export function AdminDataTable<T extends UniqueRow>(
 ) {
     const t = useTranslations("Common");
     const titleId = useId();
+    const cards = useSyncExternalStore(
+        subscribeToLayout,
+        () => window.matchMedia(cardBreakpoint).matches,
+        () => false,
+    );
+    const titleColumn = columns.find((column) => column.rowHeader);
+    const fields = columns.filter((column) => column.header && column !== titleColumn);
+    const actionColumns = columns.filter((column) => !column.header && column !== titleColumn);
 
     return (
         <Table.Container>
@@ -52,8 +68,8 @@ export function AdminDataTable<T extends UniqueRow>(
                         )} />
                     </div>
                 )
-                : (
-                    <>
+                : !cards
+                    ? (
                         <div className="admin-table-desktop"
                              style={{ gridArea: "table", width: "100%" }}>
                             <DataTable
@@ -71,19 +87,17 @@ export function AdminDataTable<T extends UniqueRow>(
                                 )}
                             />
                         </div>
+                    )
+                    : (
                         <div
                             className="admin-table-cards"
                             data-testid="admin-table-cards"
                             style={{ gridArea: "table", width: "100%" }}
                         >
-                            {data.map((row, rowIndex) => {
+                            {data.map((row) => {
                                 const rowKey = getRowId
                                     ? getRowId(row)
-                                    : rowIndex;
-                                const titleColumn = columns.find((column) => column.rowHeader);
-                                const actionColumns = columns.filter(
-                                    (column) => !column.header && column.id !== titleColumn?.id,
-                                );
+                                    : row.id;
                                 const renderCell = (column: Column<T>) => column.renderCell?.(row)
                                                                           ?? null;
                                 return (
@@ -94,24 +108,21 @@ export function AdminDataTable<T extends UniqueRow>(
                                                     titleColumn)}</div>
                                             )
                                             : null}
-                                        {columns
-                                            .filter((column) => column.header && column.id
-                                                                !== titleColumn?.id)
-                                            .map((column, columnIndex) => (
-                                                <div
-                                                    className="admin-table-card-field"
-                                                    key={column.id ?? `field-${columnIndex}`}
-                                                >
-                                                    <div className="admin-table-card-label">
-                                                        {typeof column.header === "string"
-                                                            ? column.header
-                                                            : null}
-                                                    </div>
-                                                    <div
-                                                        className="admin-table-card-value">{renderCell(
-                                                        column)}</div>
+                                        {fields.map((column, columnIndex) => (
+                                            <div
+                                                className="admin-table-card-field"
+                                                key={column.id ?? `field-${columnIndex}`}
+                                            >
+                                                <div className="admin-table-card-label">
+                                                    {typeof column.header === "string"
+                                                        ? column.header
+                                                        : null}
                                                 </div>
-                                            ))}
+                                                <div
+                                                    className="admin-table-card-value">{renderCell(
+                                                    column)}</div>
+                                            </div>
+                                        ))}
                                         {actionColumns.length > 0
                                             ? (
                                                 <div className="admin-table-card-actions">
@@ -128,8 +139,7 @@ export function AdminDataTable<T extends UniqueRow>(
                                 );
                             })}
                         </div>
-                    </>
-                )}
+                    )}
         </Table.Container>
     );
 }

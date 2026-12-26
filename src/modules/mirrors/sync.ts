@@ -40,7 +40,7 @@ export async function enqueueMirrorSync(
     },
 ): Promise<void> {
     const mirrors = await executor
-        .select()
+        .select({ id: storageMirrors.id })
         .from(storageMirrors)
         .where(
             and(
@@ -48,29 +48,31 @@ export async function enqueueMirrorSync(
                 eq(storageMirrors.enabled, true),
             ),
         );
-    for (const mirror of mirrors) {
-        const [state] = await executor
-            .insert(objectMirrorStates)
-            .values({
+    if (mirrors.length === 0) {
+        return;
+    }
+    const states = await executor
+        .insert(objectMirrorStates)
+        .values(mirrors.map((mirror) => (
+            {
                 objectKey: input.objectKey,
                 mirrorId: mirror.id,
                 organizationId: input.organizationId,
                 projectId: input.projectId,
                 objectSize: input.objectSize,
                 objectSha256: input.objectSha256,
-            })
-            .onConflictDoNothing()
-            .returning();
-        if (!state) {
-            continue;
-        }
+            }
+        )))
+        .onConflictDoNothing()
+        .returning({ mirrorId: objectMirrorStates.mirrorId });
+    for (const { mirrorId } of states) {
         await createJob(executor, {
             organizationId: input.organizationId,
             projectId: input.projectId,
             kind: "mirror_object",
             payload: {
                 objectKey: input.objectKey,
-                mirrorId: mirror.id,
+                mirrorId,
                 objectSize: input.objectSize,
                 objectSha256: input.objectSha256,
             },

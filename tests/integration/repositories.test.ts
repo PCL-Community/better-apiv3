@@ -3,6 +3,7 @@ import { getDb } from "@/infrastructure/db";
 import { jobs, releases, repoPackages, repoPublications } from "@/infrastructure/db/schema";
 import { encodeOpenPgpArmor, inspectOpenPgpPublicKey } from "@/infrastructure/signing/openpgp";
 import { repoPackageKey } from "@/infrastructure/storage/keys";
+import * as storage from "@/infrastructure/storage/s3";
 import { getStagingBucket, putObject } from "@/infrastructure/storage/s3";
 import { createJob } from "@/modules/jobs/service";
 import {
@@ -15,12 +16,14 @@ import {
     upsertRepoConfig,
 } from "@/modules/repositories/service";
 import { createSigningKey } from "@/modules/signing/service";
+import { cleanupOrphanStagingObjects } from "@/modules/uploads/service";
 import { createPublicApp } from "@/server/public-app";
 import { and, desc, eq } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { processBuildRepoSnapshot } from "../../worker/processors/build-repo-snapshot";
+import { cleanupRetiredRepoObjects } from "../../worker/processors/maintenance";
 import { processVerifyRepoPackage } from "../../worker/processors/verify-repo-package";
 import {
     addChannel,
@@ -333,6 +336,61 @@ function buildInRelease(releaseBytes: Uint8Array): string {
 describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () => {
     beforeEach(async () => {
         await truncateAll();
+    });
+
+    it("keeps old staging objects while package verification is queued", async () => {
+        const { aptTarget, releaseId } = await seedRepoProject();
+        const pkg = await createRepoPackage(OWNER, ORG_ID, PROJECT_ID, {
+            releaseId,
+            targetId: aptTarget.id,
+            fileName: "demo_1.2.3_amd64.deb",
+            size: 8,
+            sha256: "a".repeat(64),
+        }, null);
+        const stagingKey = "_staging/queued";
+        await getDb().update(repoPackages).set({ state: "verifying", stagingKey })
+            .where(eq(repoPackages.id, pkg.id));
+        const list = vi.spyOn(storage, "listObjects").mockResolvedValueOnce([
+            { key: stagingKey, lastModified: new Date(0), size: 8 },
+            { key: "_staging/orphan", lastModified: new Date(0), size: 8 },
+        ]);
+        const remove = vi.spyOn(storage, "deleteObject").mockResolvedValue(undefined);
+        try {
+            expect(await cleanupOrphanStagingObjects()).toBe(1);
+            expect(remove).toHaveBeenCalledExactlyOnceWith({
+                bucket: storage.getStagingBucket(), key: "_staging/orphan",
+            });
+        } finally {
+            list.mockRestore();
+            remove.mockRestore();
+        }
+    });
+
+    it("retains a retired package for retry if object deletion fails", async () => {
+        const { rpmTarget, releaseId } = await seedRepoProject();
+        const id = await seedVerifiedRpm({
+            releaseId,
+            targetId: rpmTarget.id,
+            fileName: "cleanup.rpm",
+            bytes: Buffer.from(randomUUID()),
+        });
+        const [retired] = await getDb().update(repoPackages)
+            .set({ state: "retired", deleteAfterAt: new Date(0) })
+            .where(eq(repoPackages.id, id))
+            .returning();
+        const remove = vi.spyOn(
+            storage,
+            "deleteObject",
+        ).mockRejectedValueOnce(new Error("offline"));
+        try {
+            expect(await cleanupRetiredRepoObjects()).toMatchObject({ packagesCleaned: 0 });
+            expect(remove).toHaveBeenCalledWith({
+                bucket: storage.getStorageBucket(), key: retired!.objectKey,
+            });
+        } finally {
+            remove.mockRestore();
+        }
+        expect(await cleanupRetiredRepoObjects()).toMatchObject({ packagesCleaned: 1 });
     });
 
     it(

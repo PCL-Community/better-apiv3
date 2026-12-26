@@ -23,6 +23,24 @@ export class ApiClientError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const deadline = new AbortController();
+    const signal = init.signal
+        ? AbortSignal.any([init.signal, deadline.signal])
+        : deadline.signal;
+    const timer = setTimeout(() => deadline.abort(), 30_000);
+    try {
+        return await requestJson<T>(path, { ...init, signal });
+    } catch (error) {
+        if (signal.aborted && signal.reason === deadline.signal.reason) {
+            throw new ApiClientError(408, "REQUEST_TIMEOUT", "Request timed out");
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     const headers = new Headers(init.headers);
     if (init.body !== undefined && !headers.has("content-type")) {
         headers.set("content-type", "application/json");
@@ -41,6 +59,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
                 await response.json()
             ) as ApiProblem;
         } catch {
+            init.signal?.throwIfAborted();
             problem = undefined;
         }
 

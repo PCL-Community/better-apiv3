@@ -88,6 +88,7 @@ async function resolveActiveRepoPointer(input: {
     const cacheKey = `pub:repo:${input.org}:${input.project}:${input.channel}:${ns}:${input.format}:${input.repoArchKey}`;
     return getOrLoadCached<CachedRepoPointerMeta>({
         kind: `repo_${input.format}_pointer`,
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 30,
         loader: async () => {
@@ -299,6 +300,7 @@ export async function getPublicAptByHash(input: {
     const cacheKey = `pub:repo:${input.org}:${input.project}:${input.channel}:${ns}:apt:by-hash:${input.component}:${input.arch}:${input.sha256}`;
     const meta = await getOrLoadCached<CachedRepoFileMeta>({
         kind: "repo_apt_by_hash",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 300,
         loader: async () => {
@@ -408,6 +410,7 @@ export async function getPublicRpmRepodataFile(input: {
     const cacheKey = `pub:repo:${input.org}:${input.project}:${input.channel}:${ns}:rpm:${input.arch}:repodata:${input.fileName}`;
     const meta = await getOrLoadCached<CachedRepoFileMeta>({
         kind: "repo_rpm_repodata",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 300,
         loader: async () => {

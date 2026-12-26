@@ -834,6 +834,9 @@
                             }
                         }
                     },
+                    "304": {
+                        "description": "内容未变更"
+                    },
                     "400": {
                         "description": "请求参数不合法",
                         "content": {
@@ -945,6 +948,9 @@
                                 }
                             }
                         }
+                    },
+                    "304": {
+                        "description": "内容未变更"
                     },
                     "400": {
                         "description": "请求参数不合法",
@@ -1107,6 +1113,9 @@
                                 }
                             }
                         }
+                    },
+                    "304": {
+                        "description": "内容未变更"
                     },
                     "400": {
                         "description": "请求参数不合法",
@@ -3246,6 +3255,9 @@
                             }
                         }
                     },
+                    "304": {
+                        "description": "内容未变更"
+                    },
                     "400": {
                         "description": "请求参数不合法",
                         "content": {
@@ -3367,6 +3379,9 @@
                             }
                         }
                     },
+                    "304": {
+                        "description": "内容未变更"
+                    },
                     "400": {
                         "description": "请求参数不合法",
                         "content": {
@@ -3469,6 +3484,9 @@
                                 }
                             }
                         }
+                    },
+                    "304": {
+                        "description": "内容未变更"
                     },
                     "400": {
                         "description": "请求参数不合法",
@@ -3635,6 +3653,16 @@
                     },
                     "409": {
                         "description": "状态冲突",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "心跳请求体超过 8 KiB",
                         "content": {
                             "application/problem+json": {
                                 "schema": {

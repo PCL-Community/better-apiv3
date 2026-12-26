@@ -30,7 +30,7 @@ multilingual announcements, lobby status services, and cryptographically signed 
 
 ## Tech Stack
 
-- **Web & Admin UI**: Next.js 16.5 (App Router, standalone output), React 19, TypeScript 5.9, Primer
+- **Web & Admin UI**: Next.js 16.5 (App Router), React 19, TypeScript 5.9, Primer
   React & Primer Primitives
 - **API & Validation**: Hono 4, `@hono/zod-openapi`, Zod 4, Scalar API Reference (OpenAPI 3.1)
 - **Data & Queue**: PostgreSQL 18, Drizzle ORM, Redis, BullMQ
@@ -117,12 +117,19 @@ through `bootstrap:owner` and recorded in the audit log.
 
 Production container definitions and operational assets are included in the repository:
 
-- **Container images**: `Dockerfile` (Next.js standalone web server) and `Dockerfile.worker` (BullMQ
-  job worker)
+- **Container images**: `Dockerfile` (Node.js web server for Next.js and Hono) and
+  `Dockerfile.worker` (BullMQ job worker)
 - **Compose reference**: `compose.prod.example.yaml`
 - **Database hardening**: `infra/postgres/prod-roles.sql` (least-privilege `apiv3_app` runtime role
   separated from `apiv3_migrator`)
 - **Observability**: `infra/observability/` (Prometheus scrape/alert rules and Grafana dashboards)
+
+The production web server uses one Node.js process and one port. Run `bun run build`then
+`bun run start` to use the same entry point as the web image. Hono handles canonical `GET` and
+`HEAD` requests under `/v3/` directly. Next.js handles the admin UI, authentication, writes and
+other requests. Development uses the Next.js route handler for all public API calls.
+
+See [load testing](tests/load/README.md) for the 300-user public read scenario.
 
 ### Operational Runbooks
 
@@ -208,7 +215,7 @@ and a 64-byte salt. Never commit private keys to version control.
 | Command                                          | Description                                               |
 |--------------------------------------------------|-----------------------------------------------------------|
 | `bun run dev`                                    | Start the Next.js development server                      |
-| `bun run build` / `start`                        | Build and run the production Next.js server               |
+| `bun run build` / `start`                        | Build and run the production web server                   |
 | `bun run worker`                                 | Start the BullMQ background worker in development         |
 | `bun run worker:build` / `worker:start`          | Bundle and run the production worker                      |
 | `bun run typecheck`                              | Run TypeScript type checking (`tsc --noEmit`)             |

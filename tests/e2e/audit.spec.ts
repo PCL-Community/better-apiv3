@@ -339,6 +339,17 @@ test("topbar fits narrow viewports", async ({ page }) => {
                 }
             ));
             expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.innerWidth);
+            const brand = page.getByRole("link", { name: "apiv3", exact: true });
+            await expect(brand).toBeVisible();
+            expect(await brand.evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
+            const switcher = page.getByRole("button", { name: "切换组织" });
+            expect(
+                await switcher.evaluate((button) => button.scrollWidth <= button.clientWidth),
+            ).toBe(true);
+            const language = page.getByRole("button", { name: "切换界面语言" });
+            const orgRight = await switcher.evaluate((button) => button.getBoundingClientRect().right);
+            const langLeft = await language.evaluate((button) => button.getBoundingClientRect().left);
+            expect(orgRight).toBeLessThanOrEqual(langLeft);
             const topbar = await page.locator(".admin-topbar").boundingBox();
             expect(topbar).not.toBeNull();
             if (topbar) {

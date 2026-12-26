@@ -45,6 +45,29 @@ function storageUnavailable(): never {
     throw ApiError.unavailable("STORAGE_UNAVAILABLE", "对象存储暂时不可用");
 }
 
+async function describeUploadSession(session: typeof uploadSessions.$inferSelect) {
+    const env = getEnv();
+    return {
+        session: toSessionDto(session),
+        upload: {
+            mode: env.UPLOAD_MODE,
+            uploadId: session.multipartUploadId,
+            parts: session.multipartUploadId
+                ? await presignUploadParts({
+                    bucket: session.stagingBucket,
+                    key: session.stagingKey,
+                    uploadId: session.multipartUploadId,
+                    partNumbers: Array.from(
+                        { length: session.partCount },
+                        (_, index) => index + 1,
+                    ),
+                    expiresIn: env.UPLOAD_URL_TTL_SECONDS,
+                })
+                : [],
+        },
+    };
+}
+
 export async function createUploadSession(input: {
     userId: string;
     organizationId: string;
@@ -183,32 +206,14 @@ export async function createUploadSession(input: {
             await deleteObject({
                 bucket: expired.stagingBucket,
                 key: expired.stagingKey,
-            });
+            }).catch(() => undefined);
         }
     }
     if (active) {
         if (active.state === "completing") {
             throw ApiError.conflict("UPLOAD_IN_PROGRESS", "上传会话正在完成中，请稍后重试");
         }
-        return {
-            session: toSessionDto(active),
-            upload: {
-                mode: env.UPLOAD_MODE,
-                uploadId: active.multipartUploadId,
-                parts: active.multipartUploadId
-                    ? await presignUploadParts({
-                        bucket: active.stagingBucket,
-                        key: active.stagingKey,
-                        uploadId: active.multipartUploadId,
-                        partNumbers: Array.from(
-                            { length: active.partCount },
-                            (_, index) => index + 1,
-                        ),
-                        expiresIn: env.UPLOAD_URL_TTL_SECONDS,
-                    })
-                    : [],
-            },
-        };
+        return describeUploadSession(active);
     }
 
     const partCount = Math.max(1, Math.ceil(size / partSize));
@@ -236,13 +241,27 @@ export async function createUploadSession(input: {
 
     const [storageUsage] = await db
         .select({
-            bytes: sql<number>`coalesce(sum(${artifacts.verifiedSize}), 0)::bigint`,
+            bytes: sql<number>`coalesce(sum(
+            ${artifacts.verifiedSize}
+            ),
+            0
+            )
+            :
+            :
+            bigint`,
         })
         .from(artifacts)
         .where(and(eq(artifacts.projectId, input.projectId), eq(artifacts.state, "verified")));
     const [repoStorageUsage] = await db
         .select({
-            bytes: sql<number>`coalesce(sum(${repoPackages.verifiedSize}), 0)::bigint`,
+            bytes: sql<number>`coalesce(sum(
+            ${repoPackages.verifiedSize}
+            ),
+            0
+            )
+            :
+            :
+            bigint`,
         })
         .from(repoPackages)
         .where(and(
@@ -281,8 +300,9 @@ export async function createUploadSession(input: {
         }
     }
 
+    let created: typeof uploadSessions.$inferSelect;
     try {
-        const created = await db.transaction(async (tx) => {
+        created = await db.transaction(async (tx) => {
             const [session] = await tx
                 .insert(uploadSessions)
                 .values({
@@ -324,28 +344,6 @@ export async function createUploadSession(input: {
             });
             return session;
         });
-
-        getMetrics().uploadSessionsCreatedTotal.inc({ purpose });
-
-        return {
-            session: toSessionDto(created),
-            upload: {
-                mode: env.UPLOAD_MODE,
-                uploadId: created.multipartUploadId,
-                parts: created.multipartUploadId
-                    ? await presignUploadParts({
-                        bucket: created.stagingBucket,
-                        key: created.stagingKey,
-                        uploadId: created.multipartUploadId,
-                        partNumbers: Array.from(
-                            { length: created.partCount },
-                            (_, index) => index + 1,
-                        ),
-                        expiresIn: env.UPLOAD_URL_TTL_SECONDS,
-                    })
-                    : [],
-            },
-        };
     } catch (error) {
         if (multipartUploadId) {
             await abortMultipartUpload({
@@ -356,6 +354,8 @@ export async function createUploadSession(input: {
         }
         throw error;
     }
+    getMetrics().uploadSessionsCreatedTotal.inc({ purpose });
+    return describeUploadSession(created);
 }
 
 export async function getUploadSession(
@@ -738,27 +738,38 @@ export async function cleanupOrphanStagingObjects(
         return 0;
     }
     const db = getDb();
+    const keys = oldObjects.map((obj) => obj.key);
     const activeRows = await db
-        .select({ stagingKey: uploadSessions.stagingKey })
+        .select({ stagingKey: sql<string | null>`${uploadSessions.stagingKey}` })
         .from(uploadSessions)
-        .where(
-            and(
-                inArray(
-                    uploadSessions.stagingKey,
-                    oldObjects.map((obj) => obj.key),
-                ),
-                sql`${uploadSessions.state}
-                IN ('created', 'uploading', 'completing')`,
-            ),
-        );
+        .where(and(
+            inArray(uploadSessions.stagingKey, keys),
+            inArray(uploadSessions.state, ["created", "uploading", "completing"]),
+        ))
+        .unionAll(db.select({ stagingKey: artifacts.stagingKey }).from(artifacts)
+            .where(and(eq(artifacts.state, "verifying"), inArray(artifacts.stagingKey, keys))))
+        .unionAll(db.select({ stagingKey: deltaPatches.stagingKey }).from(deltaPatches)
+            .where(and(
+                eq(deltaPatches.state, "verifying"),
+                inArray(deltaPatches.stagingKey, keys),
+            )))
+        .unionAll(db.select({ stagingKey: repoPackages.stagingKey }).from(repoPackages)
+            .where(and(
+                eq(repoPackages.state, "verifying"),
+                inArray(repoPackages.stagingKey, keys),
+            )));
     const activeKeys = new Set(activeRows.map((row) => row.stagingKey));
     let removed = 0;
     for (const obj of oldObjects) {
         if (activeKeys.has(obj.key)) {
             continue;
         }
-        await deleteObject({ bucket: stagingBucket, key: obj.key });
-        removed += 1;
+        try {
+            await deleteObject({ bucket: stagingBucket, key: obj.key });
+            removed += 1;
+        } catch (error) {
+            getLogger().warn({ err: error }, "failed to delete orphan staging object");
+        }
     }
     return removed;
 }

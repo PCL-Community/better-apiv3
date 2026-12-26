@@ -99,39 +99,35 @@ export async function getJobById(db: Database, jobId: string): Promise<Job | nul
 export async function takeDispatchBatch(limit = 10): Promise<
     Array<{ jobId: string; generation: number }>
 > {
-    const db = getDb();
-    return db.transaction(async (tx) => {
-        const result = await tx.execute(sql`
-            SELECT d.job_id, d.dispatch_generation
-            FROM job_dispatches d
-                     JOIN jobs j ON j.id = d.job_id
-            WHERE d.next_dispatch_at <= now()
-              AND d.dispatched_at IS NULL
-              AND j.state = 'queued'
-            ORDER BY d.next_dispatch_at, d.job_id
-                LIMIT ${limit}
-                FOR
-            UPDATE OF d SKIP LOCKED
-        `);
-        const rows = result.rows as Array<{ job_id: string; dispatch_generation: number }>;
-        for (const row of rows) {
-            await tx
-                .update(jobDispatches)
-                .set({ dispatchedAt: new Date() })
-                .where(
-                    and(
-                        eq(jobDispatches.jobId, row.job_id),
-                        eq(jobDispatches.dispatchGeneration, row.dispatch_generation),
-                    ),
-                );
-        }
-        return rows.map((row) => (
-            {
-                jobId: row.job_id,
-                generation: row.dispatch_generation,
-            }
-        ));
-    });
+    const result = await getDb().execute(sql`
+        WITH due AS (SELECT d.job_id, d.dispatch_generation, d.next_dispatch_at
+                     FROM job_dispatches d
+                              JOIN jobs j ON j.id = d.job_id
+                     WHERE d.next_dispatch_at <= now()
+                       AND d.dispatched_at IS NULL
+                       AND j.state = 'queued'
+                       AND d.dispatch_generation = (SELECT max(latest.dispatch_generation)
+                                                    FROM job_dispatches latest
+                                                    WHERE latest.job_id = d.job_id)
+                     ORDER BY d.next_dispatch_at, d.job_id
+            LIMIT ${limit}
+            FOR
+        UPDATE OF d SKIP LOCKED
+            ), claimed AS (
+        UPDATE job_dispatches d
+        SET dispatched_at = now()
+        FROM due
+        WHERE d.job_id = due.job_id
+          AND d.dispatch_generation = due.dispatch_generation
+            RETURNING d.job_id
+            , d.dispatch_generation
+            , d.next_dispatch_at
+            )
+        SELECT job_id AS "jobId", dispatch_generation AS generation
+        FROM claimed
+        ORDER BY next_dispatch_at, job_id
+    `);
+    return result.rows as Array<{ jobId: string; generation: number }>;
 }
 
 export async function releaseDispatch(dispatch: {
@@ -157,7 +153,7 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
     const db = getDb();
     return db.transaction(async (tx) => {
         const result = await tx.execute(sql`
-            SELECT j.id, j.attempt, j.max_attempts
+            SELECT j.id, j.attempt, j.max_attempts, j.state, j.cancel_requested_at
             FROM jobs j
             WHERE (
                 j.state = 'running' AND j.lease_expires_at < now()
@@ -182,18 +178,49 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
             id: string;
             attempt: number;
             max_attempts: number;
+            state: JobState;
+            cancel_requested_at: Date | null;
         }>;
         let recovered = 0;
         for (const row of rows) {
-            if (row.attempt >= row.max_attempts) {
+            const cancelled = Boolean(row.cancel_requested_at);
+            const exhausted = row.attempt >= row.max_attempts;
+            if (row.state === "running") {
+                await tx.update(jobAttempts)
+                    .set({
+                        state: cancelled
+                            ? "cancelled"
+                            : exhausted
+                                ? "failed"
+                                : "retrying",
+                        finishedAt: new Date(),
+                        errorCode: cancelled
+                            ? null
+                            : "LEASE_EXPIRED",
+                    })
+                    .where(and(
+                        eq(jobAttempts.jobId, row.id),
+                        eq(jobAttempts.attempt, row.attempt),
+                    ));
+            }
+            if (cancelled || exhausted) {
                 await tx
                     .update(jobs)
                     .set({
-                        state: "failed",
+                        state: cancelled
+                            ? "cancelled"
+                            : "failed",
+                        stage: cancelled
+                            ? "cancelled"
+                            : undefined,
                         executionGeneration: sql`${jobs.executionGeneration}
                         + 1`,
-                        errorCode: "LEASE_EXPIRED",
-                        errorMessage: "任务租约过期且达到最大重试次数",
+                        errorCode: cancelled
+                            ? null
+                            : "LEASE_EXPIRED",
+                        errorMessage: cancelled
+                            ? null
+                            : "任务租约过期且达到最大重试次数",
                         leaseOwner: null,
                         leaseExpiresAt: null,
                         finishedAt: new Date(),
@@ -218,6 +245,7 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
                 .set({
                     state: "queued",
                     stage: null,
+                    progress: null,
                     executionGeneration: sql`${jobs.executionGeneration}
                     + 1`,
                     leaseOwner: null,
@@ -371,89 +399,68 @@ export async function updateJobProgress(input: {
     return result.length > 0;
 }
 
+async function finishJob(
+    input: { jobId: string; generation: number; result?: Record<string, unknown> },
+    state: "succeeded" | "cancelled",
+): Promise<boolean> {
+    const finishedAt = new Date();
+    const changed = await getDb().transaction(async (tx) => {
+        const [job] = await tx.update(jobs)
+            .set({
+                state,
+                stage: state === "succeeded"
+                    ? "done"
+                    : "cancelled",
+                progress: state === "succeeded"
+                    ? 100
+                    : undefined,
+                result: state === "succeeded"
+                    ? input.result ?? {}
+                    : null,
+                errorCode: null,
+                errorMessage: null,
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                finishedAt,
+                revision: sql`${jobs.revision}
+                + 1`,
+            })
+            .where(and(
+                eq(jobs.id, input.jobId),
+                eq(jobs.state, "running"),
+                eq(jobs.executionGeneration, input.generation),
+            ))
+            .returning({ attempt: jobs.attempt });
+        if (!job) {
+            return false;
+        }
+        await tx.update(jobAttempts)
+            .set({ state, finishedAt })
+            .where(and(
+                eq(jobAttempts.jobId, input.jobId),
+                eq(jobAttempts.attempt, job.attempt),
+            ));
+        return true;
+    });
+    if (changed) {
+        publishJobUpdate(input.jobId);
+    }
+    return changed;
+}
+
 export async function completeJob(input: {
     jobId: string;
     generation: number;
     result?: Record<string, unknown>;
 }): Promise<boolean> {
-    const db = getDb();
-    const result = await db
-        .update(jobs)
-        .set({
-            state: "succeeded",
-            stage: "done",
-            progress: 100,
-            result: input.result ?? {},
-            errorCode: null,
-            errorMessage: null,
-            leaseOwner: null,
-            leaseExpiresAt: null,
-            finishedAt: new Date(),
-            revision: sql`${jobs.revision}
-            + 1` as unknown as number,
-        })
-        .where(
-            and(
-                eq(jobs.id, input.jobId),
-                eq(jobs.state, "running"),
-                eq(jobs.executionGeneration, input.generation),
-            ),
-        )
-        .returning({ id: jobs.id, attempt: jobs.attempt });
-    if (result[0]) {
-        await db
-            .update(jobAttempts)
-            .set({ state: "succeeded", finishedAt: new Date() })
-            .where(
-                and(
-                    eq(jobAttempts.jobId, input.jobId),
-                    eq(jobAttempts.attempt, result[0].attempt),
-                ),
-            );
-        publishJobUpdate(input.jobId);
-    }
-    return result.length > 0;
+    return finishJob(input, "succeeded");
 }
 
 export async function markJobCancelled(input: {
     jobId: string;
     generation: number;
-}): Promise<void> {
-    const db = getDb();
-    const [job] = await db
-        .select({ attempt: jobs.attempt })
-        .from(jobs)
-        .where(eq(jobs.id, input.jobId))
-        .limit(1);
-    await db
-        .update(jobs)
-        .set({
-            state: "cancelled",
-            stage: "cancelled",
-            leaseOwner: null,
-            leaseExpiresAt: null,
-            finishedAt: new Date(),
-            revision: sql`${jobs.revision}
-            + 1`,
-        })
-        .where(
-            and(
-                eq(jobs.id, input.jobId),
-                eq(jobs.executionGeneration, input.generation),
-            ),
-        );
-    if (job) {
-        await db
-            .update(jobAttempts)
-            .set({ state: "cancelled", finishedAt: new Date() })
-            .where(
-                and(
-                    eq(jobAttempts.jobId, input.jobId),
-                    eq(jobAttempts.attempt, job.attempt),
-                ),
-            );
-    }
-    publishJobUpdate(input.jobId);
+}): Promise<boolean> {
+    return finishJob(input, "cancelled");
 }
 
 export async function failJob(input: {
@@ -462,23 +469,26 @@ export async function failJob(input: {
     errorCode: string;
     errorMessage: string;
     retryable: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
     const db = getDb();
-    await db.transaction(async (tx) => {
+    const changed = await db.transaction(async (tx) => {
         const [job] = await tx
             .select()
             .from(jobs)
             .where(
                 and(
                     eq(jobs.id, input.jobId),
+                    eq(jobs.state, "running"),
                     eq(jobs.executionGeneration, input.generation),
                 ),
             )
+            .for("update")
             .limit(1);
         if (!job) {
-            return;
+            return false;
         }
-        const shouldRetry = input.retryable && job.attempt < job.maxAttempts;
+        const cancelled = Boolean(job.cancelRequestedAt);
+        const shouldRetry = !cancelled && input.retryable && job.attempt < job.maxAttempts;
         if (shouldRetry) {
             const [latest] = await tx
                 .select({ generation: jobDispatches.dispatchGeneration })
@@ -514,9 +524,18 @@ export async function failJob(input: {
             await tx
                 .update(jobs)
                 .set({
-                    state: "failed",
-                    errorCode: input.errorCode,
-                    errorMessage: input.errorMessage,
+                    state: cancelled
+                        ? "cancelled"
+                        : "failed",
+                    stage: cancelled
+                        ? "cancelled"
+                        : undefined,
+                    errorCode: cancelled
+                        ? null
+                        : input.errorCode,
+                    errorMessage: cancelled
+                        ? null
+                        : input.errorMessage,
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     finishedAt: new Date(),
@@ -528,12 +547,18 @@ export async function failJob(input: {
         await tx
             .update(jobAttempts)
             .set({
-                state: shouldRetry
-                    ? "retrying"
-                    : "failed",
+                state: cancelled
+                    ? "cancelled"
+                    : shouldRetry
+                        ? "retrying"
+                        : "failed",
                 finishedAt: new Date(),
-                errorCode: input.errorCode,
-                errorMessage: input.errorMessage,
+                errorCode: cancelled
+                    ? null
+                    : input.errorCode,
+                errorMessage: cancelled
+                    ? null
+                    : input.errorMessage,
             })
             .where(
                 and(
@@ -541,8 +566,12 @@ export async function failJob(input: {
                     eq(jobAttempts.attempt, job.attempt),
                 ),
             );
+        return true;
     });
-    publishJobUpdate(input.jobId);
+    if (changed) {
+        publishJobUpdate(input.jobId);
+    }
+    return changed;
 }
 
 export async function cancelJob(input: {

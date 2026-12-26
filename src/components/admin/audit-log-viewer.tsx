@@ -23,13 +23,15 @@ function formatMetadataPreview(metadata: Record<string, unknown>): string {
         : serialized;
 }
 
-export function AuditLogViewer({
-                                   organizationId,
-                                   initialData,
-                               }: {
-    organizationId: string;
-    initialData: AuditLogListDto;
-}) {
+export function AuditLogViewer(
+    {
+        organizationId,
+        initialData,
+    }: {
+        organizationId: string;
+        initialData: AuditLogListDto;
+    },
+) {
     const t = useTranslations("Audit");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -38,6 +40,7 @@ export function AuditLogViewer({
     const [nextCursor, setNextCursor] = useState<string | null>(initialData.nextCursor);
     const [actionFilter, setActionFilter] = useState("");
     const [targetTypeFilter, setTargetTypeFilter] = useState("");
+    const [applied, setApplied] = useState({ action: "", targetType: "" });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -55,10 +58,14 @@ export function AuditLogViewer({
         try {
             const params = new URLSearchParams({ limit: "50" });
             const effectiveAction = (
-                options.action ?? actionFilter
+                options.append
+                    ? applied.action
+                    : options.action ?? actionFilter
             ).trim();
             const effectiveTargetType = (
-                options.targetType ?? targetTypeFilter
+                options.append
+                    ? applied.targetType
+                    : options.targetType ?? targetTypeFilter
             ).trim();
             if (effectiveAction) {
                 params.set("action", effectiveAction);
@@ -77,6 +84,7 @@ export function AuditLogViewer({
                     ? [...prev, ...data.items]
                     : data.items
             ));
+            setApplied({ action: effectiveAction, targetType: effectiveTargetType });
             setNextCursor(data.nextCursor);
         } catch (err) {
             setError(localizeApiError(err, tApiErrors, t("loadFailed")));
@@ -85,7 +93,8 @@ export function AuditLogViewer({
         }
     }
 
-    const hasFilters = Boolean(actionFilter.trim() || targetTypeFilter.trim());
+    const hasFilters = Boolean(actionFilter.trim() || targetTypeFilter.trim()
+                               || applied.action || applied.targetType);
 
     const columns: Array<Column<AuditLogItemDto>> = [
         {

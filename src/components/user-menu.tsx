@@ -26,7 +26,9 @@ export function UserMenu(
         }
         setPending(true);
         try {
-            const { error } = await authClient.signOut();
+            const { error } = await authClient.signOut({
+                fetchOptions: { signal: AbortSignal.timeout(30_000) },
+            });
             if (error) {
                 showFlash(error.message ?? t("signOutFailed"), "danger");
                 return;

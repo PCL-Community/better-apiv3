@@ -17,7 +17,7 @@ import {
 import { cleanupExpiredIdempotencyRecords } from "@/infrastructure/http/idempotency";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
-import { deleteObject, isStorageConfigured } from "@/infrastructure/storage/s3";
+import { deleteObject, getStorageBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { recordAuditSafe } from "@/modules/audit/service";
 import { retryDueMirrorStates, sampleVerifyMirrorStates } from "@/modules/mirrors/sync";
 import { cleanupExpiredSessions, cleanupOrphanStagingObjects } from "@/modules/uploads/service";
@@ -294,6 +294,7 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
     }
     const db = getDb();
     const now = new Date();
+    const bucket = getStorageBucket();
     let packagesCleaned = 0;
     let snapshotsCleaned = 0;
 
@@ -325,7 +326,12 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
             continue;
         }
         if (pkg.objectKey) {
-            await deleteObject({ key: pkg.objectKey }).catch(() => undefined);
+            try {
+                await deleteObject({ bucket, key: pkg.objectKey });
+            } catch (error) {
+                getLogger().warn({ err: error, packageId: pkg.id }, "failed to prune retired package");
+                continue;
+            }
         }
         await db
             .update(repoPackages)
@@ -367,8 +373,13 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
             .select({ objectKey: repoPublicationFiles.objectKey })
             .from(repoPublicationFiles)
             .where(eq(repoPublicationFiles.publicationId, pub.id));
-        for (const file of files) {
-            await deleteObject({ key: file.objectKey }).catch(() => undefined);
+        try {
+            for (const file of files) {
+                await deleteObject({ bucket, key: file.objectKey });
+            }
+        } catch (error) {
+            getLogger().warn({ err: error, publicationId: pub.id }, "failed to prune repo snapshot");
+            continue;
         }
         await db.delete(repoPublications).where(eq(repoPublications.id, pub.id));
         await recordAuditSafe(db, {

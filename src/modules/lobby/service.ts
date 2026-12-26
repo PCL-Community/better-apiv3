@@ -421,11 +421,6 @@ export async function recordHeartbeat(input: {
     }
 
     const store = getHeartbeatStore();
-    if (!(
-        await store.isAvailable()
-    )) {
-        throw ApiError.unavailable("HEARTBEAT_STORE_UNAVAILABLE", "心跳存储暂不可用");
-    }
 
     const redis = process.env.NODE_ENV === "test"
         ? null
@@ -440,6 +435,7 @@ export async function recordHeartbeat(input: {
             if (error instanceof ApiError) {
                 throw error;
             }
+            throw ApiError.unavailable("HEARTBEAT_STORE_UNAVAILABLE", "心跳存储暂不可用");
         }
     }
 
@@ -565,14 +561,6 @@ export async function getPublicLobbyStatus(
     }
 
     const store = getHeartbeatStore();
-    if (!(
-        await store.isAvailable()
-    )) {
-        return {
-            status: unknownLobbyStatus(services, "heartbeat_store_unavailable"),
-            cacheable: false,
-        };
-    }
 
     let heartbeats: Map<string, HeartbeatRecord>;
     try {

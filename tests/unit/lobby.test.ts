@@ -1,4 +1,6 @@
 import { aggregateLobbyStatus } from "@/modules/lobby/service";
+import { RedisHeartbeatStore } from "@/modules/lobby/stores";
+import type Redis from "ioredis";
 import { describe, expect, it } from "vitest";
 
 describe("aggregateLobbyStatus", () => {
@@ -41,4 +43,24 @@ describe("aggregateLobbyStatus", () => {
             "unknown",
         );
     });
+});
+
+it("isolates corrupt heartbeat entries without hiding healthy services", async () => {
+    const heartbeat = {
+        observedAt: "2026-03-01T12:00:00Z",
+        validUntil: "2026-03-01T12:01:00Z",
+        status: "operational",
+        reason: null,
+    };
+    const store = new RedisHeartbeatStore({
+        mget: async () => [
+            JSON.stringify(heartbeat),
+            JSON.stringify({ ...heartbeat, observedAt: "broken" }),
+            JSON.stringify({ ...heartbeat, status: "broken" }),
+            JSON.stringify({ ...heartbeat, validUntil: heartbeat.observedAt }),
+            "{",
+        ],
+    } as unknown as Redis);
+    const result = await store.getMany(["healthy", "date", "status", "range", "json"]);
+    expect([...result]).toEqual([["healthy", heartbeat]]);
 });

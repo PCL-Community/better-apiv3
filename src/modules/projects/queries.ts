@@ -43,8 +43,17 @@ export async function getPublicProjectBySlugs(db: Database, orgSlug: string, pro
 }
 
 export async function getProjectBySlugs(db: Database, orgSlug: string, projectSlug: string) {
-    const row = await getPublicProjectBySlugs(db, orgSlug, projectSlug);
-    return row?.project ?? null;
+    const [row] = await db
+        .select({ id: projects.id, defaultLocale: projects.defaultLocale })
+        .from(projects)
+        .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+        .where(and(
+            eq(organizations.slug, orgSlug),
+            eq(projects.slug, projectSlug),
+            eq(projects.visibility, "public"),
+        ))
+        .limit(1);
+    return row ?? null;
 }
 
 export async function listTargets(db: Database, projectId: string) {

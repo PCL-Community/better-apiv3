@@ -2,7 +2,7 @@ import {
     invalidateChannelManifestCache,
     invalidateReleaseNotesCache,
 } from "@/infrastructure/cache/public-cache";
-import { getDb } from "@/infrastructure/db";
+import { type Database, getDb } from "@/infrastructure/db";
 import {
     artifacts,
     channelManifestPointers,
@@ -78,6 +78,32 @@ async function invalidateProjectChannelCache(
 type PreparationRow = typeof releasePreparations.$inferSelect;
 type PublicationRow = typeof manifestPublications.$inferSelect;
 type DeploymentRow = typeof deployments.$inferSelect;
+
+async function setManifestPointers(
+    tx: Pick<Database, "insert">,
+    channelId: string,
+    publications: Pick<PublicationRow, "id" | "targetId">[],
+    now: Date,
+) {
+    await tx
+        .insert(channelManifestPointers)
+        .values(publications.map((publication) => (
+            {
+                channelId,
+                targetId: publication.targetId,
+                publicationId: publication.id,
+                updatedAt: now,
+            }
+        )))
+        .onConflictDoUpdate({
+            target: [channelManifestPointers.channelId, channelManifestPointers.targetId],
+            set: {
+                publicationId: sql`excluded
+                .
+                publication_id`, updatedAt: now,
+            },
+        });
+}
 
 function toPreparationDto(row: PreparationRow): PreparationDto {
     return {
@@ -879,7 +905,14 @@ export async function submitManifestSignatures(
                 const [counts] = await tx
                     .select({
                         preparedCount: sql<number>`count(*)::int`,
-                        verifiedCount: sql<number>`count(*) filter (where ${manifestPublications.state} = 'verified')::int`,
+                        verifiedCount: sql<number>`count(*) filter (where
+                        ${manifestPublications.state}
+                        =
+                        'verified'
+                        )
+                        :
+                        :
+                        int`,
                     })
                     .from(manifestPublications)
                     .where(eq(manifestPublications.preparationId, publication.preparationId));
@@ -1162,43 +1195,45 @@ export async function deployRelease(
                 }
             }
         }
-        for (const publication of publications) {
-            const [artifact] = await tx
-                .select()
-                .from(artifacts)
-                .where(and(
-                    eq(artifacts.releaseId, releaseId),
-                    eq(artifacts.targetId, publication.targetId),
-                ))
-                .limit(1);
-            if (!artifact?.objectKey) {
-                throw ApiError.conflict("ARTIFACT_MISSING", "清单缺少对应产物");
-            }
-            const requiredStates = await tx
-                .select({
-                    state: objectMirrorStates.state,
-                    mirrorName: storageMirrors.name,
-                })
-                .from(storageMirrors)
-                .leftJoin(
-                    objectMirrorStates,
-                    and(
-                        eq(objectMirrorStates.mirrorId, storageMirrors.id),
-                        eq(objectMirrorStates.objectKey, artifact.objectKey),
-                    ),
-                )
-                .where(and(
-                    eq(storageMirrors.projectId, projectId),
-                    eq(storageMirrors.required, true),
-                    eq(storageMirrors.enabled, true),
-                ));
-            const missing = requiredStates.find((item) => item.state !== "ready");
-            if (missing) {
-                throw ApiError.conflict(
-                    "MIRROR_NOT_READY",
-                    `必需镜像 ${missing.mirrorName} 还没有同步完成`,
-                );
-            }
+        const deployedTargetIds = publications.map((publication) => publication.targetId);
+        const releaseArtifacts = await tx
+            .select({ objectKey: artifacts.objectKey })
+            .from(artifacts)
+            .where(and(
+                eq(artifacts.releaseId, releaseId),
+                inArray(artifacts.targetId, deployedTargetIds),
+            ));
+        const objectKeys = releaseArtifacts.flatMap(({ objectKey }) => objectKey
+            ? [objectKey]
+            : []);
+        if (objectKeys.length !== deployedTargetIds.length) {
+            throw ApiError.conflict("ARTIFACT_MISSING", "清单缺少对应产物");
+        }
+        const [missing] = await tx
+            .select({ mirrorName: storageMirrors.name })
+            .from(storageMirrors)
+            .leftJoin(objectMirrorStates, and(
+                eq(objectMirrorStates.mirrorId, storageMirrors.id),
+                inArray(objectMirrorStates.objectKey, objectKeys),
+                eq(objectMirrorStates.state, "ready"),
+            ))
+            .where(and(
+                eq(storageMirrors.projectId, projectId),
+                eq(storageMirrors.required, true),
+                eq(storageMirrors.enabled, true),
+            ))
+            .groupBy(storageMirrors.id, storageMirrors.name)
+            .having(sql`count(
+            ${objectMirrorStates.objectKey}
+            )
+            <
+            ${new Set(objectKeys).size}`)
+            .limit(1);
+        if (missing) {
+            throw ApiError.conflict(
+                "MIRROR_NOT_READY",
+                `必需镜像 ${missing.mirrorName} 还没有同步完成`,
+            );
         }
 
         const [deployment] = await tx
@@ -1231,21 +1266,7 @@ export async function deployRelease(
                 updatedAt: now,
             })
             .where(eq(channels.id, channelId));
-        for (const publication of publications) {
-            await tx
-                .insert(channelManifestPointers)
-                .values({
-                    channelId,
-                    targetId: publication.targetId,
-                    publicationId: publication.id,
-                    updatedAt: now,
-                })
-                .onConflictDoUpdate({
-                    target: [channelManifestPointers.channelId, channelManifestPointers.targetId],
-                    set: { publicationId: publication.id, updatedAt: now },
-                });
-        }
-        const deployedTargetIds = publications.map((publication) => publication.targetId);
+        await setManifestPointers(tx, channelId, publications, now);
         await tx
             .delete(channelManifestPointers)
             .where(and(
@@ -1316,15 +1337,17 @@ export async function listCurrentChannelDeployments(
         if (!row.deploymentId || !row.createdAt || !row.kind || row.sequence === null) {
             return [];
         }
-        return [{
-            channelId: row.channelId,
-            deploymentId: row.deploymentId,
-            kind: row.kind,
-            sequence: row.sequence,
-            createdAt: row.createdAt.toISOString(),
-            releaseId: row.releaseId,
-            releaseVersion: row.releaseVersion,
-        }];
+        return [
+            {
+                channelId: row.channelId,
+                deploymentId: row.deploymentId,
+                kind: row.kind,
+                sequence: row.sequence,
+                createdAt: row.createdAt.toISOString(),
+                releaseId: row.releaseId,
+                releaseVersion: row.releaseVersion,
+            },
+        ];
     });
 }
 
@@ -1428,41 +1451,28 @@ export async function withdrawDeployment(
         let nextDeploymentId: string | null = null;
         let nextTargetIds: string[] = [];
         if (replacement) {
-            const replacementPublications = await tx
-                .select()
+            const publications = await tx
+                .selectDistinctOn([manifestPublications.targetId], {
+                    id: manifestPublications.id,
+                    targetId: manifestPublications.targetId,
+                    expiresAt: manifestPublications.expiresAt,
+                })
                 .from(manifestPublications)
                 .where(and(
                     eq(manifestPublications.deploymentId, replacement.id),
                     eq(manifestPublications.state, "verified"),
                 ))
-                .orderBy(desc(manifestPublications.publicationSequence));
-            const publicationsByTarget = new Map<string, PublicationRow>();
-            for (const publication of replacementPublications) {
-                if (!publicationsByTarget.has(publication.targetId)) {
-                    publicationsByTarget.set(publication.targetId, publication);
-                }
-            }
-            const publications = Array.from(publicationsByTarget.values());
+                .orderBy(
+                    manifestPublications.targetId,
+                    desc(manifestPublications.publicationSequence),
+                );
             if (publications.length === 0) {
                 throw ApiError.conflict("REPLACEMENT_NOT_READY", "替代部署清单不可用");
             }
-            for (const publication of publications) {
-                await tx
-                    .insert(channelManifestPointers)
-                    .values({
-                        channelId: deployment.channelId,
-                        targetId: publication.targetId,
-                        publicationId: publication.id,
-                        updatedAt: now,
-                    })
-                    .onConflictDoUpdate({
-                        target: [
-                            channelManifestPointers.channelId,
-                            channelManifestPointers.targetId,
-                        ],
-                        set: { publicationId: publication.id, updatedAt: now },
-                    });
+            if (publications.some((item) => item.expiresAt <= now)) {
+                throw ApiError.conflict("MANIFEST_EXPIRED", "替代部署清单已过期，请重新准备并签名");
             }
+            await setManifestPointers(tx, deployment.channelId, publications, now);
             nextTargetIds = publications.map((publication) => publication.targetId);
             nextDeploymentId = replacement.id;
         } else if (pausePrep) {
@@ -1496,27 +1506,11 @@ export async function withdrawDeployment(
             if (!pauseDeployment) {
                 throw new Error("Failed to create pause deployment");
             }
-            for (const publication of publications) {
-                await tx
-                    .update(manifestPublications)
-                    .set({ deploymentId: pauseDeployment.id, publishedAt: now })
-                    .where(eq(manifestPublications.id, publication.id));
-                await tx
-                    .insert(channelManifestPointers)
-                    .values({
-                        channelId: deployment.channelId,
-                        targetId: publication.targetId,
-                        publicationId: publication.id,
-                        updatedAt: now,
-                    })
-                    .onConflictDoUpdate({
-                        target: [
-                            channelManifestPointers.channelId,
-                            channelManifestPointers.targetId,
-                        ],
-                        set: { publicationId: publication.id, updatedAt: now },
-                    });
-            }
+            await tx
+                .update(manifestPublications)
+                .set({ deploymentId: pauseDeployment.id, publishedAt: now })
+                .where(inArray(manifestPublications.id, publications.map((item) => item.id)));
+            await setManifestPointers(tx, deployment.channelId, publications, now);
             nextTargetIds = publications.map((publication) => publication.targetId);
             await tx
                 .update(releasePreparations)

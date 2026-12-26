@@ -5,7 +5,7 @@ import {
     setHeartbeatStoreForTests,
 } from "@/modules/lobby/stores";
 import { createPublicApp } from "@/server/public-app";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
 import {
@@ -131,6 +131,26 @@ describe("lobby API", () => {
         expect(cached.status).toBe(304);
     });
 
+    it("bounds heartbeat bodies before JSON parsing with or without a declared length", async () => {
+        const app = createPublicApp();
+        const url = `/v3/${ORG_SLUG}/${PROJECT_SLUG}/lobby/services/auth/heartbeat`;
+        const send = (body: string, headers: Record<string, string>) => app.request(url, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...headers },
+            body,
+        });
+        const limit = 8192;
+        const body = " ".repeat(limit + 1);
+        expect((await send(body.slice(0, limit), {})).status).toBe(400);
+        const cases: Record<string, string>[] = [{}, { "content-length": String(limit + 1) }];
+        for (const headers of cases) {
+            const response = await send(body, headers);
+            expect(response.status).toBe(413);
+            expect(response.headers.get("cache-control")).toBe("no-store");
+            expect(await response.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+        }
+    });
+
     it("rejects a revoked credential", async () => {
         const { project, service } = await createFixture();
         const maintainerApp = createTestAdminApp(maintainerSession);
@@ -161,6 +181,31 @@ describe("lobby API", () => {
             },
         );
         expect(heartbeat.status).toBe(401);
+    });
+
+    it("does not let intermediaries reuse a heartbeat past its lifetime", async () => {
+        const { service } = await createFixture();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            await getHeartbeatStore().set(service.id, {
+                status: "unavailable",
+                reason: null,
+                observedAt: new Date().toISOString(),
+                validUntil: new Date(Date.now() + 2_900).toISOString(),
+            }, 60);
+            const url = `/v3/${ORG_SLUG}/${PROJECT_SLUG}/lobby/status`;
+            const app = createPublicApp();
+            const response = await app.request(url);
+            expect(response.headers.get("cache-control")).toBe("public, max-age=2, must-revalidate");
+            vi.setSystemTime(Date.now() + 2_900);
+            const after = await app.request(url, {
+                headers: { "If-None-Match": response.headers.get("etag")! },
+            });
+            expect(after.status).toBe(200);
+            expect(await after.json()).toMatchObject({ status: "unknown" });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("marks a stale heartbeat as unknown and maintenance overrides it", async () => {
@@ -238,9 +283,6 @@ describe("lobby API", () => {
                 throw new Error("unavailable");
             },
             async delete() {
-            },
-            async isAvailable() {
-                return false;
             },
         };
         setHeartbeatStoreForTests(unavailable);

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
 import {
@@ -184,6 +185,81 @@ describe("announcements API", () => {
                 await publish.json()
             ) as { code: string }
         ).code).toBe("DEFAULT_LOCALE_REQUIRED");
+    });
+
+    it(
+        "changes the public fallback immediately after the project default locale changes",
+        async () => {
+            const project = await createProjectFixture();
+            const app = (
+                await import("@/server/public-app")
+            ).createPublicApp();
+            const url = `/v3/${ORG_SLUG}/${PROJECT_SLUG}/announcements`;
+            const first = await app.request(url);
+            expect(await first.json()).toMatchObject({ requestedLocale: "zh-CN" });
+
+            const { updateProject } = await import("@/modules/projects/service");
+            await updateProject(MAINTAINER, ORG_ID, project.id, { defaultLocale: "en-US" }, null);
+            const next = await app.request(
+                url,
+                { headers: { "if-none-match": first.headers.get("etag")! } },
+            );
+            expect(next.status).toBe(200);
+            expect(await next.json()).toMatchObject({ requestedLocale: "en-US" });
+        },
+    );
+
+    it("revalidates cached lists and details at scheduled visibility boundaries", async () => {
+        const project = await createProjectFixture();
+        const startsAt = new Date("2026-05-01T12:00:00Z");
+        const endsAt = new Date("2026-05-01T12:00:20Z");
+        const announcement = await addAnnouncement({
+            organizationId: ORG_ID,
+            projectId: project.id,
+            state: "published",
+            publishedAt: new Date(startsAt.getTime() - 1000),
+            startsAt,
+            endsAt,
+        });
+        await addTranslation({ announcementId: announcement.id, locale: "zh-CN" });
+        const app = (
+            await import("@/server/public-app")
+        ).createPublicApp();
+        const url = `/v3/${ORG_SLUG}/${PROJECT_SLUG}/announcements`;
+        const detail = `${url}/${announcement.id}`;
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(startsAt.getTime() - 500);
+            const before = await app.request(url);
+            expect(before.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+            expect(await before.json()).toMatchObject({ items: [] });
+            expect((
+                await app.request(detail)
+            ).status).toBe(404);
+
+            vi.setSystemTime(startsAt);
+            const visible = await app.request(url, {
+                headers: { "if-none-match": before.headers.get("etag")! },
+            });
+            expect(visible.status).toBe(200);
+            expect(await visible.json()).toMatchObject({ items: [{ id: announcement.id }] });
+            const active = await app.request(detail);
+            expect(active.headers.get("cache-control")).toBe("public, max-age=20, must-revalidate");
+            const hash = createHash("sha256").update(await active.text()).digest("hex");
+            expect(active.headers.get("etag")).toBe(`"${hash}"`);
+
+            vi.setSystemTime(endsAt);
+            const requests = await Promise.all(Array.from({ length: 12 }, () => app.request(url)));
+            for (const response of requests) {
+                expect(await response.json()).toMatchObject({ items: [] });
+            }
+            expect((
+                await app.request(detail, { headers: { "if-none-match": `"${hash}"` } })
+            ).status)
+                .toBe(404);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("filters by scope, paginates stably, and returns ETag/304", async () => {

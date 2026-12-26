@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import type { JobResponse } from "@/modules/jobs/schemas";
 import { Button, Label, Text } from "@primer/react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 export function JobProgress(
     {
@@ -28,10 +28,8 @@ export function JobProgress(
     const { showFlash } = useFlash();
     const [job, setJob] = useState(initialJob);
     const [pending, setPending] = useState(false);
-    const [reconnectKey, setReconnectKey] = useState(0);
-    const terminalRef = useRef(
-        ["succeeded", "failed", "cancelled"].includes(initialJob.state),
-    );
+    const terminal = ["succeeded", "failed", "cancelled"].includes(job.state);
+    const notifyTerminal = useEffectEvent(() => onTerminal?.(job));
     const basePath = `/api/v3/organizations/${organizationId}/projects/${projectId}/jobs/${initialJob.id}`;
 
     const stateLabels: Record<string, string> = {
@@ -52,54 +50,55 @@ export function JobProgress(
     };
 
     useEffect(() => {
-        if (terminalRef.current) {
+        if (terminal) {
+            notifyTerminal();
             return;
         }
+        const controller = new AbortController();
+        const { signal } = controller;
+        let timer: number;
         const source = new EventSource(`${basePath}/events`);
-        const handleSnapshot = (event: MessageEvent) => {
-            let next: JobResponse;
+        function accept(next: JobResponse) {
+            if (!signal.aborted && next?.id === initialJob.id) {
+                setJob((current) => next.revision > current.revision ? next : current);
+            }
+        }
+        async function poll() {
             try {
-                next = JSON.parse(event.data) as JobResponse;
+                accept(await apiFetch<JobResponse>(basePath, { signal }));
             } catch {
-                return;
+                // A transient outage should not stop progress updates.
             }
-            setJob(next);
-            if (["succeeded", "failed", "cancelled"].includes(next.state)) {
-                terminalRef.current = true;
-                source.close();
-                onTerminal?.(next);
+            if (!signal.aborted) {
+                timer = window.setTimeout(poll, 3_000);
             }
-        };
-        source.addEventListener("snapshot", handleSnapshot as EventListener);
-        let interval: number | undefined;
-        source.onerror = () => {
+        }
+        function fallback() {
+            window.clearTimeout(timer);
+            source.onerror = null;
             source.close();
-            if (interval !== undefined || terminalRef.current) {
+            if (!signal.aborted) {
+                void poll();
+            }
+        }
+        source.addEventListener("snapshot", (event) => {
+            window.clearTimeout(timer);
+            try {
+                accept(JSON.parse(event.data));
+            } catch {
+                fallback();
                 return;
             }
-            interval = window.setInterval(async () => {
-                try {
-                    const next = await apiFetch<JobResponse>(basePath);
-                    setJob(next);
-                    if (["succeeded", "failed", "cancelled"].includes(next.state)) {
-                        terminalRef.current = true;
-                        if (interval !== undefined) {
-                            window.clearInterval(interval);
-                        }
-                        onTerminal?.(next);
-                    }
-                } catch {
-                    // keep polling while the job endpoint is temporarily unavailable
-                }
-            }, 3_000);
-        };
+            timer = window.setTimeout(fallback, 60_000);
+        });
+        source.onerror = fallback;
+        timer = window.setTimeout(fallback, 15_000);
         return () => {
+            controller.abort();
             source.close();
-            if (interval !== undefined) {
-                window.clearInterval(interval);
-            }
+            window.clearTimeout(timer);
         };
-    }, [basePath, onTerminal, reconnectKey]);
+    }, [basePath, initialJob.id, terminal]);
 
     async function act(action: "cancellations" | "retries") {
         if (pending) {
@@ -108,11 +107,7 @@ export function JobProgress(
         setPending(true);
         try {
             const next = await apiFetch<JobResponse>(`${basePath}/${action}`, { method: "POST" });
-            setJob(next);
-            if (action === "retries") {
-                terminalRef.current = false;
-                setReconnectKey((current) => current + 1);
-            }
+            setJob((current) => next.revision > current.revision ? next : current);
             showFlash(
                 action === "cancellations"
                     ? t("jobCancelRequestedFlash")
@@ -126,7 +121,6 @@ export function JobProgress(
         }
     }
 
-    const terminal = ["succeeded", "failed", "cancelled"].includes(job.state);
     return (
         <div
             style={{

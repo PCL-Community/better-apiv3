@@ -4,8 +4,8 @@
     "private": true,
     "scripts": {
         "dev": "next dev",
-        "build": "next build",
-        "start": "next start",
+        "build": "next build && bun build src/server/web.ts --target=node --packages external --outfile \"${NEXT_DIST_DIR:-.next}/web.mjs\"",
+        "start": "NODE_ENV=production node \"${NEXT_DIST_DIR:-.next}/web.mjs\"",
         "lint": "eslint .",
         "typecheck": "tsc --noEmit",
         "test": "vitest run",
@@ -36,6 +36,7 @@
     "dependencies": {
         "@aws-sdk/client-s3": "^3.1184.0",
         "@aws-sdk/s3-request-presigner": "^3.1184.0",
+        "@hono/node-server": "2.1.13",
         "@hono/vercel": "1.0.1",
         "@hono/zod-openapi": "1.6.3",
         "@primer/octicons-react": "^19.43.0",

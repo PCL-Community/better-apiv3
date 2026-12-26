@@ -23,11 +23,13 @@ export type UploadSessionResponse = {
 export async function sha256File(
     file: File,
     onProgress: (percent: number) => void,
+    signal?: AbortSignal,
 ): Promise<string> {
     const hasher = await createSHA256();
     const chunkSize = 8 * 1024 * 1024;
     let offset = 0;
     while (offset < file.size) {
+        signal?.throwIfAborted();
         const end = Math.min(file.size, offset + chunkSize);
         const buffer = await file.slice(offset, end).arrayBuffer();
         hasher.update(new Uint8Array(buffer));
@@ -37,6 +39,7 @@ export async function sha256File(
                               ) * 100));
         await new Promise((resolve) => setTimeout(resolve, 0));
     }
+    signal?.throwIfAborted();
     return hasher.digest("hex");
 }
 
@@ -46,14 +49,36 @@ export type UploadSessionErrorMessages = {
     missingStorageEtag: string;
 };
 
-export async function uploadSessionFile(input: {
+type UploadInput = {
     organizationId: string;
     projectId: string;
     session: UploadSessionResponse;
     file: File;
     onProgress: (percent: number) => void;
     errors?: UploadSessionErrorMessages;
-}): Promise<JobResponse> {
+    signal?: AbortSignal;
+};
+
+export async function uploadSessionFile(input: UploadInput): Promise<JobResponse> {
+    const controller = new AbortController();
+    const signal = input.signal
+        ? AbortSignal.any([controller.signal, input.signal])
+        : controller.signal;
+    try {
+        signal.throwIfAborted();
+        return await transfer(input, signal);
+    } catch (error) {
+        controller.abort();
+        const { organizationId, projectId, session } = input;
+        void apiFetch(
+            `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/aborts`,
+            { method: "POST" },
+        ).catch(() => undefined);
+        throw error;
+    }
+}
+
+async function transfer(input: UploadInput, signal: AbortSignal): Promise<JobResponse> {
     const { organizationId, projectId, session, file, onProgress, errors } = input;
     if (session.upload.mode === "server") {
         const url = `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/content`;
@@ -91,6 +116,10 @@ export async function uploadSessionFile(input: {
                     }
                 };
                 xhr.onerror = () => reject(new Error("Network error during upload"));
+                const abort = () => xhr.abort();
+                xhr.onabort = () => reject(signal.reason);
+                xhr.onloadend = () => signal.removeEventListener("abort", abort);
+                signal.addEventListener("abort", abort, { once: true });
                 xhr.send(file);
             });
             return completed.job;
@@ -100,6 +129,7 @@ export async function uploadSessionFile(input: {
             credentials: "same-origin",
             headers: { "content-type": "application/octet-stream" },
             body: file,
+            signal,
         });
         if (!response.ok) {
             throw new Error(await readError(response));
@@ -120,6 +150,7 @@ export async function uploadSessionFile(input: {
         { length: Math.min(concurrency, session.partCount) },
         async () => {
             while (true) {
+                signal.throwIfAborted();
                 const index = nextPart++;
                 if (index >= session.partCount) {
                     return;
@@ -137,6 +168,7 @@ export async function uploadSessionFile(input: {
                     method: "PUT",
                     headers: { "content-type": "application/octet-stream" },
                     body: chunk,
+                    signal,
                 });
                 if (!response.ok) {
                     throw new Error(
@@ -144,6 +176,7 @@ export async function uploadSessionFile(input: {
                         `Failed to upload part ${part.partNumber}`,
                     );
                 }
+                signal.throwIfAborted();
                 const etag = response.headers.get("etag");
                 if (!etag) {
                     throw new Error(
@@ -164,6 +197,7 @@ export async function uploadSessionFile(input: {
         `/api/v3/organizations/${organizationId}/projects/${projectId}/upload-sessions/${session.id}/completions`,
         {
             method: "POST",
+            signal,
             body: JSON.stringify({
                 parts: parts.sort((a, b) => a.partNumber - b.partNumber),
             }),

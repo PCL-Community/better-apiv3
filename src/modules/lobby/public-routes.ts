@@ -1,6 +1,9 @@
+import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
+import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses, problemContent } from "@/infrastructure/http/schemas";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { bodyLimit } from "hono/body-limit";
 
 import {
     HeartbeatReceiptSchema,
@@ -32,6 +35,7 @@ const statusRoute = createRoute({
             description: "大厅状态",
             content: { "application/json": { schema: PublicLobbyStatusSchema } },
         },
+        304: { description: "内容未变更" },
         ...errorResponses,
     },
 });
@@ -42,6 +46,12 @@ const heartbeatRoute = createRoute({
     tags,
     operationId: "submitLobbyHeartbeat",
     summary: "提交大厅服务心跳",
+    middleware: bodyLimit({
+        maxSize: 8 * 1024,
+        onError: () => {
+            throw new ApiError(413, "PAYLOAD_TOO_LARGE", "心跳请求体不能超过 8 KiB");
+        },
+    }),
     request: {
         params: PublicHeartbeatParamsSchema,
         body: { content: { "application/json": { schema: HeartbeatSchema } } },
@@ -50,6 +60,10 @@ const heartbeatRoute = createRoute({
         200: {
             description: "心跳已接收",
             content: { "application/json": { schema: HeartbeatReceiptSchema } },
+        },
+        413: {
+            description: "心跳请求体超过 8 KiB",
+            content: problemContent,
         },
         ...errorResponses,
         ...rateLimited,
@@ -63,9 +77,13 @@ export function createLobbyPublicRoutes() {
         const { org, project } = c.req.valid("param");
         const result = await getPublicLobbyStatus(org, project);
 
+        const deadline = result.status.validUntil
+            ? new Date(result.status.validUntil)
+            : null;
+        const maxAge = cacheMaxAgeUntil(deadline, new Date(), 15);
         return c.json(result.status, 200, {
             "cache-control": result.cacheable
-                ? "public, max-age=15, stale-while-revalidate=15"
+                ? `public, max-age=${maxAge}, must-revalidate`
                 : "no-store",
         });
     });

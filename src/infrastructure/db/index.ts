@@ -2,6 +2,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
 import { getEnv } from "../env";
+import { getLogger } from "../http/logger";
 import * as schema from "./schema";
 
 export type Database = NodePgDatabase<typeof schema>;
@@ -10,15 +11,21 @@ const globalForDb = globalThis as typeof globalThis & {
     __betterApiv3Pool?: Pool;
 };
 
+const databases = new WeakMap<Pool, Database>();
+
 export function createPool(connectionString: string): Pool {
     const env = getEnv();
-    return new Pool({
+    const pool = new Pool({
         connectionString,
         max: env.DB_POOL_MAX,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 5_000,
         statement_timeout: env.DB_STATEMENT_TIMEOUT_MS,
     });
+    pool.on("error", (error) => {
+        getLogger().warn({ message: error.message }, "idle postgres connection lost");
+    });
+    return pool;
 }
 
 export function createDatabase(pool: Pool): Database {
@@ -45,13 +52,20 @@ export function getPoolStats(): { total: number; idle: number; waiting: number }
 }
 
 export function getDb(): Database {
-    return createDatabase(getPool());
+    const pool = getPool();
+    let db = databases.get(pool);
+    if (!db) {
+        db = createDatabase(pool);
+        databases.set(pool, db);
+    }
+    return db;
 }
 
 export async function closeDatabase(): Promise<void> {
     const pool = globalForDb.__betterApiv3Pool;
     if (pool) {
-        await pool.end();
+        databases.delete(pool);
         globalForDb.__betterApiv3Pool = undefined;
+        await pool.end();
     }
 }

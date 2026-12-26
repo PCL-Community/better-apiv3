@@ -36,6 +36,7 @@ export async function getPublicSparkleAppcast(input: {
 
     const { value, stale } = await getOrLoadCached({
         kind: "manifest_pointer",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 60,
         loader: async () => {
@@ -229,6 +230,7 @@ export async function getPublicSparkleNotesHtml(input: {
 
     const { value, stale } = await getOrLoadCached({
         kind: "release_notes",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 300,
         loader: async () => {

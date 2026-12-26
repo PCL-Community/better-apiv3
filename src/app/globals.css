@@ -718,8 +718,8 @@ a.stat-card:hover {
         display: inline;
     }
 
-    .admin-topbar-brand {
-        font-size: 14px;
+    .admin-topbar .admin-topbar-context a.admin-topbar-brand {
+        flex-shrink: 0;
         gap: 4px;
         padding: 4px 6px;
     }
@@ -756,18 +756,23 @@ a.stat-card:hover {
     }
 }
 
-.admin-org-switcher {
+.admin-topbar-context button.admin-org-switcher {
     max-width: 180px;
+    min-width: 0;
+}
+
+.admin-org-switcher [data-component="buttonContent"] {
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.admin-org-switcher [data-component="text"] {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 @media (max-width: 768px) {
-    .admin-org-switcher {
-        max-width: 112px;
-    }
-
     .admin-user-name,
     .admin-user-menu [data-component="text"] {
         display: none;
@@ -1607,15 +1612,16 @@ a.stat-card:hover {
         display: none;
     }
 
-    .admin-topbar-brand {
+    .admin-topbar .admin-topbar-context a.admin-topbar-brand {
         font-size: 13px;
-        max-width: 48px;
-        overflow: hidden;
         padding: 4px;
-        text-overflow: ellipsis;
     }
 
-    .admin-org-switcher {
-        max-width: 84px;
+    .admin-topbar-actions {
+        gap: 2px;
+    }
+
+    .admin-topbar-context .admin-org-switcher {
+        padding-inline: 6px;
     }
 }

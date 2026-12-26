@@ -217,6 +217,7 @@
         "REPO_SNAPSHOT_EXPIRED": "仓库快照已超过有效期，请重新生成并签名。",
         "REPO_SNAPSHOT_NOT_FOUND": "仓库快照不存在或尚未激活。",
         "REQUEST_FAILED": "请求失败，请稍后重试。",
+        "REQUEST_TIMEOUT": "请求超时。请刷新页面确认操作结果，再决定是否重试。",
         "ROUTE_NOT_FOUND": "请求的接口路径不存在。",
         "ROW_VERSION_CONFLICT": "数据已被其他人修改，请刷新后重试。",
         "SERVICE_EXISTS": "相同标识的联机服务已存在。",

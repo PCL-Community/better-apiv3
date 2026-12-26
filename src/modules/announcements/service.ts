@@ -10,6 +10,7 @@ import {
     announcementTranslations,
     channels,
 } from "@/infrastructure/db/schema";
+import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
 import { ApiError } from "@/infrastructure/http/errors";
 import {
     normalizeLocale,
@@ -23,11 +24,11 @@ import { recordAudit } from "@/modules/audit/service";
 import { getProjectBySlugs } from "@/modules/projects/queries";
 import { requireProjectRole } from "@/modules/projects/service";
 import { and, eq, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import {
     type AnnouncementCursor,
-    computeAnnouncementCacheMaxAge,
     getAdminAnnouncement,
     getNextAnnouncementVisibilityChange,
     getPublicAnnouncement,
@@ -818,6 +819,36 @@ export async function deleteAnnouncementTranslation(
     await invalidateProjectAnnouncementsCache(projectId);
 }
 
+async function getAnnouncementProject(org: string, project: string) {
+    const ns = await getNamespaceVersion(`pub:ns:project:${org}:${project}`);
+    return getOrLoadCached({
+        kind: "announcement_project",
+        key: `pub:project:${org}:${project}:v${ns}`,
+        cacheable: ns !== null,
+        ttlSeconds: 30,
+        loader: async () => {
+            const row = await getProjectBySlugs(getDb(), org, project);
+            if (!row) {
+                throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
+            }
+            return row;
+        },
+    });
+}
+
+function serializeAnnouncement(body: object) {
+    const json = JSON.stringify(body);
+    return { json, etag: `"${createHash("sha256").update(json).digest("hex")}"` };
+}
+
+function announcementCacheControl(boundary: string | null) {
+    if (!boundary) {
+        return "public, max-age=60, stale-while-revalidate=30";
+    }
+    const maxAge = cacheMaxAgeUntil(new Date(boundary));
+    return `public, max-age=${maxAge}, must-revalidate`;
+}
+
 export async function listPublicProjectAnnouncements(input: {
     orgSlug: string;
     projectSlug: string;
@@ -831,17 +862,15 @@ export async function listPublicProjectAnnouncements(input: {
     };
     acceptLanguage: string | null;
 }): Promise<{
-    items: PublicAnnouncementDto[];
-    nextCursor: string | null;
-    requestedLocale: string;
-    maxAge: number;
+    json: string;
+    cacheControl: string;
+    etag: string;
     stale: boolean;
 }> {
     const db = getDb();
-    const project = await getProjectBySlugs(db, input.orgSlug, input.projectSlug);
-    if (!project) {
-        throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
-    }
+    const { value: project, stale: projectStale } = await getAnnouncementProject(
+        input.orgSlug, input.projectSlug,
+    );
 
     const negotiation = negotiateLocale({
         query: input.query.locale,
@@ -861,7 +890,8 @@ export async function listPublicProjectAnnouncements(input: {
 
     const ns = await getNamespaceVersion(`pub:ns:ann:${project.id}`);
     const cacheKey = [
-        `pub:ann:${project.id}:v${ns}:list`,
+        `pub:ann:${project.id}:v${ns}:list:json`,
+        project.defaultLocale,
         negotiation.locale,
         input.query.channel ?? "",
         input.query.platform ?? "",
@@ -907,49 +937,34 @@ export async function listPublicProjectAnnouncements(input: {
                 })
                 : null;
 
+        const body = { items, nextCursor, requestedLocale: negotiation.locale };
         return {
-            items,
-            nextCursor,
-            requestedLocale: negotiation.locale,
+            ...serializeAnnouncement(body),
+            fallbackUsed: items.some((item) => item.fallbackUsed),
             nextChangeAt: nextChangeAt
                 ? nextChangeAt.toISOString()
                 : null,
         };
     };
 
-    let cached = await getOrLoadCached({
+    const cached = await getOrLoadCached({
         kind: "announcements_list",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 60,
         loader: loadFresh,
+        isUsable: (value) => !value.nextChangeAt || Date.parse(value.nextChangeAt) > Date.now(),
     });
 
-    // If a scheduled starts_at/ends_at boundary passed while cached, refresh immediately
-    if (
-        !cached.stale &&
-        cached.value.nextChangeAt &&
-        Date.parse(cached.value.nextChangeAt) <= Date.now()
-    ) {
-        await invalidateProjectAnnouncementsCache(project.id);
-        cached = { value: await loadFresh(), stale: false };
-    }
-
-    if (cached.value.items.some((item) => item.fallbackUsed)) {
+    if (cached.value.fallbackUsed) {
         getMetrics().i18nFallbacksTotal.inc({ resource: "announcement" });
     }
 
-    const maxAge = computeAnnouncementCacheMaxAge(
-        cached.value.nextChangeAt
-            ? new Date(cached.value.nextChangeAt)
-            : null,
-    );
-
     return {
-        items: cached.value.items,
-        nextCursor: cached.value.nextCursor,
-        requestedLocale: cached.value.requestedLocale,
-        maxAge,
-        stale: cached.stale,
+        json: cached.value.json,
+        cacheControl: announcementCacheControl(cached.value.nextChangeAt),
+        etag: cached.value.etag,
+        stale: projectStale || cached.stale,
     };
 }
 
@@ -960,16 +975,16 @@ export async function getPublicProjectAnnouncement(input: {
     locale?: string;
     acceptLanguage: string | null;
 }): Promise<{
-    announcement: PublicAnnouncementDto;
-    requestedLocale: string;
-    maxAge: number;
+    json: string;
+    locale: string;
+    cacheControl: string;
+    etag: string;
     stale: boolean;
 }> {
     const db = getDb();
-    const project = await getProjectBySlugs(db, input.orgSlug, input.projectSlug);
-    if (!project) {
-        throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
-    }
+    const { value: project, stale: projectStale } = await getAnnouncementProject(
+        input.orgSlug, input.projectSlug,
+    );
 
     const negotiation = negotiateLocale({
         query: input.locale,
@@ -979,7 +994,7 @@ export async function getPublicProjectAnnouncement(input: {
     });
 
     const ns = await getNamespaceVersion(`pub:ns:ann:${project.id}`);
-    const cacheKey = `pub:ann:${project.id}:v${ns}:detail:${input.announcementId}:${negotiation.locale}`;
+    const cacheKey = `pub:ann:${project.id}:v${ns}:detail:json:${project.defaultLocale}:${input.announcementId}:${negotiation.locale}`;
 
     const loadFresh = async () => {
         const row = await getPublicAnnouncement(db, project.id, input.announcementId);
@@ -995,41 +1010,34 @@ export async function getPublicProjectAnnouncement(input: {
             throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告没有可用翻译");
         }
         return {
-            announcement,
-            requestedLocale: negotiation.locale,
+            ...serializeAnnouncement({ ...announcement, requestedLocale: negotiation.locale }),
+            locale: announcement.locale,
+            fallbackUsed: announcement.fallbackUsed,
             endsAt: row.announcement.endsAt
                 ? row.announcement.endsAt.toISOString()
                 : null,
         };
     };
 
-    let cached = await getOrLoadCached({
+    const cached = await getOrLoadCached({
         kind: "announcements_detail",
+        cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 60,
         loader: loadFresh,
+        isUsable: (value) => !value.endsAt || Date.parse(value.endsAt) > Date.now(),
     });
 
-    if (!cached.stale && cached.value.endsAt && Date.parse(cached.value.endsAt) <= Date.now()) {
-        await invalidateProjectAnnouncementsCache(project.id);
-        cached = { value: await loadFresh(), stale: false };
-    }
-
-    if (cached.value.announcement.fallbackUsed) {
+    if (cached.value.fallbackUsed) {
         getMetrics().i18nFallbacksTotal.inc({ resource: "announcement" });
     }
 
-    const maxAge = computeAnnouncementCacheMaxAge(
-        cached.value.endsAt
-            ? new Date(cached.value.endsAt)
-            : null,
-    );
-
     return {
-        announcement: cached.value.announcement,
-        requestedLocale: cached.value.requestedLocale,
-        maxAge,
-        stale: cached.stale,
+        json: cached.value.json,
+        locale: cached.value.locale,
+        cacheControl: announcementCacheControl(cached.value.endsAt),
+        etag: cached.value.etag,
+        stale: projectStale || cached.stale,
     };
 }
 

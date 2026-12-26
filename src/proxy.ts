@@ -89,5 +89,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/admin/:path*", "/login", "/api/v3/:path*", "/v3/:path*", "/api/auth/:path*"],
+    matcher: ["/admin/:path*", "/login", "/api/v3/:path*", "/api/auth/:path*"],
 };

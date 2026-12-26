@@ -14,6 +14,7 @@ import {
     UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { addAbortSignal, Readable } from "node:stream";
 
 type S3Config = {
     endpoint: string;
@@ -172,7 +173,7 @@ export async function completeMultipartUpload(input: {
             Key: input.key,
             UploadId: input.uploadId,
             MultipartUpload: {
-                Parts: input.parts.map((part) => (
+                Parts: input.parts.toSorted((a, b) => a.partNumber - b.partNumber).map((part) => (
                     {
                         PartNumber: part.partNumber,
                         ETag: part.etag,
@@ -252,6 +253,7 @@ export async function readObjectHead(input: {
 export async function readObjectBytes(input: {
     bucket?: string;
     key: string;
+    abortSignal?: AbortSignal;
 }): Promise<Uint8Array> {
     const config = readConfig();
     const result = await getInternalClient().send(
@@ -259,9 +261,13 @@ export async function readObjectBytes(input: {
             Bucket: input.bucket ?? config.bucket,
             Key: input.key,
         }),
+        { abortSignal: input.abortSignal },
     );
     if (!result.Body) {
         throw new Error("S3 object has no body");
+    }
+    if (input.abortSignal && result.Body instanceof Readable) {
+        addAbortSignal(input.abortSignal, result.Body);
     }
     return result.Body.transformToByteArray();
 }
@@ -360,10 +366,13 @@ export async function putObject(input: {
     }
 }
 
-export async function headBucket(bucket?: string): Promise<boolean> {
+export async function headBucket(bucket?: string, abortSignal?: AbortSignal): Promise<boolean> {
     const config = readConfig();
     try {
-        await getInternalClient().send(new HeadBucketCommand({ Bucket: bucket ?? config.bucket }));
+        await getInternalClient().send(
+            new HeadBucketCommand({ Bucket: bucket ?? config.bucket }),
+            { abortSignal },
+        );
         return true;
     } catch {
         return false;
@@ -401,14 +410,12 @@ export async function deleteObject(input: {
     key: string;
 }): Promise<void> {
     const config = readConfig();
-    await getInternalClient()
-        .send(
-            new DeleteObjectCommand({
-                Bucket: input.bucket ?? config.stagingBucket,
-                Key: input.key,
-            }),
-        )
-        .catch(() => undefined);
+    await getInternalClient().send(
+        new DeleteObjectCommand({
+            Bucket: input.bucket ?? config.stagingBucket,
+            Key: input.key,
+        }),
+    );
 }
 
 function isNotFound(error: unknown): boolean {

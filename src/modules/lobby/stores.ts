@@ -1,6 +1,13 @@
 import { getRedis } from "@/infrastructure/redis";
 import type Redis from "ioredis";
 
+import { HeartbeatReceiptSchema, HeartbeatSchema } from "./schemas";
+
+const storedHeartbeat = HeartbeatReceiptSchema.extend({
+    status: HeartbeatSchema.shape.status,
+    reason: HeartbeatSchema.shape.reason.unwrap().nullable(),
+}).refine((value) => Date.parse(value.observedAt) < Date.parse(value.validUntil));
+
 export type HeartbeatStatus = "operational" | "degraded" | "unavailable";
 
 export type HeartbeatRecord = {
@@ -16,8 +23,6 @@ export interface HeartbeatStore {
     getMany(serviceIds: string[]): Promise<Map<string, HeartbeatRecord>>;
 
     delete(serviceId: string): Promise<void>;
-
-    isAvailable(): Promise<boolean>;
 }
 
 function heartbeatKey(serviceId: string): string {
@@ -50,7 +55,10 @@ export class RedisHeartbeatStore implements HeartbeatStore {
                 return;
             }
             try {
-                result.set(serviceId, JSON.parse(value) as HeartbeatRecord);
+                const heartbeat = storedHeartbeat.safeParse(JSON.parse(value));
+                if (heartbeat.success) {
+                    result.set(serviceId, heartbeat.data);
+                }
             } catch {
                 // Ignore malformed heartbeat values; the service becomes unknown.
             }
@@ -60,15 +68,6 @@ export class RedisHeartbeatStore implements HeartbeatStore {
 
     async delete(serviceId: string): Promise<void> {
         await this.redis.del(heartbeatKey(serviceId));
-    }
-
-    async isAvailable(): Promise<boolean> {
-        try {
-            await this.redis.ping();
-            return true;
-        } catch {
-            return false;
-        }
     }
 }
 
@@ -107,10 +106,6 @@ export class MemoryHeartbeatStore implements HeartbeatStore {
     async delete(serviceId: string): Promise<void> {
         this.entries.delete(serviceId);
     }
-
-    async isAvailable(): Promise<boolean> {
-        return true;
-    }
 }
 
 const unavailableStore: HeartbeatStore = {
@@ -122,9 +117,6 @@ const unavailableStore: HeartbeatStore = {
     },
     async delete() {
         // no-op
-    },
-    async isAvailable() {
-        return false;
     },
 };
 

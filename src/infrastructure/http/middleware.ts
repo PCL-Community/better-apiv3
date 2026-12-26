@@ -8,6 +8,9 @@ import { ApiError } from "./errors";
 import { getLogger } from "./logger";
 
 export type AppEnv = {
+    Bindings: {
+        remoteAddress?: string;
+    };
     Variables: {
         requestId: string;
         logger: Logger;
@@ -41,7 +44,6 @@ export function requestContext(options?: {
         await next();
 
         const durationMs = performance.now() - startedAt;
-        const url = new URL(c.req.url);
         const matchedRoute = c.req.routePath;
         const route =
             c.res.status === 404 && (
@@ -50,7 +52,7 @@ export function requestContext(options?: {
                 ? "_unmatched"
                 : matchedRoute && matchedRoute !== "/*" && matchedRoute !== "*"
                     ? matchedRoute
-                    : normalizeRoutePath(url.pathname);
+                    : normalizeRoutePath(c.req.path);
         const status = String(c.res.status);
         const metrics = getMetrics();
         metrics.httpRequestsTotal.inc({ surface, method: c.req.method, route, status });
@@ -60,22 +62,20 @@ export function requestContext(options?: {
             route,
         });
 
-        const locale = url.searchParams.get("locale") ?? c.res.headers.get("content-language")
-                       ?? undefined;
-        logger.info(
-            {
-                method: c.req.method,
-                path: url.pathname,
-                status: c.res.status,
-                durationMs: Math.round(durationMs),
-                ...(
-                    locale
-                        ? { locale }
-                        : {}
-                ),
-            },
-            "request",
-        );
+        if (logger.isLevelEnabled("info")) {
+            const url = new URL(c.req.url);
+            const locale = url.searchParams.get("locale") ?? c.res.headers.get("content-language");
+            logger.info(
+                {
+                    method: c.req.method,
+                    path: url.pathname,
+                    status: c.res.status,
+                    durationMs: Math.round(durationMs),
+                    ...(locale ? { locale } : {}),
+                },
+                "request",
+            );
+        }
         c.header("x-request-id", requestId);
     };
 }

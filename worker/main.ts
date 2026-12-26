@@ -1,4 +1,4 @@
-import { closeDatabase, getDb } from "@/infrastructure/db";
+import { closeDatabase, getPool } from "@/infrastructure/db";
 import { getEnv } from "@/infrastructure/env";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
@@ -15,12 +15,12 @@ import {
     takeDispatchBatch,
 } from "@/modules/jobs/service";
 import { Queue, Worker } from "bullmq";
-import { sql } from "drizzle-orm";
 import IORedis from "ioredis";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { hostname } from "node:os";
 import { CancelledJobError, JobError } from "./lib/errors";
+import { createDependencyProbe } from "./lib/readiness";
 import { processBuildRepoSnapshot } from "./processors/build-repo-snapshot";
 import { processCleanupUploadSessions } from "./processors/cleanup-upload-sessions";
 import { runHourlyMaintenanceTick, runMaintenanceTick } from "./processors/maintenance";
@@ -52,6 +52,11 @@ function isMetricsAuthorized(authHeader: string | undefined, expectedToken: stri
 }
 
 function startMetricsServer(port: number, connection: IORedis): Server {
+    const checkPostgres = createDependencyProbe(() => {
+        const probe = { text: "SELECT 1", query_timeout: 1_500 };
+        return getPool().query(probe);
+    });
+    const checkRedis = createDependencyProbe(() => connection.ping());
     const server = createServer((req, res) => {
         void (
             async () => {
@@ -71,18 +76,10 @@ function startMetricsServer(port: number, connection: IORedis): Server {
                 }
 
                 if (pathname === "/readyz") {
-                    let postgres: "ok" | "error" = "ok";
-                    try {
-                        await getDb().execute(sql`SELECT 1`);
-                    } catch {
-                        postgres = "error";
-                    }
-                    let redis: "ok" | "error" = "ok";
-                    try {
-                        await connection.ping();
-                    } catch {
-                        redis = "error";
-                    }
+                    const [postgres, redis] = await Promise.all([
+                        checkPostgres(),
+                        connection.status === "ready" ? checkRedis() : "error",
+                    ]);
                     const ready = postgres === "ok" && redis === "ok";
                     res.writeHead(ready
                         ? 200
@@ -239,7 +236,7 @@ async function main(): Promise<void> {
                             "job cancellation check failed",
                         );
                     });
-            }, 15_000);
+            }, Math.min(15_000, Math.floor(env.JOB_LEASE_SECONDS * 1000 / 3)));
             const context = {
                 jobId,
                 generation,
@@ -279,7 +276,10 @@ async function main(): Promise<void> {
                     default:
                         throw new JobError("JOB_KIND_UNSUPPORTED", "不支持的任务类型", false);
                 }
-                await completeJob({ jobId, generation, result });
+                if (!await completeJob({ jobId, generation, result })) {
+                    logger.warn({ jobId, generation }, "job completion ignored after lease loss");
+                    return;
+                }
                 metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "succeeded" });
                 metrics.jobsDurationSeconds.observe((
                                                         Date.now() - startedAt
@@ -293,7 +293,9 @@ async function main(): Promise<void> {
                                         Date.now() - startedAt
                                     ) / 1000;
                 if (error instanceof CancelledJobError) {
-                    await markJobCancelled({ jobId, generation });
+                    if (!await markJobCancelled({ jobId, generation })) {
+                        return;
+                    }
                     metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "cancelled" });
                     metrics.jobsDurationSeconds.observe(durationSec, {
                         kind: job.kind,
@@ -303,13 +305,16 @@ async function main(): Promise<void> {
                     return;
                 }
                 if (error instanceof JobError) {
-                    await failJob({
+                    const changed = await failJob({
                         jobId,
                         generation,
                         errorCode: error.code,
                         errorMessage: error.message,
                         retryable: error.retryable,
                     });
+                    if (!changed) {
+                        return;
+                    }
                     metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "failed" });
                     metrics.jobsDurationSeconds.observe(durationSec, {
                         kind: job.kind,
@@ -321,7 +326,7 @@ async function main(): Promise<void> {
                     );
                     return;
                 }
-                await failJob({
+                const changed = await failJob({
                     jobId,
                     generation,
                     errorCode: "JOB_INTERNAL_ERROR",
@@ -330,6 +335,9 @@ async function main(): Promise<void> {
                         : "unknown job error",
                     retryable: true,
                 });
+                if (!changed) {
+                    return;
+                }
                 metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "crashed" });
                 metrics.jobsDurationSeconds.observe(durationSec, {
                     kind: job.kind,

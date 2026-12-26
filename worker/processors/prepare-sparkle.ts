@@ -91,6 +91,17 @@ export async function processPrepareSparkle(
         )
         .limit(1);
     if (existingSameSeq) {
+        if (
+            existingSameSeq.kind !== kind ||
+            existingSameSeq.releaseId !== releaseId ||
+            existingSameSeq.deploymentSequence !== deploymentSequence
+        ) {
+            throw new JobError(
+                "SPARKLE_SEQUENCE_CONFLICT",
+                "Sparkle 发布序号已被占用，请重新准备",
+                false,
+            );
+        }
         return {
             publicationId: existingSameSeq.id,
             sha256: existingSameSeq.sha256,
@@ -168,12 +179,15 @@ export async function processPrepareSparkle(
                     eq(sparklePublications.targetId, targetId),
                 ),
             );
-        const publicationSequence = Math.max(
-            requestedPublicationSequence,
-            (
+        if ((
                 maxSeq?.value ?? 0
-            ) + 1,
-        );
+            ) >= requestedPublicationSequence) {
+            throw new JobError(
+                "SPARKLE_SEQUENCE_CONFLICT",
+                "Sparkle 发布序号已过期，请重新准备",
+                false,
+            );
+        }
 
         const [row] = await tx
             .insert(sparklePublications)
@@ -188,7 +202,7 @@ export async function processPrepareSparkle(
                 deploymentId: null,
                 kind,
                 deploymentSequence,
-                publicationSequence,
+                publicationSequence: requestedPublicationSequence,
                 objectKey,
                 sha256: built.sha256,
                 signaturePolicySnapshot: built.signaturePolicy,

@@ -199,14 +199,21 @@ async function runLatestPrepareSparkleJob() {
     expect(job).toBeTruthy();
     const claimed = await claimJob({ jobId: job!.id, generation: 1, workerId: "test-worker" });
     expect(claimed).not.toBeNull();
-    const result = await processPrepareSparkle({
+    const context = {
         jobId: job!.id,
         generation: 1,
         workerId: "test-worker",
         projectId: PROJECT_ID,
         organizationId: ORG_ID,
         payload: job!.payload,
-    });
+    };
+    const result = await processPrepareSparkle(context);
+    if (job!.payload.kind === "release") {
+        await expect(processPrepareSparkle({
+            ...context,
+            payload: { ...context.payload, kind: "pause", releaseId: null },
+        })).rejects.toMatchObject({ code: "SPARKLE_SEQUENCE_CONFLICT" });
+    }
     await completeJob({ jobId: job!.id, generation: 1, result });
     return String(result.publicationId);
 }

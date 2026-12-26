@@ -28,7 +28,7 @@ import {
     Text,
 } from "@primer/react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Preparation = {
     id: string;
@@ -107,6 +107,8 @@ export function PublishingPanel(
     const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const activeLoad = useRef<AbortController | null>(null);
+    const [loadFailure, setLoadFailure] = useState<string | null>(null);
     const [signing, setSigning] = useState<Publication | null>(null);
 
     const preparationLabels: Record<Preparation["state"], string> = {
@@ -143,23 +145,46 @@ export function PublishingPanel(
     }, [loaded, onSummaryChange, preparations]);
 
     const load = useCallback(async () => {
+        activeLoad.current?.abort();
+        const controller = new AbortController();
+        activeLoad.current = controller;
+        const { signal } = controller;
         try {
             const result = await apiFetch<{ items: Preparation[] }>(
-                `${base}/releases/${releaseId}/preparations`,
+                `${base}/releases/${releaseId}/preparations`, { signal },
             );
-            setPreparations(result.items);
             const next: Record<string, Publication[]> = {};
-            for (const preparation of result.items) {
-                const pubs = await apiFetch<{ items: Publication[] }>(
-                    `${base}/preparations/${preparation.id}/publications`,
-                );
-                next[preparation.id] = pubs.items;
+            const queue = result.items.values();
+
+            async function loadPublications() {
+                for (const preparation of queue) {
+                    signal.throwIfAborted();
+                    const pubs = await apiFetch<{ items: Publication[] }>(
+                        `${base}/preparations/${preparation.id}/publications`, { signal },
+                    );
+                    next[preparation.id] = pubs.items;
+                }
             }
+
+            await Promise.all(Array.from(
+                { length: Math.min(4, result.items.length) },
+                loadPublications,
+            ));
+            signal.throwIfAborted();
+            setPreparations(result.items);
             setPublications(next);
+            setLoadFailure(null);
             setLoaded(true);
         } catch (loadError) {
-            setError(localizeApiError(loadError, tApiErrors, t("loadPublishingFailed")));
-            setLoaded(true);
+            if (!signal.aborted) {
+                controller.abort();
+                setLoadFailure(localizeApiError(loadError, tApiErrors, t("loadPublishingFailed")));
+                setLoaded(true);
+            }
+        } finally {
+            if (activeLoad.current === controller) {
+                activeLoad.current = null;
+            }
         }
     }, [base, releaseId, t, tApiErrors]);
 
@@ -167,7 +192,10 @@ export function PublishingPanel(
         const timer = window.setTimeout(() => {
             void load();
         }, 0);
-        return () => window.clearTimeout(timer);
+        return () => {
+            activeLoad.current?.abort();
+            window.clearTimeout(timer);
+        };
     }, [load]);
 
     useEffect(() => {
@@ -175,7 +203,9 @@ export function PublishingPanel(
             return;
         }
         const timer = window.setInterval(() => {
-            void load();
+            if (!activeLoad.current) {
+                void load();
+            }
         }, 2_000);
         return () => window.clearInterval(timer);
     }, [load, preparations]);
@@ -313,11 +343,15 @@ export function PublishingPanel(
                 : null}
 
             {(
-                error || missingTargets.length > 0
+                error || loadFailure || missingTargets.length > 0
             )
                 ? (
                     <div className="gh-box-body"
                          style={{ borderBottom: "1px solid var(--borderColor-muted)" }}>
+                        {loadFailure
+                            ? <Banner variant="critical" title={loadFailure}
+                                      onDismiss={() => setLoadFailure(null)}/>
+                            : null}
                         {error
                             ? <Banner variant="critical" title={error}
                                       onDismiss={() => setError(null)}/>

@@ -217,6 +217,7 @@
         "REPO_SNAPSHOT_EXPIRED": "Repository snapshot has expired. Please rebuild and sign it again.",
         "REPO_SNAPSHOT_NOT_FOUND": "Repository snapshot not found or not activated.",
         "REQUEST_FAILED": "Request failed. Please try again.",
+        "REQUEST_TIMEOUT": "The request timed out. Refresh the page to check the result before retrying.",
         "ROUTE_NOT_FOUND": "The requested API endpoint does not exist.",
         "ROW_VERSION_CONFLICT": "This record was modified by someone else. Please refresh and try again.",
         "SERVICE_EXISTS": "A lobby service with this identifier already exists.",

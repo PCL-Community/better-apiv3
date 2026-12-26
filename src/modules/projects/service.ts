@@ -1,8 +1,10 @@
+import { bumpNamespaceVersion } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import { isForeignKeyViolation, isUniqueViolation } from "@/infrastructure/db/errors";
 import {
     channels,
     channelSignatureRequirements,
+    organizations,
     projects,
     projectTargets,
 } from "@/infrastructure/db/schema";
@@ -325,6 +327,16 @@ export async function updateProject(
         return row;
     });
 
+    if (input.defaultLocale !== undefined) {
+        const [org] = await db.select({ slug: organizations.slug }).from(organizations)
+            .where(eq(organizations.id, organizationId));
+        if (org) {
+            await bumpNamespaceVersion(
+                `pub:ns:project:${org.slug}:${updated.slug}`,
+                `pub:project:${org.slug}:${updated.slug}:`,
+            );
+        }
+    }
     return toProjectDto(updated);
 }
 
