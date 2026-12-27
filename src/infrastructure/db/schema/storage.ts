@@ -20,6 +20,24 @@ import { projects } from "./projects";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
+export const automationPendingObjects = pgTable(
+    "automation_pending_objects",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        objectKey: text("object_key").notNull(),
+        size: bigint("size", { mode: "number" }).notNull(),
+        checkAt: timestampColumn("check_at").defaultNow().notNull(),
+    },
+    (table) => [
+        index("automation_pending_objects_check_idx").on(table.checkAt),
+        index("automation_pending_objects_project_key_idx").on(table.projectId, table.objectKey),
+        check("automation_pending_objects_positive_size", sql`${table.size} > 0`),
+    ],
+);
+
 export const mirrorKind = pgEnum("mirror_kind", mirrorKindValues);
 export const objectMirrorState = pgEnum("object_mirror_state", mirrorStateValues);
 

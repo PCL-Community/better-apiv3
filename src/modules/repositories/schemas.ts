@@ -1,5 +1,4 @@
 import { repoFormatValues } from "@/infrastructure/db/schema/enums";
-import { sha256Schema } from "@/modules/releases/schemas";
 import { z } from "@hono/zod-openapi";
 
 export const RepoFormatSchema = z.enum(repoFormatValues).openapi("RepoFormat");
@@ -8,7 +7,7 @@ export const RepoArchSchema = z
     .openapi("RepoArch");
 export const RpmArchSchema = z.enum(["x86_64", "aarch64"]).openapi("RpmArch");
 export const RepoPackageStateSchema = z
-    .enum(["pending_upload", "verifying", "verified", "rejected", "retired"])
+    .enum(["verifying", "verified", "rejected", "retired"])
     .openapi("RepoPackageState");
 export const RepoPublicationStateSchema = z
     .enum(["building", "awaiting_signature", "verified", "rejected", "superseded"])
@@ -23,8 +22,6 @@ const packageNameSchema = z
     .min(1)
     .max(128)
     .regex(/^[a-z0-9][a-z0-9+._-]{0,127}$/, "软件包名格式不合法");
-
-const maxRepoPackageBytes = 2 * 1024 * 1024 * 1024;
 
 export const ProjectRepoConfigSchema = z
     .object({
@@ -103,16 +100,6 @@ export const RepoPackageListSchema = z
     })
     .openapi("RepoPackageList");
 
-export const CreateRepoPackageSchema = z
-    .object({
-        releaseId: z.uuid(),
-        targetId: z.uuid(),
-        fileName: z.string().trim().min(1).max(255),
-        size: z.number().int().positive().max(maxRepoPackageBytes),
-        sha256: sha256Schema,
-    })
-    .openapi("CreateRepoPackage");
-
 export const ChannelRepoMembershipSchema = z
     .object({
         id: z.uuid(),
@@ -130,29 +117,6 @@ export const ChannelRepoMembershipListSchema = z
         items: z.array(ChannelRepoMembershipSchema),
     })
     .openapi("ChannelRepoMembershipList");
-
-export const AddChannelRepoPackageSchema = z
-    .object({
-        repoPackageId: z.uuid(),
-    })
-    .openapi("AddChannelRepoPackage");
-
-export const TriggerRepoSnapshotSchema = z
-    .object({
-        format: RepoFormatSchema,
-        repoArch: RpmArchSchema.optional(),
-        source: z.enum(["rebuild", "renewal"]).default("rebuild"),
-    })
-    .superRefine((value, ctx) => {
-        if (value.format === "apt" && value.repoArch !== undefined) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["repoArch"],
-                message: "APT 快照为全架构共用，不支持指定 repoArch",
-            });
-        }
-    })
-    .openapi("TriggerRepoSnapshot");
 
 export const RepoPublicationSchema = z
     .object({
@@ -185,29 +149,12 @@ export const RepoPublicationListSchema = z
     })
     .openapi("RepoPublicationList");
 
-export const SubmitRepoSignaturesSchema = z
-    .object({
-        inRelease: z.string().min(1).max(2_000_000).optional(),
-        releaseGpg: z.string().min(1).max(512_000).optional(),
-        ascSignature: z.string().min(1).max(512_000).optional(),
-    })
-    .refine(
-        (value) =>
-            (
-                value.inRelease !== undefined && value.releaseGpg !== undefined
-            ) ||
-            value.ascSignature !== undefined,
-        {
-            message: "APT 需同时提供 inRelease 与 releaseGpg，RPM 需提供 ascSignature",
-        },
-    )
-    .openapi("SubmitRepoSignatures");
-
 export const ChannelRepoPointerSchema = z
     .object({
         channelId: z.uuid(),
         format: RepoFormatSchema,
         repoArchKey: z.string(),
+        aptComponent: z.string().nullable(),
         publicationId: z.uuid(),
         revision: z.number().int(),
         updatedAt: z.iso.datetime(),
@@ -227,20 +174,10 @@ export const RepoConfigParamsSchema = z.object({
     format: RepoFormatSchema,
 });
 
-export const RepoPackageParamsSchema = z.object({
-    orgId: z.uuid(),
-    projectId: z.uuid(),
-    repoPackageId: z.uuid(),
-});
-
 export const ChannelRepoParamsSchema = z.object({
     orgId: z.uuid(),
     projectId: z.uuid(),
     channelId: z.uuid(),
-});
-
-export const ChannelRepoPackageParamsSchema = ChannelRepoParamsSchema.extend({
-    repoPackageId: z.uuid(),
 });
 
 export const RepoPublicationParamsSchema = z.object({

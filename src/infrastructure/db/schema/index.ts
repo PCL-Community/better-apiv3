@@ -10,4 +10,5 @@ export * from "./publishing";
 export * from "./repositories";
 export * from "./sparkle";
 export * from "./storage";
-export * from "./uploads";
+export * from "./automation";
+export * from "./distribution";

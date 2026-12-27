@@ -5,6 +5,7 @@ import "@primer/primitives/dist/css/functional/typography/typography.css";
 import "./globals.css";
 
 import { PrimerProvider } from "@/components/primer-provider";
+import { COLOR_MODE_COOKIE } from "@/lib/browser-settings";
 import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -30,7 +31,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         getLocale(),
         getMessages(),
     ]);
-    const storedColorMode = cookieStore.get("color-mode")?.value;
+    const storedColorMode = cookieStore.get(COLOR_MODE_COOKIE)?.value;
     const initialColorMode = colorModes.has(storedColorMode ?? "")
         ? (
             storedColorMode as "auto" | "day" | "night"

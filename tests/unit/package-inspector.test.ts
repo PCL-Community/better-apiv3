@@ -2,6 +2,7 @@ import {
     PackageInspectionError,
     parseDebControlStanza,
     parseTarListing,
+    rpmSignatureFingerprints,
 } from "@/modules/repositories/package-inspector";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +18,37 @@ function expectInspectionError(fn: () => unknown, code: string) {
     }
     throw new Error(`expected PackageInspectionError ${code}`);
 }
+
+describe("RPM package signatures", () => {
+    const key = "AB".repeat(20);
+    const full = "OpenPGP V4 RSA/SHA256 signature, key fingerprint: " + key.toLowerCase() + ": OK";
+    const legacy = "Header V4 RSA/SHA256 Signature, key ID " + key.slice(-8) + ": OK";
+
+    it("matches full fingerprints and distinguishes legacy digest fields from signatures", () => {
+        expect(rpmSignatureFingerprints("Header " + full + "\nLegacy " + full, [key]))
+            .toEqual([key]);
+        expect(rpmSignatureFingerprints(legacy + "\nMD5 digest: OK\nHeader SHA1 digest: OK", [key]))
+            .toEqual([key]);
+    });
+
+    it("requires a verified signature and an unambiguous trusted key", () => {
+        expectInspectionError(
+            () => rpmSignatureFingerprints("Header SHA256 digest: OK", [key]),
+            "RPM_PACKAGE_SIGNATURE_MISSING",
+        );
+        expectInspectionError(
+            () => rpmSignatureFingerprints(full.replace("SHA256", "SHA1"), [key]),
+            "RPM_PACKAGE_WEAK_SIGNATURE",
+        );
+        const collision = "CD" + key.slice(2);
+        for (const [line, trusted] of [[full, [collision]], [legacy, [key, collision]]] as const) {
+            expectInspectionError(
+                () => rpmSignatureFingerprints(line, [...trusted]),
+                "RPM_PACKAGE_SIGNATURE_UNTRUSTED",
+            );
+        }
+    });
+});
 
 describe("deb control parsing", () => {
     it("parses fields, multi-line continuations, and trims values", () => {

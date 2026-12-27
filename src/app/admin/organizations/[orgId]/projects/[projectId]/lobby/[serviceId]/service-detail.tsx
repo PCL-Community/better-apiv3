@@ -9,20 +9,17 @@ import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
-import type { CredentialDto, LobbyServiceDto } from "@/modules/lobby/schemas";
+import type { CredentialDto, LobbyServiceDto, PublicLobbyStatusDto } from "@/modules/lobby/schemas";
 import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, IconButton, Label, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 
-type PublicServiceStatus = {
-    status: string;
-    reason: string | null;
-    observedAt: string | null;
-    validUntil: string | null;
-};
+import { HealthLabel, useLobbyRefresh } from "../health";
+
+type PublicServiceStatus = PublicLobbyStatusDto["services"][number];
 
 export function ServiceDetail(
     {
@@ -30,6 +27,7 @@ export function ServiceDetail(
         projectId,
         service,
         credentials,
+        heartbeatUrl,
         status,
         canManage,
         canManageCredentials,
@@ -38,11 +36,13 @@ export function ServiceDetail(
         projectId: string;
         service: LobbyServiceDto;
         credentials: CredentialDto[];
+        heartbeatUrl: string;
         status: PublicServiceStatus | null;
         canManage: boolean;
         canManageCredentials: boolean;
     },
 ) {
+    useLobbyRefresh();
     const t = useTranslations("Lobby");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -53,41 +53,33 @@ export function ServiceDetail(
     const [issuedToken, setIssuedToken] = useState<string | null>(null);
     const [revokeTarget, setRevokeTarget] = useState<CredentialDto | null>(null);
     const [pending, setPending] = useState(false);
-    const [togglePending, setTogglePending] = useState(false);
-    const [maintenanceValue, setMaintenanceValue] = useState(service.maintenance);
+    const [togglePending, startToggle] = useTransition();
+    const [values, setValues] = useOptimistic(service);
     const [error, setError] = useState<string | null>(null);
 
-    const statusLabels: Record<string, string> = {
-        operational: t("statusOperational"),
-        degraded: t("statusDegraded"),
-        maintenance: t("statusMaintenance"),
-        unavailable: t("statusUnavailable"),
-        unknown: t("statusUnknownDetail"),
-    };
-
-    async function toggleMaintenance() {
+    function toggle(field: "maintenance" | "critical") {
         if (togglePending) {
             return;
         }
-        const next = !maintenanceValue;
-        setMaintenanceValue(next);
-        setTogglePending(true);
-        try {
-            await apiFetch(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}`,
-                {
-                    method: "PATCH",
-                    body: JSON.stringify({ maintenance: next }),
-                },
-            );
-            showFlash(t("maintenanceUpdatedFlash"), "success");
-            router.refresh();
-        } catch (submitError) {
-            setMaintenanceValue(service.maintenance);
-            showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
-        } finally {
-            setTogglePending(false);
-        }
+        const next = !service[field];
+        startToggle(async () => {
+            setValues({ ...service, [field]: next });
+            try {
+                await apiFetch(
+                    `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({ [field]: next }),
+                    },
+                );
+                showFlash(field === "maintenance"
+                    ? t("maintenanceUpdatedFlash")
+                    : t("criticalUpdatedFlash"), "success");
+                startToggle(() => router.refresh());
+            } catch (submitError) {
+                showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
+            }
+        });
     }
 
     async function createCredential() {
@@ -243,20 +235,7 @@ export function ServiceDetail(
                 <section className="gh-box">
                     <div className="gh-box-header">
                         <span className="gh-box-title">{t("currentStatus")}</span>
-                        <Label
-                            variant={
-                                status?.status === "operational"
-                                    ? "success"
-                                    : status?.status === "degraded" || status?.status
-                                      === "maintenance"
-                                        ? "attention"
-                                        : status?.status === "unavailable"
-                                            ? "danger"
-                                            : "secondary"
-                            }
-                        >
-                            {statusLabels[status?.status ?? "unknown"] ?? t("statusUnknown")}
-                        </Label>
+                        <HealthLabel status={status?.status}/>
                     </div>
                     <div className="gh-box-body">
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
@@ -266,32 +245,70 @@ export function ServiceDetail(
                             })}
                         </Text>
                         {status?.reason
-                            ? <Text size="small">{status.reason}</Text>
+                            ? <Text size="small">{status.reason === "heartbeat_timeout"
+                                ? t("heartbeatTimeout")
+                                : status.reason}</Text>
                             : null}
                     </div>
                 </section>
 
                 <section className="gh-box">
                     <div className="gh-box-header">
-                        <span className="gh-box-title">{t("maintenanceStatus")}</span>
+                        <span className="gh-box-title">{t("availabilitySettings")}</span>
                         <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
                             {t("staleThresholdValue", { seconds: service.staleAfterSeconds })}
                         </Text>
                     </div>
-                    <div className="gh-box-body">
-                        <LabeledToggle
-                            id="service-maintenance"
-                            label={t("maintenanceStatus")}
-                            checked={maintenanceValue}
-                            disabled={!canManage}
-                            pending={togglePending}
-                            onChange={() => {
-                                void toggleMaintenance();
-                            }}
-                        />
+                    <div className="gh-box-body" style={{ display: "grid", gap: 12 }}>
+                        {(
+                            ["maintenance", "critical"] as const
+                        ).map(field => {
+                            const label = field === "maintenance"
+                                ? t("maintenanceStatus")
+                                : t("criticalOptionTitle");
+                            return (
+                                <div key={field} style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 12,
+                                }}>
+                                    <Text>{label}</Text>
+                                    <LabeledToggle
+                                        id={`service-${field}`}
+                                        label={label}
+                                        checked={values[field]}
+                                        disabled={!canManage}
+                                        pending={togglePending}
+                                        onChange={() => void toggle(field)}
+                                    />
+                                </div>
+                            );
+                        })}
+                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>{t(
+                            "criticalOptionDesc")}</Text>
                     </div>
                 </section>
             </div>
+
+            {canManageCredentials && (
+                <details className="gh-box">
+                    <summary className="gh-box-header"
+                             style={{ cursor: "pointer", display: "list-item" }}>
+                        <span className="gh-box-title">{t("heartbeatSetup")}</span>
+                    </summary>
+                    <div className="gh-box-body">
+                        <Text as="p">{t("heartbeatSetupHelp")}</Text>
+                        <code className="gh-code"
+                              style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                            {`node scripts/lobby-heartbeat.mjs ${heartbeatUrl} ${Math.min(
+                                30,
+                                Math.floor(service.staleAfterSeconds / 2),
+                            )} http://127.0.0.1:8080/health`}
+                        </code>
+                    </div>
+                </details>
+            )}
 
             {canManageCredentials
                 ? (

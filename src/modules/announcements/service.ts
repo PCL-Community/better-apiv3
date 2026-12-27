@@ -3,20 +3,11 @@ import {
     getOrLoadCached,
     invalidateProjectAnnouncementsCache,
 } from "@/infrastructure/cache/public-cache";
-import { getDb } from "@/infrastructure/db";
-import {
-    type AnnouncementAction,
-    announcements,
-    announcementTranslations,
-    channels,
-} from "@/infrastructure/db/schema";
+import { type Database, getDb } from "@/infrastructure/db";
+import { announcements, announcementTranslations, channels } from "@/infrastructure/db/schema";
 import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
 import { ApiError } from "@/infrastructure/http/errors";
-import {
-    normalizeLocale,
-    SUPPORTED_LOCALE_CODES,
-    type SupportedLocale,
-} from "@/infrastructure/i18n/locales";
+import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import { negotiateLocale, selectTranslationLocale } from "@/infrastructure/i18n/negotiate";
 import { getMetrics } from "@/infrastructure/metrics";
 import { decodeCursor, encodeCursor } from "@/lib/cursor";
@@ -137,8 +128,9 @@ function toPublicAnnouncementDto(input: {
     translations: Array<typeof announcementTranslations.$inferSelect>;
     requestedLocale: string;
     projectDefaultLocale: string;
+    supportedLocales: string[];
 }): PublicAnnouncementDto | null {
-    const availableLocales = SUPPORTED_LOCALE_CODES.filter((locale) =>
+    const availableLocales = input.supportedLocales.filter((locale) =>
         input.translations.some((translation) => translation.locale === locale),
     );
     const selected = selectTranslationLocale({
@@ -295,97 +287,146 @@ export async function updateProjectAnnouncement(
     input: UpdateAnnouncementInput,
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
+    return saveAnnouncement(userId, organizationId, projectId, announcementId, input, requestId);
+}
 
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
+async function saveAnnouncement(
+    userId: string,
+    organizationId: string,
+    projectId: string,
+    announcementId: string,
+    input: Omit<UpdateAnnouncementInput, "rowVersion"> & { rowVersion?: number },
+    requestId: string | null,
+): Promise<AnnouncementDetailDto> {
+    const detail = await getDb().transaction(async (tx) => {
+        const { project, current } = await lockAnnouncement(
+            tx, userId, organizationId, projectId, announcementId, "editor",
+        );
+        const { announcement } = current;
+        if (input.rowVersion !== undefined) {
+            assertRowVersion(announcement.rowVersion, input.rowVersion);
+        }
+        await assertKnownChannels(tx, projectId, input.scopeChannels);
+        const startsAt = input.startsAt === undefined
+            ? announcement.startsAt
+            : parseDate(input.startsAt) ?? null;
+        const endsAt = input.endsAt === undefined
+            ? announcement.endsAt
+            : parseDate(input.endsAt) ?? null;
+        validateTimeWindow(startsAt, endsAt);
+
+        let sourceVersion = announcement.sourceVersion;
+        if (input.translation) {
+            const translation = input.translation;
+            const locale = normalizeProjectLocale(translation.locale);
+            if (!locale || !project.supportedLocales.includes(locale)) {
+                throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "项目不支持该语言");
+            }
+            const existing = current.translations.find((item) => item.locale === locale);
+            const actions = translation.actions ?? existing?.actions ?? [];
+            const reviewedAt = translation.reviewed === false
+                ? null
+                : new Date();
+            if (locale === project.defaultLocale && (
+                !existing || existing.title !== translation.title ||
+                existing.bodyMarkdown !== translation.bodyMarkdown ||
+                JSON.stringify(existing.actions) !== JSON.stringify(actions)
+            )) {
+                sourceVersion++;
+            }
+            await tx
+                .insert(announcementTranslations)
+                .values({
+                    announcementId,
+                    locale,
+                    title: translation.title,
+                    bodyMarkdown: translation.bodyMarkdown,
+                    actions,
+                    sourceVersion,
+                    reviewedAt,
+                    createdBy: userId,
+                })
+                .onConflictDoUpdate({
+                    target: [
+                        announcementTranslations.announcementId,
+                        announcementTranslations.locale,
+                    ],
+                    set: {
+                        title: translation.title,
+                        bodyMarkdown: translation.bodyMarkdown,
+                        actions,
+                        sourceVersion,
+                        reviewedAt,
+                        updatedAt: new Date(),
+                    },
+                });
+
+            await recordAudit(tx, {
+                organizationId,
+                actorUserId: userId,
+                action: "announcement.translation_updated",
+                targetType: "announcement",
+                targetId: announcementId,
+                metadata: { projectId, locale, reviewed: translation.reviewed !== false },
+                requestId,
+            });
+        }
+        await tx.update(announcements).set({
+            pinned: input.pinned,
+            startsAt,
+            endsAt,
+            scopeChannels: input.scopeChannels,
+            scopePlatforms: input.scopePlatforms,
+            scopePackages: input.scopePackages,
+            sourceVersion,
+            rowVersion: announcement.rowVersion + 1,
+            updatedAt: new Date(),
+        }).where(eq(announcements.id, announcementId));
+
+        const fields = Object.keys(input)
+            .filter(key => key !== "translation" && key !== "rowVersion");
+        if (fields.length) {
+            await recordAudit(tx, {
+                organizationId,
+                actorUserId: userId,
+                action: "announcement.updated",
+                targetType: "announcement",
+                targetId: announcementId,
+                metadata: { projectId, fields },
+                requestId,
+            });
+        }
+        const saved = await getAdminAnnouncement(tx, projectId, announcementId);
+        if (!saved) {
+            throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
+        }
+        return toAnnouncementDetailDto(saved);
+    });
+    await invalidateProjectAnnouncementsCache(projectId);
+    return detail;
+}
+
+async function lockAnnouncement(
+    tx: Database,
+    userId: string,
+    organizationId: string,
+    projectId: string,
+    announcementId: string,
+    role: "editor" | "maintainer",
+) {
+    const { project } = await requireProjectRole(
+        userId,
+        organizationId,
+        projectId,
+        role,
+        tx,
+        "share",
+    );
+    const current = await getAdminAnnouncement(tx, projectId, announcementId, "update");
     if (!current) {
         throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
     }
-    assertRowVersion(current.announcement.rowVersion, input.rowVersion);
-    await assertKnownChannels(db, projectId, input.scopeChannels);
-
-    const startsAt =
-        input.startsAt === undefined
-            ? current.announcement.startsAt
-            : (
-                parseDate(input.startsAt) ?? null
-            );
-    const endsAt =
-        input.endsAt === undefined
-            ? current.announcement.endsAt
-            : (
-                parseDate(input.endsAt) ?? null
-            );
-    validateTimeWindow(startsAt, endsAt);
-
-    await db.transaction(async (tx) => {
-        const [updated] = await tx
-            .update(announcements)
-            .set({
-                ...(
-                    input.pinned !== undefined
-                        ? { pinned: input.pinned }
-                        : {}
-                ),
-                ...(
-                    input.startsAt !== undefined
-                        ? { startsAt }
-                        : {}
-                ),
-                ...(
-                    input.endsAt !== undefined
-                        ? { endsAt }
-                        : {}
-                ),
-                ...(
-                    input.scopeChannels !== undefined
-                        ? { scopeChannels: input.scopeChannels }
-                        : {}
-                ),
-                ...(
-                    input.scopePlatforms !== undefined
-                        ? { scopePlatforms: input.scopePlatforms }
-                        : {}
-                ),
-                ...(
-                    input.scopePackages !== undefined
-                        ? { scopePackages: input.scopePackages }
-                        : {}
-                ),
-                rowVersion: current.announcement.rowVersion + 1,
-                updatedAt: new Date(),
-            })
-            .where(
-                and(
-                    eq(announcements.projectId, projectId),
-                    eq(announcements.id, announcementId),
-                    eq(announcements.rowVersion, input.rowVersion),
-                ),
-            )
-            .returning({ id: announcements.id });
-
-        if (!updated) {
-            throw ApiError.conflict("ROW_VERSION_CONFLICT", "公告已被修改，请刷新后重试");
-        }
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "announcement.updated",
-            targetType: "announcement",
-            targetId: announcementId,
-            metadata: { projectId, fields: Object.keys(input) },
-            requestId,
-        });
-    });
-
-    await invalidateProjectAnnouncementsCache(projectId);
-    const detail = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!detail) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-    return toAnnouncementDetailDto(detail);
+    return { project, current };
 }
 
 export async function publishProjectAnnouncement(
@@ -397,25 +438,17 @@ export async function publishProjectAnnouncement(
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
     const db = getDb();
-    const { project } = await requireProjectRole(
-        userId,
-        organizationId,
-        projectId,
-        "maintainer",
-        db,
-    );
-
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!current) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-    assertRowVersion(current.announcement.rowVersion, rowVersion);
-
-    if (!current.translations.some((translation) => translation.locale === project.defaultLocale)) {
-        throw new ApiError(422, "DEFAULT_LOCALE_REQUIRED", "默认语言翻译缺失，不能发布");
-    }
-
     await db.transaction(async (tx) => {
+        const { project, current } = await lockAnnouncement(
+            tx, userId, organizationId, projectId, announcementId, "maintainer",
+        );
+        assertRowVersion(current.announcement.rowVersion, rowVersion);
+
+        if (!current.translations.some((translation) => translation.locale
+                                                        === project.defaultLocale)) {
+            throw new ApiError(422, "DEFAULT_LOCALE_REQUIRED", "默认语言翻译缺失，不能发布");
+        }
+
         const [updated] = await tx
             .update(announcements)
             .set({
@@ -574,96 +607,9 @@ export async function upsertAnnouncementTranslation(
     input: UpsertTranslationInput,
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
-    const db = getDb();
-    const { project } = await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
-    const locale = normalizeLocale(localeInput);
-    if (!locale || !project.supportedLocales.includes(locale)) {
-        throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "项目不支持该语言");
-    }
-
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!current) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-
-    const existing = current.translations.find((item) => item.locale === locale);
-    const actions = (
-        input.actions ?? existing?.actions ?? []
-    ) as AnnouncementAction[];
-    const reviewedAt = input.reviewed === false
-        ? null
-        : new Date();
-    const isDefault = locale === project.defaultLocale;
-    const contentChanged =
-        !existing ||
-        existing.title !== input.title ||
-        existing.bodyMarkdown !== input.bodyMarkdown ||
-        JSON.stringify(existing.actions) !== JSON.stringify(actions);
-
-    await db.transaction(async (tx) => {
-        let sourceVersion = current.announcement.sourceVersion;
-        if (isDefault && contentChanged) {
-            sourceVersion += 1;
-            const [updatedAnnouncement] = await tx
-                .update(announcements)
-                .set({
-                    sourceVersion,
-                    rowVersion: current.announcement.rowVersion + 1,
-                    updatedAt: new Date(),
-                })
-                .where(and(
-                    eq(announcements.projectId, projectId),
-                    eq(announcements.id, announcementId),
-                ))
-                .returning({ id: announcements.id });
-
-            if (!updatedAnnouncement) {
-                throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-            }
-        }
-
-        await tx
-            .insert(announcementTranslations)
-            .values({
-                announcementId,
-                locale,
-                title: input.title,
-                bodyMarkdown: input.bodyMarkdown,
-                actions,
-                sourceVersion,
-                reviewedAt,
-                createdBy: userId,
-            })
-            .onConflictDoUpdate({
-                target: [announcementTranslations.announcementId, announcementTranslations.locale],
-                set: {
-                    title: input.title,
-                    bodyMarkdown: input.bodyMarkdown,
-                    actions,
-                    sourceVersion,
-                    reviewedAt,
-                    updatedAt: new Date(),
-                },
-            });
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "announcement.translation_updated",
-            targetType: "announcement",
-            targetId: announcementId,
-            metadata: { projectId, locale, reviewed: input.reviewed !== false },
-            requestId,
-        });
-    });
-
-    await invalidateProjectAnnouncementsCache(projectId);
-    const detail = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!detail) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-    return toAnnouncementDetailDto(detail);
+    return saveAnnouncement(userId, organizationId, projectId, announcementId, {
+        translation: { ...input, locale: localeInput },
+    }, requestId);
 }
 
 export async function copyDefaultAnnouncementTranslation(
@@ -675,29 +621,25 @@ export async function copyDefaultAnnouncementTranslation(
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
     const db = getDb();
-    const { project } = await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
-    const locale = normalizeLocale(localeInput);
-    if (!locale || !project.supportedLocales.includes(locale)) {
-        throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "项目不支持该语言");
-    }
-    if (locale === project.defaultLocale) {
-        throw ApiError.badRequest("INVALID_LOCALE", "默认语言不需要复制");
-    }
-
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!current) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-
-    const source = current.translations.find(
-        (translation) => translation.locale === project.defaultLocale,
-    );
-    if (!source) {
-        throw ApiError.conflict("DEFAULT_LOCALE_REQUIRED", "默认语言翻译不存在");
-    }
-
     await db.transaction(async (tx) => {
+        const { project, current } = await lockAnnouncement(
+            tx, userId, organizationId, projectId, announcementId, "editor",
+        );
+        const locale = normalizeProjectLocale(localeInput);
+        if (!locale || !project.supportedLocales.includes(locale)) {
+            throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "项目不支持该语言");
+        }
+        if (locale === project.defaultLocale) {
+            throw ApiError.badRequest("INVALID_LOCALE", "默认语言不需要复制");
+        }
+
+        const source = current.translations.find(
+            (translation) => translation.locale === project.defaultLocale,
+        );
+        if (!source) {
+            throw ApiError.conflict("DEFAULT_LOCALE_REQUIRED", "默认语言翻译不存在");
+        }
+
         await tx
             .insert(announcementTranslations)
             .values({
@@ -722,6 +664,10 @@ export async function copyDefaultAnnouncementTranslation(
                 },
             });
 
+        await tx.update(announcements).set({
+            rowVersion: current.announcement.rowVersion + 1,
+            updatedAt: new Date(),
+        }).where(eq(announcements.id, announcementId));
         await recordAudit(tx, {
             organizationId,
             actorUserId: userId,
@@ -749,7 +695,7 @@ export async function getAnnouncementTranslation(
     localeInput: string,
 ): Promise<AnnouncementTranslationDto> {
     await requireProjectRole(userId, organizationId, projectId, "viewer");
-    const locale = normalizeLocale(localeInput);
+    const locale = normalizeProjectLocale(localeInput);
     if (!locale) {
         throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "不支持的语言");
     }
@@ -774,24 +720,36 @@ export async function deleteAnnouncementTranslation(
     announcementId: string,
     localeInput: string,
     requestId: string | null,
+    rowVersion?: number,
 ): Promise<void> {
     const db = getDb();
-    const { project } = await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
-    const locale = normalizeLocale(localeInput);
-    if (!locale) {
-        throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "不支持的语言");
-    }
-    if (locale === project.defaultLocale) {
-        throw ApiError.conflict("DEFAULT_LOCALE_REQUIRED", "默认语言翻译不能删除");
-    }
-
-    const current = await getAdminAnnouncement(db, projectId, announcementId);
-    if (!current) {
-        throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告不存在");
-    }
-
     await db.transaction(async (tx) => {
+        const { project, current } = await lockAnnouncement(
+            tx, userId, organizationId, projectId, announcementId, "editor",
+        );
+        if (rowVersion !== undefined) {
+            assertRowVersion(current.announcement.rowVersion, rowVersion);
+        }
+        const locale = normalizeProjectLocale(localeInput);
+        if (!locale) {
+            throw ApiError.badRequest("LOCALE_NOT_SUPPORTED", "不支持的语言");
+        }
+        if (locale === project.defaultLocale) {
+            throw ApiError.conflict("DEFAULT_LOCALE_REQUIRED", "默认语言翻译不能删除");
+        }
+
+        if (
+            current.announcement.state === "published" &&
+            current.translations.some(item => item.locale === locale) &&
+            !current.translations.some(item => item.locale !== locale
+            && project.supportedLocales.includes(item.locale))
+        ) {
+            throw ApiError.conflict(
+                "DEFAULT_LOCALE_REQUIRED",
+                "已发布的公告至少需要保留一种可用语言的译文",
+            );
+        }
+
         const [deleted] = await tx
             .delete(announcementTranslations)
             .where(
@@ -806,6 +764,10 @@ export async function deleteAnnouncementTranslation(
             throw ApiError.notFound("TRANSLATION_NOT_FOUND", "翻译不存在");
         }
 
+        await tx.update(announcements).set({
+            rowVersion: current.announcement.rowVersion + 1,
+            updatedAt: new Date(),
+        }).where(eq(announcements.id, announcementId));
         await recordAudit(tx, {
             organizationId,
             actorUserId: userId,
@@ -875,7 +837,7 @@ export async function listPublicProjectAnnouncements(input: {
     const negotiation = negotiateLocale({
         query: input.query.locale,
         acceptLanguage: input.acceptLanguage,
-        supported: SUPPORTED_LOCALE_CODES,
+        supported: project.supportedLocales,
         defaultLocale: project.defaultLocale,
     });
 
@@ -892,7 +854,7 @@ export async function listPublicProjectAnnouncements(input: {
     const cacheKey = [
         `pub:ann:${project.id}:v${ns}:list:json`,
         project.defaultLocale,
-        negotiation.locale,
+        negotiation.requestedLocale,
         input.query.channel ?? "",
         input.query.platform ?? "",
         input.query.package ?? "",
@@ -921,8 +883,9 @@ export async function listPublicProjectAnnouncements(input: {
             .map((row) =>
                 toPublicAnnouncementDto({
                     ...row,
-                    requestedLocale: negotiation.locale,
+                    requestedLocale: negotiation.requestedLocale,
                     projectDefaultLocale: project.defaultLocale,
+                    supportedLocales: project.supportedLocales,
                 }),
             )
             .filter((item): item is PublicAnnouncementDto => item !== null);
@@ -937,7 +900,7 @@ export async function listPublicProjectAnnouncements(input: {
                 })
                 : null;
 
-        const body = { items, nextCursor, requestedLocale: negotiation.locale };
+        const body = { items, nextCursor, requestedLocale: negotiation.requestedLocale };
         return {
             ...serializeAnnouncement(body),
             fallbackUsed: items.some((item) => item.fallbackUsed),
@@ -989,12 +952,12 @@ export async function getPublicProjectAnnouncement(input: {
     const negotiation = negotiateLocale({
         query: input.locale,
         acceptLanguage: input.acceptLanguage,
-        supported: SUPPORTED_LOCALE_CODES,
+        supported: project.supportedLocales,
         defaultLocale: project.defaultLocale,
     });
 
     const ns = await getNamespaceVersion(`pub:ns:ann:${project.id}`);
-    const cacheKey = `pub:ann:${project.id}:v${ns}:detail:json:${project.defaultLocale}:${input.announcementId}:${negotiation.locale}`;
+    const cacheKey = `pub:ann:${project.id}:v${ns}:detail:json:${project.defaultLocale}:${input.announcementId}:${negotiation.requestedLocale}`;
 
     const loadFresh = async () => {
         const row = await getPublicAnnouncement(db, project.id, input.announcementId);
@@ -1003,14 +966,18 @@ export async function getPublicProjectAnnouncement(input: {
         }
         const announcement = toPublicAnnouncementDto({
             ...row,
-            requestedLocale: negotiation.locale,
+            requestedLocale: negotiation.requestedLocale,
             projectDefaultLocale: project.defaultLocale,
+            supportedLocales: project.supportedLocales,
         });
         if (!announcement) {
             throw ApiError.notFound("ANNOUNCEMENT_NOT_FOUND", "公告没有可用翻译");
         }
         return {
-            ...serializeAnnouncement({ ...announcement, requestedLocale: negotiation.locale }),
+            ...serializeAnnouncement({
+                ...announcement,
+                requestedLocale: negotiation.requestedLocale,
+            }),
             locale: announcement.locale,
             fallbackUsed: announcement.fallbackUsed,
             endsAt: row.announcement.endsAt
@@ -1040,5 +1007,3 @@ export async function getPublicProjectAnnouncement(input: {
         stale: projectStale || cached.stale,
     };
 }
-
-export type { SupportedLocale };

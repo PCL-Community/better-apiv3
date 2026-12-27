@@ -9,7 +9,7 @@ import { LabeledToggle } from "@/components/admin/labeled-toggle";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
-import type { LobbyServiceDto } from "@/modules/lobby/schemas";
+import type { LobbyServiceDto, PublicLobbyStatusDto } from "@/modules/lobby/schemas";
 import { KeyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
 import {
     Banner,
@@ -24,23 +24,29 @@ import {
 import type { Column } from "@primer/react/experimental";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { startTransition, useOptimistic, useState } from "react";
+
+import { HealthLabel, useLobbyRefresh } from "./health";
 
 export function LobbyManager(
     {
         organizationId,
         projectId,
         services,
+        health,
         canManage,
         canManageCredentials,
     }: {
         organizationId: string;
         projectId: string;
         services: LobbyServiceDto[];
+        health: PublicLobbyStatusDto;
         canManage: boolean;
         canManageCredentials: boolean;
     },
 ) {
+    useLobbyRefresh();
+    const bySlug = new Map(health.services.map(s => [s.slug, s]));
     const t = useTranslations("Lobby");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -53,8 +59,7 @@ export function LobbyManager(
     const [staleAfterSeconds, setStaleAfterSeconds] = useState(90);
     const [deleteTarget, setDeleteTarget] = useState<LobbyServiceDto | null>(null);
     const [pending, setPending] = useState(false);
-    const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
-    const [toggleValues, setToggleValues] = useState<Record<string, boolean>>({});
+    const [toggleValues, setToggleValues] = useOptimistic<Record<string, boolean>>({});
     const [error, setError] = useState<string | null>(null);
 
     async function createService() {
@@ -88,43 +93,29 @@ export function LobbyManager(
         }
     }
 
-    async function toggleMaintenance(service: LobbyServiceDto) {
-        if (pendingToggles[service.id]) {
+    function toggleMaintenance(service: LobbyServiceDto) {
+        if (Object.hasOwn(toggleValues, service.id)) {
             return;
         }
-        const next = !(
-            toggleValues[service.id] ?? service.maintenance
-        );
-        setToggleValues((current) => (
-            { ...current, [service.id]: next }
-        ));
-        setPendingToggles((current) => (
-            { ...current, [service.id]: true }
-        ));
-        try {
-            await apiFetch(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}`,
-                {
-                    method: "PATCH",
-                    body: JSON.stringify({ maintenance: next }),
-                },
-            );
-            showFlash(t("maintenanceUpdatedFlash"), "success");
-            router.refresh();
-        } catch (submitError) {
-            setToggleValues((current) => {
-                const nextValues = { ...current };
-                delete nextValues[service.id];
-                return nextValues;
-            });
-            showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
-        } finally {
-            setPendingToggles((current) => {
-                const nextPending = { ...current };
-                delete nextPending[service.id];
-                return nextPending;
-            });
-        }
+        const next = !service.maintenance;
+        startTransition(async () => {
+            setToggleValues(current => (
+                { ...current, [service.id]: next }
+            ));
+            try {
+                await apiFetch(
+                    `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({ maintenance: next }),
+                    },
+                );
+                showFlash(t("maintenanceUpdatedFlash"), "success");
+                startTransition(() => router.refresh());
+            } catch (submitError) {
+                showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
+            }
+        });
     }
 
     async function deleteService() {
@@ -154,17 +145,20 @@ export function LobbyManager(
             header: t("colService"),
             rowHeader: true,
             renderCell: (service) => (
-                <Link
-                    href={`/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`}
-                >
-                    {service.name}
-                </Link>
+                <div style={{ display: "grid", gap: 2 }}>
+                    <Link
+                        href={`/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`}>
+                        {service.name}
+                    </Link>
+                    <Text size="small"
+                          style={{ color: "var(--fgColor-muted)" }}>{service.slug}</Text>
+                </div>
             ),
         },
         {
-            id: "slug",
-            header: t("colSlug"),
-            renderCell: (service) => <code style={{ fontSize: 12 }}>{service.slug}</code>,
+            id: "status",
+            header: t("currentStatus"),
+            renderCell: (service) => <HealthLabel status={bySlug.get(service.slug)?.status}/>,
         },
         {
             id: "critical",
@@ -183,7 +177,7 @@ export function LobbyManager(
                     label={t("maintenanceToggleLabel", { name: service.name })}
                     checked={toggleValues[service.id] ?? service.maintenance}
                     disabled={!canManage}
-                    pending={pendingToggles[service.id]}
+                    pending={Object.hasOwn(toggleValues, service.id)}
                     onChange={() => {
                         void toggleMaintenance(service);
                     }}
@@ -234,6 +228,17 @@ export function LobbyManager(
         <>
             <div style={{ display: "grid", gap: 16 }}>
                 <ListToolbar
+                    filters={services.length
+                        ? (
+                            <>
+                                <Text weight="semibold">{t("overallStatus")}</Text>
+                                <HealthLabel status={health.status}/>
+                                {health.status === "unavailable" || health.status === "maintenance"
+                                    ? <Text size="small">{t("connectionsPaused")}</Text>
+                                    : null}
+                            </>
+                        )
+                        : null}
                     action={
                         canManage
                             ? (

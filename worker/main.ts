@@ -3,6 +3,7 @@ import { getEnv } from "@/infrastructure/env";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
 import { closeRedis } from "@/infrastructure/redis";
+import { automationTick } from "@/modules/automation/runner";
 import {
     claimJob,
     completeJob,
@@ -21,15 +22,8 @@ import { createServer, type Server } from "node:http";
 import { hostname } from "node:os";
 import { CancelledJobError, JobError } from "./lib/errors";
 import { createDependencyProbe } from "./lib/readiness";
-import { processBuildRepoSnapshot } from "./processors/build-repo-snapshot";
-import { processCleanupUploadSessions } from "./processors/cleanup-upload-sessions";
 import { runHourlyMaintenanceTick, runMaintenanceTick } from "./processors/maintenance";
 import { processMirrorObject } from "./processors/mirror-object";
-import { processPrepareManifest } from "./processors/prepare-manifest";
-import { processPrepareSparkle } from "./processors/prepare-sparkle";
-import { processVerifyArtifact } from "./processors/verify-artifact";
-import { processVerifyDelta } from "./processors/verify-delta";
-import { processVerifyRepoPackage } from "./processors/verify-repo-package";
 
 const QUEUE_NAME = "better-apiv3-jobs";
 const logger = getLogger();
@@ -78,7 +72,9 @@ function startMetricsServer(port: number, connection: IORedis): Server {
                 if (pathname === "/readyz") {
                     const [postgres, redis] = await Promise.all([
                         checkPostgres(),
-                        connection.status === "ready" ? checkRedis() : "error",
+                        connection.status === "ready"
+                            ? checkRedis()
+                            : "error",
                     ]);
                     const ready = postgres === "ok" && redis === "ok";
                     res.writeHead(ready
@@ -237,45 +233,9 @@ async function main(): Promise<void> {
                         );
                     });
             }, Math.min(15_000, Math.floor(env.JOB_LEASE_SECONDS * 1000 / 3)));
-            const context = {
-                jobId,
-                generation,
-                workerId,
-                projectId: job.projectId,
-                organizationId: job.organizationId,
-                payload: job.payload,
-                signal: abortController.signal,
-            };
             try {
-                let result: Record<string, unknown>;
-                switch (job.kind) {
-                    case "verify_artifact":
-                        result = await processVerifyArtifact(context);
-                        break;
-                    case "verify_delta":
-                        result = await processVerifyDelta(context);
-                        break;
-                    case "mirror_object":
-                        result = await processMirrorObject(context);
-                        break;
-                    case "cleanup_upload_sessions":
-                        result = await processCleanupUploadSessions();
-                        break;
-                    case "prepare_manifest":
-                        result = await processPrepareManifest(context);
-                        break;
-                    case "prepare_sparkle":
-                        result = await processPrepareSparkle(context);
-                        break;
-                    case "verify_repo_package":
-                        result = await processVerifyRepoPackage(context);
-                        break;
-                    case "build_repo_snapshot":
-                        result = await processBuildRepoSnapshot(context);
-                        break;
-                    default:
-                        throw new JobError("JOB_KIND_UNSUPPORTED", "不支持的任务类型", false);
-                }
+                const result = await processMirrorObject(job.payload);
+                abortController.signal.throwIfAborted();
                 if (!await completeJob({ jobId, generation, result })) {
                     logger.warn({ jobId, generation }, "job completion ignored after lease loss");
                     return;
@@ -368,11 +328,27 @@ async function main(): Promise<void> {
         void runHourlyMaintenanceTick();
     }, 60 * 60_000);
 
+    let automation: Promise<void> | undefined;
+    const pollAutomations = () => {
+        if (automation || stopping || !env.AUTOMATION_GITHUB_APPS_FILE) {
+            return;
+        }
+        automation = automationTick()
+            .catch((err) => logger.error({ err }, "release automation failed"))
+            .finally(() => {
+                automation = undefined;
+            });
+    };
+    const automationTimer = setInterval(pollAutomations, 10_000);
+    pollAutomations();
+
     const shutdown = async (signal: string) => {
         logger.info({ signal }, "worker shutting down");
         stopping = true;
+        clearInterval(automationTimer);
         clearInterval(maintenanceTimer);
         clearInterval(hourlyMaintenanceTimer);
+        await automation;
         if (metricsServer) {
             await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
         }

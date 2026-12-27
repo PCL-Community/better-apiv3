@@ -13,8 +13,8 @@ function Header(
         actions,
     }: {
         breadcrumbs: BreadcrumbItem[];
-        title: string;
-        description?: string;
+        title: React.ReactNode;
+        description?: React.ReactNode;
         actions?: React.ReactNode;
     },
 ) {
@@ -53,8 +53,8 @@ export function AdminPage(
         children,
     }: {
         breadcrumbs: BreadcrumbItem[];
-        title: string;
-        description?: string;
+        title: React.ReactNode;
+        description?: React.ReactNode;
         actions?: React.ReactNode;
         children: React.ReactNode;
     },
@@ -93,8 +93,8 @@ export function ProjectPage(
         organizationId: string;
         projectId: string;
         breadcrumbs: BreadcrumbItem[];
-        title: string;
-        description?: string;
+        title: React.ReactNode;
+        description?: React.ReactNode;
         actions?: React.ReactNode;
         children: React.ReactNode;
     },

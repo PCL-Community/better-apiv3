@@ -16,9 +16,10 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
+import { automationPlans } from "./automation";
 import { channels, projects, projectTargets } from "./projects";
-import { deployments, publicationKind, publicationState } from "./publishing";
-import { artifacts, releases } from "./releases";
+import { publicationKind, publicationState } from "./publishing";
+import { artifacts } from "./releases";
 
 const timestampColumn = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -154,10 +155,8 @@ export const sparklePublications = pgTable(
         targetId: uuid("target_id")
             .notNull()
             .references(() => projectTargets.id, { onDelete: "no action" }),
-        releaseId: uuid("release_id").references(() => releases.id, { onDelete: "set null" }),
-        deploymentId: uuid("deployment_id").references(() => deployments.id, {
-            onDelete: "set null",
-        }),
+        releaseId: uuid("release_id")
+            .references(() => automationPlans.id, { onDelete: "set null" }),
         kind: publicationKind("kind").default("release").notNull(),
         deploymentSequence: integer("deployment_sequence").notNull(),
         publicationSequence: integer("publication_sequence").notNull(),

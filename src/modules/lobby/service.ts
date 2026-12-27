@@ -7,7 +7,7 @@ import { recordAudit } from "@/modules/audit/service";
 import { getProjectBySlugs } from "@/modules/projects/queries";
 import { requireProjectRole } from "@/modules/projects/service";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, max } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 
 import {
@@ -229,6 +229,7 @@ export async function deleteLobbyService(
             requestId,
         });
     });
+    await getHeartbeatStore().delete(serviceId).catch(() => undefined);
 }
 
 export async function listLobbyCredentials(
@@ -449,7 +450,7 @@ export async function recordHeartbeat(input: {
     };
 
     try {
-        await store.set(service.id, heartbeat, service.staleAfterSeconds + 30);
+        await store.set(service.id, heartbeat, service.staleAfterSeconds + 86_400);
     } catch {
         throw ApiError.unavailable("HEARTBEAT_STORE_UNAVAILABLE", "心跳存储暂不可用");
     }
@@ -466,69 +467,23 @@ export async function recordHeartbeat(input: {
     };
 }
 
-export function aggregateLobbyStatus(
-    services: Array<{
-        status: "operational" | "degraded" | "unavailable" | "maintenance" | "unknown";
-    }>,
-): "operational" | "degraded" | "unavailable" | "maintenance" | "unknown" {
-    if (services.length === 0) {
-        return "unknown";
-    }
+type ServiceStatus = PublicLobbyStatusDto["services"][number];
 
-    const nonMaintenance = services.filter((service) => service.status !== "maintenance");
-    if (nonMaintenance.length === 0) {
+export function aggregateLobbyStatus(
+    services: Pick<ServiceStatus, "critical" | "status">[],
+): PublicLobbyStatusDto["status"] {
+    if (services.some(s => s.critical && s.status === "maintenance")) {
         return "maintenance";
     }
-
-    if (nonMaintenance.every((service) => service.status === "unavailable")) {
+    if (services.some(s => s.critical && s.status === "unavailable")) {
         return "unavailable";
     }
-    if (
-        nonMaintenance.some(
-            (service) => service.status === "degraded" || service.status === "unavailable",
-        )
-    ) {
+    if (services.some(s => s.status !== "operational" && s.status !== "unknown")) {
         return "degraded";
     }
-    if (services.some((service) => service.status === "maintenance")) {
-        return "degraded";
-    }
-    if (nonMaintenance.some((service) => service.status === "unknown")) {
-        return "unknown";
-    }
-    if (nonMaintenance.every((service) => service.status === "operational")) {
-        return "operational";
-    }
-    return "unknown";
-}
-
-function unknownLobbyStatus(
-    services: Array<typeof lobbyServices.$inferSelect>,
-    reason: string,
-): PublicLobbyStatusDto {
-    return {
-        status: "unknown",
-        observedAt: null,
-        validUntil: null,
-        degradedReason: reason,
-        services: services.map((service) => (
-            {
-                slug: service.slug,
-                name: service.name,
-                critical: service.critical,
-                status: service.maintenance
-                    ? (
-                        "maintenance" as const
-                    )
-                    : (
-                        "unknown" as const
-                    ),
-                reason: null,
-                observedAt: null,
-                validUntil: null,
-            }
-        )),
-    };
+    return !services.length || services.some(s => s.status === "unknown")
+        ? "unknown"
+        : "operational";
 }
 
 export async function getPublicLobbyStatus(
@@ -542,86 +497,78 @@ export async function getPublicLobbyStatus(
     }
 
     const services = await db
-        .select()
+        .select({
+            ...getTableColumns(lobbyServices),
+            lastReport: max(serviceCredentials.lastUsedAt),
+        })
         .from(lobbyServices)
+        .leftJoin(serviceCredentials, eq(serviceCredentials.serviceId, lobbyServices.id))
         .where(eq(lobbyServices.projectId, project.id))
+        .groupBy(lobbyServices.id)
         .orderBy(lobbyServices.createdAt, lobbyServices.id);
 
-    if (services.length === 0) {
-        return {
-            status: {
-                status: "unknown",
-                observedAt: null,
-                validUntil: null,
-                degradedReason: "no_services",
-                services: [],
-            },
-            cacheable: true,
-        };
-    }
-
-    const store = getHeartbeatStore();
-
-    let heartbeats: Map<string, HeartbeatRecord>;
-    try {
-        heartbeats = await store.getMany(services.map((service) => service.id));
-    } catch {
-        return {
-            status: unknownLobbyStatus(services, "heartbeat_store_unavailable"),
-            cacheable: false,
-        };
-    }
+    const heartbeats = services.length
+        ? await getHeartbeatStore().getMany(services.map(s => s.id)).catch(() => null)
+        : new Map<string, HeartbeatRecord>();
     const now = Date.now();
-    const publicServices = services.map((service) => {
-        const heartbeat = heartbeats.get(service.id);
-        const valid = heartbeat && Date.parse(heartbeat.validUntil) > now;
+    const publicServices = services.map((service): ServiceStatus => {
+        const heartbeat = heartbeats?.get(service.id);
+        const observedAt = heartbeat?.observedAt ?? service.lastReport?.toISOString() ?? null;
+        const deadline = observedAt && Date.parse(observedAt) + service.staleAfterSeconds * 1000;
+        const expired = heartbeats && deadline && deadline <= now;
+        const status = service.maintenance
+            ? "maintenance"
+            : expired
+                ? "unavailable"
+                : heartbeat?.status ?? "unknown";
         return {
             slug: service.slug,
             name: service.name,
             critical: service.critical,
-            status: service.maintenance
-                ? (
-                    "maintenance" as const
-                )
-                : valid
-                    ? heartbeat.status
-                    : (
-                        "unknown" as const
-                    ),
-            reason: valid
-                ? heartbeat.reason
-                : null,
-            observedAt: valid
-                ? heartbeat.observedAt
-                : null,
-            validUntil: valid
-                ? heartbeat.validUntil
+            status,
+            reason: service.maintenance
+                ? null
+                : expired
+                    ? "heartbeat_timeout"
+                    : heartbeat?.reason ?? null,
+            observedAt,
+            validUntil: deadline
+                ? new Date(deadline).toISOString()
                 : null,
         };
     });
-
-    const validHeartbeats = publicServices.filter(
-        (service) => service.observedAt !== null && service.validUntil !== null,
-    );
-    const observedAt = validHeartbeats.length
-        ? new Date(
-            Math.max(...validHeartbeats.map((service) => Date.parse(service.observedAt!))),
-        ).toISOString()
+    const observed = publicServices.flatMap(s => s.observedAt
+        ? [Date.parse(s.observedAt)]
+        : []);
+    const deadlines = publicServices.flatMap(s => s.validUntil && Date.parse(s.validUntil) > now
+        ? [Date.parse(s.validUntil)]
+        : []);
+    const status = aggregateLobbyStatus(publicServices);
+    const reason = status === "unavailable" || status === "degraded"
+        ? publicServices.find(s => s.critical && s.status === status && s.reason)?.reason
+          ?? (
+              status === "degraded"
+                  ? publicServices.find(s => s.status !== "operational" && s.reason)?.reason
+                  : null
+          )
         : null;
-    const validUntil = validHeartbeats.length
-        ? new Date(
-            Math.min(...validHeartbeats.map((service) => Date.parse(service.validUntil!))),
-        ).toISOString()
-        : null;
-
+    const nextRefresh = (
+                            Math.floor(now / 10_000) + 2
+                        ) * 10_000;
     return {
         status: {
-            status: aggregateLobbyStatus(publicServices),
-            observedAt,
-            validUntil,
-            degradedReason: null,
+            status,
+            observedAt: observed.length
+                ? new Date(Math.max(...observed)).toISOString()
+                : null,
+            validUntil: new Date(Math.min(nextRefresh, ...deadlines)).toISOString(),
+            degradedReason: !services.length
+                ? "no_services"
+                : !heartbeats && status === "unknown"
+                    ? "heartbeat_store_unavailable"
+                    : reason ?? null,
             services: publicServices,
         },
-        cacheable: true,
+        cacheable: heartbeats !== null,
     };
 }

@@ -1,12 +1,12 @@
 import { getDb, getPoolStats } from "@/infrastructure/db";
 import {
-    channelManifestPointers,
+    automationChannels,
     channelRepoMemberships,
     channelRepoPointers,
     channels,
     channelSparklePointers,
     jobs,
-    manifestPublications,
+    organizations,
     projects,
     projectTargets,
     repoPackages,
@@ -14,94 +14,67 @@ import {
     repoPublications,
     sparklePublications,
 } from "@/infrastructure/db/schema";
-import { cleanupExpiredIdempotencyRecords } from "@/infrastructure/http/idempotency";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
 import { deleteObject, getStorageBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { recordAuditSafe } from "@/modules/audit/service";
+import { renewDistributions } from "@/modules/automation/distribution-worker";
 import { retryDueMirrorStates, sampleVerifyMirrorStates } from "@/modules/mirrors/sync";
-import { cleanupExpiredSessions, cleanupOrphanStagingObjects } from "@/modules/uploads/service";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { cleanupNightlies } from "./cleanup-nightly";
 
 const SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60;
 const TWENTY_FOUR_HOURS_SECONDS = 24 * 60 * 60;
 
-export async function scanManifestExpiries(): Promise<{
-    scanned: number;
-    warningCount: number;
-    criticalCount: number;
-}> {
-    const db = getDb();
-    const rows = await db
+export async function scanChannelHeadExpiries() {
+    const rows = await getDb()
         .select({
-            projectSlug: projects.slug,
-            channelSlug: channels.slug,
-            platform: projectTargets.platform,
-            arch: projectTargets.arch,
-            packageFormat: projectTargets.packageFormat,
-            publicationId: manifestPublications.id,
-            expiresAt: manifestPublications.expiresAt,
+            organization: organizations.slug,
+            project: projects.slug,
+            channel: channels.slug,
+            payload: sql<string>`${automationChannels.signedHead}->>'payload'`,
+            renewHours: sql<number>`(${automationChannels.settings}->>'renewHours')::int`,
         })
-        .from(channelManifestPointers)
-        .innerJoin(
-            manifestPublications,
-            eq(channelManifestPointers.publicationId, manifestPublications.id),
-        )
-        .innerJoin(channels, eq(channelManifestPointers.channelId, channels.id))
+        .from(automationChannels)
+        .innerJoin(channels, eq(automationChannels.channelId, channels.id))
         .innerJoin(projects, eq(channels.projectId, projects.id))
-        .innerJoin(projectTargets, eq(channelManifestPointers.targetId, projectTargets.id));
+        .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+        .where(isNotNull(automationChannels.signedHead));
 
     const metrics = getMetrics();
-    metrics.manifestSecondsUntilExpiry.clear();
+    metrics.channelHeadSecondsUntilExpiry.clear();
+    metrics.channelHeadRenewalWindowSeconds.clear();
 
     const logger = getLogger();
-    const nowMs = Date.now();
-    let warningCount = 0;
-    let criticalCount = 0;
-
-    for (const row of rows) {
-        const secondsRemaining = Math.floor((
-                                                row.expiresAt.getTime() - nowMs
-                                            ) / 1000);
-        const targetLabel = `${row.platform}-${row.arch}-${row.packageFormat}`;
-        metrics.manifestSecondsUntilExpiry.set(secondsRemaining, {
-            project: row.projectSlug,
-            channel: row.channelSlug,
-            target: targetLabel,
-        });
-
-        if (secondsRemaining < TWENTY_FOUR_HOURS_SECONDS) {
-            criticalCount += 1;
-            logger.error(
-                {
-                    event: "manifest.expiring_critical",
-                    project: row.projectSlug,
-                    channel: row.channelSlug,
-                    target: targetLabel,
-                    publicationId: row.publicationId,
-                    expiresAt: row.expiresAt.toISOString(),
-                    secondsRemaining,
-                },
-                "active channel manifest expires within 24 hours",
-            );
-        } else if (secondsRemaining < SEVEN_DAYS_SECONDS) {
-            warningCount += 1;
-            logger.warn(
-                {
-                    event: "manifest.expiring_warning",
-                    project: row.projectSlug,
-                    channel: row.channelSlug,
-                    target: targetLabel,
-                    publicationId: row.publicationId,
-                    expiresAt: row.expiresAt.toISOString(),
-                    secondsRemaining,
-                },
-                "active channel manifest expires within 7 days",
-            );
+    const now = Date.now();
+    for (const { payload, renewHours, ...labels } of rows) {
+        const windowSeconds = renewHours * 3600;
+        metrics.channelHeadRenewalWindowSeconds.set(windowSeconds, labels);
+        try {
+            const { expiresAt } = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+            const secondsRemaining = Math.floor((
+                                                    Date.parse(expiresAt) - now
+                                                ) / 1000);
+            if (!Number.isFinite(secondsRemaining)) {
+                throw new Error("Invalid channel head expiry");
+            }
+            metrics.channelHeadSecondsUntilExpiry.set(secondsRemaining, labels);
+            if (secondsRemaining <= windowSeconds / 4) {
+                logger.error(
+                    { ...labels, expiresAt, secondsRemaining },
+                    "channel head renewal is overdue",
+                );
+            } else if (secondsRemaining <= windowSeconds / 2) {
+                logger.warn(
+                    { ...labels, expiresAt, secondsRemaining },
+                    "channel head renewal is delayed",
+                );
+            }
+        } catch (error) {
+            metrics.channelHeadSecondsUntilExpiry.set(0, labels);
+            logger.error({ ...labels, err: error }, "cannot read the active signed channel head");
         }
     }
-
-    return { scanned: rows.length, warningCount, criticalCount };
 }
 
 export async function updateJobQueueMetrics(): Promise<void> {
@@ -325,11 +298,12 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
         if (activeMembership.length > 0) {
             continue;
         }
-        if (pkg.objectKey) {
+        if (pkg.objectKey && !pkg.objectKey.startsWith("automation/")) {
             try {
                 await deleteObject({ bucket, key: pkg.objectKey });
             } catch (error) {
-                getLogger().warn({ err: error, packageId: pkg.id }, "failed to prune retired package");
+                getLogger()
+                    .warn({ err: error, packageId: pkg.id }, "failed to prune retired package");
                 continue;
             }
         }
@@ -378,7 +352,8 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
                 await deleteObject({ bucket, key: file.objectKey });
             }
         } catch (error) {
-            getLogger().warn({ err: error, publicationId: pub.id }, "failed to prune repo snapshot");
+            getLogger()
+                .warn({ err: error, publicationId: pub.id }, "failed to prune repo snapshot");
             continue;
         }
         await db.delete(repoPublications).where(eq(repoPublications.id, pub.id));
@@ -405,14 +380,6 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
 export async function runMaintenanceTick(): Promise<void> {
     const logger = getLogger();
 
-    await cleanupExpiredSessions().catch((error) => {
-        logger.warn({ err: error }, "failed to clean expired upload sessions");
-    });
-
-    await cleanupExpiredIdempotencyRecords().catch((error) => {
-        logger.warn({ err: error }, "failed to clean expired idempotency records");
-    });
-
     const retried = await retryDueMirrorStates().catch((error) => {
         logger.warn({ err: error }, "failed to retry due mirror states");
         return 0;
@@ -421,14 +388,17 @@ export async function runMaintenanceTick(): Promise<void> {
         logger.info({ retried }, "re-enqueued failed mirror sync jobs");
     }
 
-    await scanManifestExpiries().catch((error) => {
-        logger.warn({ err: error }, "failed to scan manifest expiries");
+    await scanChannelHeadExpiries().catch((error) => {
+        logger.warn({ err: error }, "failed to scan channel head expiries");
     });
 
     await scanSparkleExpiries().catch((error) => {
         logger.warn({ err: error }, "failed to scan sparkle expiries");
     });
 
+    await renewDistributions().catch((error) => {
+        logger.warn({ err: error }, "failed to renew software repositories and Sparkle feeds");
+    });
     await scanRepoExpiries().catch((error) => {
         logger.warn({ err: error }, "failed to scan repo expiries");
     });
@@ -440,14 +410,6 @@ export async function runMaintenanceTick(): Promise<void> {
 
 export async function runHourlyMaintenanceTick(): Promise<void> {
     const logger = getLogger();
-
-    const orphanCount = await cleanupOrphanStagingObjects().catch((error) => {
-        logger.warn({ err: error }, "failed to clean orphan staging objects");
-        return 0;
-    });
-    if (orphanCount > 0) {
-        logger.info({ orphanCount }, "cleaned orphan staging objects");
-    }
 
     const verifiedCount = await sampleVerifyMirrorStates().catch((error) => {
         logger.warn({ err: error }, "failed to sample-verify mirror states");
@@ -463,5 +425,13 @@ export async function runHourlyMaintenanceTick(): Promise<void> {
     });
     if (repoCleanup.packagesCleaned > 0 || repoCleanup.snapshotsCleaned > 0) {
         logger.info(repoCleanup, "cleaned expired retired repo packages and superseded snapshots");
+    }
+
+    const nightly = await cleanupNightlies().catch((error) => {
+        logger.warn({ err: error }, "failed to prune Nightly builds");
+        return null;
+    });
+    if (nightly?.releases) {
+        logger.info(nightly, "pruned Nightly builds");
     }
 }

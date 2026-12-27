@@ -1,31 +1,29 @@
 import { getDb } from "@/infrastructure/db";
 import {
     artifacts,
-    jobs,
+    automationChannels,
+    automationPlans,
     objectMirrorStates,
+    projects,
+    releaseNotes,
     releases,
     signingKeys,
+    sparklePublications,
     storageMirrors,
 } from "@/infrastructure/db/schema";
 import { signManifest, verifyManifestSignature } from "@/infrastructure/signing/manifest";
-import { claimJob, completeJob } from "@/modules/jobs/service";
-import { createSigningKey } from "@/modules/signing/service";
 import {
-    activateSparklePublication,
-    createSparklePausePreparation,
-    createSparklePreparation,
-    getSparklePublicationContent,
-    listSparklePublications,
-    renewSparklePublication,
-    submitSparkleSignatures,
-    upsertSparkleArtifactMetadata,
-    upsertSparkleConfig,
-} from "@/modules/sparkle/service";
+    activateDistribution,
+    prepareDistribution,
+    renewDistributions,
+} from "@/modules/automation/distribution-worker";
+import * as distributionSigning from "@/modules/repositories/distribution-signing";
+import { createSigningKey } from "@/modules/signing/service";
+import { listSparklePublications, upsertSparkleConfig } from "@/modules/sparkle/service";
 import { createPublicApp } from "@/server/public-app";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { generateKeyPairSync } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
-import { processPrepareSparkle } from "../../worker/processors/prepare-sparkle";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
     addChannel,
@@ -36,6 +34,7 @@ import {
     createUser,
     truncateAll,
 } from "../helpers/db";
+import { seedDistribution } from "../helpers/distribution";
 
 const ORG_ID = "88888888-8888-4888-8888-888888888881";
 const PROJECT_ID = "99999999-9999-4999-8999-999999999991";
@@ -85,7 +84,7 @@ async function seedSparkleProject() {
         })
         .returning();
 
-    const objectKey = `published/${PROJECT_ID}/${"d".repeat(64)}/SparkleApp-2.0.0-arm64.zip`;
+    const objectKey = `automation/${PROJECT_ID}/${"d".repeat(64)}/SparkleApp-2.0.0-arm64.zip`;
     const [artifact] = await getDb()
         .insert(artifacts)
         .values({
@@ -95,13 +94,9 @@ async function seedSparkleProject() {
             targetId: target.id,
             fileName: "SparkleApp-2.0.0-arm64.zip",
             objectKey,
-            declaredSha256: "d".repeat(64),
-            verifiedSha256: "d".repeat(64),
-            declaredSize: 2048,
-            verifiedSize: 2048,
+            sha256: "d".repeat(64),
+            size: 2048,
             format: "zip",
-            state: "verified",
-            verifiedAt: new Date(),
         })
         .returning();
 
@@ -169,53 +164,22 @@ async function seedSparkleProject() {
         null,
     );
 
-    await upsertSparkleArtifactMetadata(
-        OWNER,
-        ORG_ID,
-        PROJECT_ID,
-        artifact!.id,
-        {
-            sparkleVersion: "2000",
-            shortVersionString: "2.0.0",
-            minMacosVersion: "14.0",
-            installationType: "application",
-            criticalUpdate: true,
-            appleTeamId: "TEAM123456",
-        },
-        null,
-    );
-
-    return { target, channel, release: release!, artifact: artifact! };
-}
-
-async function runLatestPrepareSparkleJob() {
-    const db = getDb();
-    const [job] = await db
-        .select()
-        .from(jobs)
-        .where(and(eq(jobs.projectId, PROJECT_ID), eq(jobs.kind, "prepare_sparkle")))
-        .orderBy(desc(jobs.createdAt))
-        .limit(1);
-    expect(job).toBeTruthy();
-    const claimed = await claimJob({ jobId: job!.id, generation: 1, workerId: "test-worker" });
-    expect(claimed).not.toBeNull();
-    const context = {
-        jobId: job!.id,
-        generation: 1,
-        workerId: "test-worker",
-        projectId: PROJECT_ID,
+    const archiveSignature = Buffer.alloc(64, 23).toString("base64");
+    const { plan, settings } = await seedDistribution({
         organizationId: ORG_ID,
-        payload: job!.payload,
-    };
-    const result = await processPrepareSparkle(context);
-    if (job!.payload.kind === "release") {
-        await expect(processPrepareSparkle({
-            ...context,
-            payload: { ...context.payload, kind: "pause", releaseId: null },
-        })).rejects.toMatchObject({ code: "SPARKLE_SEQUENCE_CONFLICT" });
-    }
-    await completeJob({ jobId: job!.id, generation: 1, result });
-    return String(result.publicationId);
+        projectId: PROJECT_ID,
+        channelId: channel.id,
+        releaseId: release!.id,
+        targetId: target.id,
+        objectKey: artifact!.objectKey,
+        file: {
+            name: artifact!.fileName, sha256: artifact!.sha256, bytes: artifact!.size,
+            publish: false, arch: "arm64", sparkle: true, sparkleVersion: "2000",
+            sparkleSignature: archiveSignature,
+            target: { platform: "macos", arch: "arm64", packageFormat: "zip", format: "zip" },
+        },
+    });
+    return { channel, release: release!, artifact: artifact!, plan, settings, archiveSignature };
 }
 
 async function activeSparkleKeyRows() {
@@ -231,63 +195,86 @@ async function activeSparkleKeyRows() {
         );
 }
 
-async function signSparkle(publicationId: string, domain: "sparkle" | "manifest" = "sparkle") {
-    const content = await getSparklePublicationContent(OWNER, ORG_ID, PROJECT_ID, publicationId);
+async function signSparkle(bytes: Uint8Array, domain: "sparkle" | "manifest" = "sparkle") {
     const active = await activeSparkleKeyRows();
     const signatures = active.map((key) => (
         {
             scheme: key.scheme as "ml-dsa-87" | "rsa-4096",
             keyId: key.keyId,
             signature: signManifest({
-                bytes: content.bytes,
+                bytes,
                 scheme: key.scheme as "ml-dsa-87" | "rsa-4096",
                 privateKey: privateKeys.get(key.scheme as "ml-dsa-87" | "rsa-4096")!,
                 domain,
             }).toString("base64"),
         }
     ));
-    return submitSparkleSignatures(OWNER, ORG_ID, PROJECT_ID, publicationId, signatures, null);
+    return signatures;
 }
 
-describe.skipIf(!process.env.S3_ENDPOINT)("Sparkle integration", () => {
+describe("Sparkle integration", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
     beforeEach(async () => {
         await truncateAll();
     });
 
     it(
+        "serves external notes for a published channel version before the Appcast is available",
+        async () => {
+            const { release } = await seedSparkleProject();
+            const app = createPublicApp();
+            const path = `/v3/sparkle-org/sparkle-app/sparkle/notes/${release.id}/zh-CN.html`;
+            expect((
+                await app.request(path)
+            ).status).toBe(404);
+
+            await getDb().update(automationPlans)
+                .set({ state: "published", publishedAt: new Date() })
+                .where(eq(automationPlans.id, release.id));
+            expect((
+                await app.request(path)
+            ).status).toBe(200);
+        },
+    );
+
+    it.skipIf(!process.env.S3_ENDPOINT)(
         "prepares appcast XML, rejects cross-domain manifest signature, activates, serves signed feed + CSP notes, renews, and pauses",
         async () => {
-            const { channel, release } = await seedSparkleProject();
-
-            const prep = await createSparklePreparation(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                { channelId: channel.id, releaseId: release.id },
-                null,
-            );
-            expect(prep.items).toHaveLength(1);
-
-            const pubId = await runLatestPrepareSparkleJob();
-
-            // Cross-domain signature from apiv3-manifest-v1 MUST be rejected
-            await expect(signSparkle(pubId, "manifest")).rejects.toMatchObject({
+            const {
+                channel,
+                release,
+                artifact,
+                plan,
+                settings,
+                archiveSignature,
+            } = await seedSparkleProject();
+            const longLocale = "en-US-u-ca-gregory";
+            await getDb().update(projects).set({ supportedLocales: ["zh-CN", longLocale] })
+                .where(eq(projects.id, PROJECT_ID));
+            await getDb().insert(releaseNotes).values({
+                releaseId: release.id, locale: longLocale, notesMarkdown: "Extended locale notes",
+            });
+            vi.spyOn(distributionSigning, "signAppcast")
+                .mockImplementationOnce(({ bytes }) => signSparkle(bytes, "manifest"))
+                .mockImplementation(({ bytes }) => signSparkle(bytes));
+            await expect(prepareDistribution(plan, settings)).rejects.toMatchObject({
                 code: "SIGNATURE_INVALID",
             });
-
-            const verified = await signSparkle(pubId, "sparkle");
-            expect(verified.state).toBe("verified");
-
-            const activated = await activateSparklePublication(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                pubId,
-                null,
-            );
+            await prepareDistribution(plan, settings);
+            const publicApp = createPublicApp();
+            const notesPath = `/v3/sparkle-org/sparkle-app/sparkle/notes/${release.id}/zh-CN.html`;
+            expect((
+                await publicApp.request(notesPath)
+            ).status).toBe(404);
+            await getDb().transaction(tx => activateDistribution(tx, plan, settings));
+            const getLatest = async () => (
+                await listSparklePublications(OWNER, ORG_ID, PROJECT_ID, channel.id)
+            )[0]!;
+            const activated = await getLatest();
             expect(activated.publishedAt).toBeTruthy();
 
-            const publicApp = createPublicApp();
             const appcastRes = await publicApp.request(
                 "/v3/sparkle-org/sparkle-app/sparkle/stable/appcast.xml",
             );
@@ -299,12 +286,19 @@ describe.skipIf(!process.env.S3_ENDPOINT)("Sparkle integration", () => {
 
             const xmlText = await appcastRes.text();
             const xmlBytes = new TextEncoder().encode(xmlText);
+            const extendedPath = notesPath.replace("zh-CN", longLocale);
+            expect(xmlText).toContain(extendedPath);
+            expect(await (
+                await publicApp.request(extendedPath)
+            ).text()).toContain("Extended locale notes");
             expect(xmlText).not.toContain("SUPublicEDKey");
-            expect(xmlText).not.toContain("sparkle:edSignature");
+            expect(xmlText).toContain(`sparkle:edSignature="${archiveSignature}"`);
+            expect(xmlText).toContain("<sparkle:version>2000</sparkle:version>");
             expect(xmlText).toContain(
                 "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>");
-            expect(xmlText).toContain("https://dl.example.com/published/");
-            expect(xmlText).toContain("https://jp.cdn.test/published/");
+            expect(xmlText).toContain(`deploymentId="${release.id}"`);
+            expect(xmlText).toContain(`https://dl.example.com/${artifact.objectKey}`);
+            expect(xmlText).toContain(`https://jp.cdn.test/${artifact.objectKey}`);
 
             const mldsaRes = await publicApp.request(
                 `/v3/sparkle-org/sparkle-app/sparkle/publications/${activated.sha256}.xml.mldsa`,
@@ -337,31 +331,30 @@ describe.skipIf(!process.env.S3_ENDPOINT)("Sparkle integration", () => {
                 }),
             ).toBe(true);
 
-            // External sanitized HTML notes
-            const notesRes = await publicApp.request(
-                `/v3/sparkle-org/sparkle-app/sparkle/notes/${release.id}/zh-CN.html`,
-            );
+            const notesRes = await publicApp.request(notesPath);
             expect(notesRes.status).toBe(200);
             expect(notesRes.headers.get("content-security-policy")).toContain("default-src 'none'");
             const notesHtml = await notesRes.text();
             expect(notesHtml).toContain("PQC Sparkle ready");
             expect(notesHtml).not.toContain("<script");
 
-            // Renewal atomically swaps live pointer upon verification
-            const renewal = await renewSparklePublication(OWNER, ORG_ID, PROJECT_ID, pubId, null);
-            expect(renewal.kind).toBe("renewal");
-            const verifiedRenewal = await signSparkle(renewal.id, "sparkle");
+            const db = getDb();
+            await db.update(automationChannels).set({ currentId: release.id })
+                .where(eq(automationChannels.channelId, channel.id));
+            await db.update(sparklePublications).set({ expiresAt: new Date(Date.now() + 1000) })
+                .where(eq(sparklePublications.id, activated.id));
+            await renewDistributions();
+            const verifiedRenewal = await getLatest();
+            expect(verifiedRenewal.kind).toBe("renewal");
             expect(verifiedRenewal.publishedAt).toBeTruthy();
             const renewedAppcastRes = await publicApp.request(
                 "/v3/sparkle-org/sparkle-app/sparkle/stable/appcast.xml",
             );
             expect(renewedAppcastRes.headers.get("etag")).toBe(`"${verifiedRenewal.sha256}"`);
 
-            // Pause feed removes <item>
-            await createSparklePausePreparation(OWNER, ORG_ID, PROJECT_ID, channel.id, {}, null);
-            const pausePubId = await runLatestPrepareSparkleJob();
-            await signSparkle(pausePubId, "sparkle");
-            await activateSparklePublication(OWNER, ORG_ID, PROJECT_ID, pausePubId, null);
+            await db.update(automationChannels).set({ paused: true })
+                .where(eq(automationChannels.channelId, channel.id));
+            await renewDistributions();
 
             const pausedAppcastRes = await publicApp.request(
                 "/v3/sparkle-org/sparkle-app/sparkle/stable/appcast.xml",
@@ -373,6 +366,17 @@ describe.skipIf(!process.env.S3_ENDPOINT)("Sparkle integration", () => {
 
             const allPubs = await listSparklePublications(OWNER, ORG_ID, PROJECT_ID, channel.id);
             expect(allPubs.length).toBe(3);
+            await db.update(sparklePublications).set({ expiresAt: new Date(Date.now() - 1000) })
+                .where(eq(sparklePublications.id, allPubs[0]!.id));
+            const expired = await publicApp.request(
+                "/v3/sparkle-org/sparkle-app/sparkle/stable/appcast.xml?arch=arm64",
+            );
+            expect(expired.status).toBe(404);
+            expect((
+                await publicApp.request(
+                    `/v3/sparkle-org/sparkle-app/sparkle/publications/${allPubs[0]!.sha256}.xml`,
+                )
+            ).status).toBe(200);
         },
     );
 });

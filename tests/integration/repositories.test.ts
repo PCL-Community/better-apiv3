@@ -1,30 +1,38 @@
 import { clearPublicL1Cache } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
-import { jobs, releases, repoPackages, repoPublications } from "@/infrastructure/db/schema";
+import {
+    automationChannels,
+    channelRepoMemberships,
+    releases,
+    repoPackages,
+    repoPublications,
+} from "@/infrastructure/db/schema";
+import * as env from "@/infrastructure/env";
 import { encodeOpenPgpArmor, inspectOpenPgpPublicKey } from "@/infrastructure/signing/openpgp";
 import { repoPackageKey } from "@/infrastructure/storage/keys";
+import { checkStorageQuota } from "@/infrastructure/storage/quota";
 import * as storage from "@/infrastructure/storage/s3";
-import { getStagingBucket, putObject } from "@/infrastructure/storage/s3";
-import { createJob } from "@/modules/jobs/service";
+import { putObject } from "@/infrastructure/storage/s3";
+import { listDistributionJobs } from "@/modules/automation/distribution";
 import {
-    addChannelRepoPackage,
-    createRepoPackage,
-    getRepoPublicationUnsignedContent,
+    activateDistribution,
+    prepareDistribution,
+    renewDistributions,
+} from "@/modules/automation/distribution-worker";
+import * as distributionSigning from "@/modules/repositories/distribution-signing";
+import {
     listChannelRepoPointers,
     listRepoPublications,
-    submitRepoSignatures,
     upsertRepoConfig,
 } from "@/modules/repositories/service";
-import { createSigningKey } from "@/modules/signing/service";
-import { cleanupOrphanStagingObjects } from "@/modules/uploads/service";
+import { createSigningKey, listSigningKeys, updateSigningKey } from "@/modules/signing/service";
 import { createPublicApp } from "@/server/public-app";
-import { and, desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { processBuildRepoSnapshot } from "../../worker/processors/build-repo-snapshot";
 import { cleanupRetiredRepoObjects } from "../../worker/processors/maintenance";
-import { processVerifyRepoPackage } from "../../worker/processors/verify-repo-package";
+import { admitRepoPackage } from "../../worker/processors/verify-repo-package";
 import {
     addChannel,
     addMember,
@@ -34,6 +42,7 @@ import {
     createUser,
     truncateAll,
 } from "../helpers/db";
+import { seedDistribution } from "../helpers/distribution";
 
 const ORG_ID = "77777777-7777-4777-8777-777777777771";
 const PROJECT_ID = "77777777-7777-4777-8777-777777777772";
@@ -96,7 +105,6 @@ async function seedRepoProject() {
         arch: "x64",
         packageFormat: "deb",
         delivery: "package_repo",
-        patchSupported: false,
     });
     const rpmTarget = await addTarget({
         organizationId: ORG_ID,
@@ -105,7 +113,6 @@ async function seedRepoProject() {
         arch: "x64",
         packageFormat: "rpm",
         delivery: "package_repo",
-        patchSupported: false,
     });
     const channel = await addChannel({
         organizationId: ORG_ID,
@@ -184,56 +191,6 @@ async function seedRepoProject() {
     return { aptTarget, rpmTarget, channel, releaseId: release.id };
 }
 
-async function stageAndVerifyDeb(input: {
-    releaseId: string;
-    targetId: string;
-    fileName: string;
-    bytes: Buffer;
-}) {
-    const sha256 = createHash("sha256").update(input.bytes).digest("hex");
-    const pkg = await createRepoPackage(
-        OWNER,
-        ORG_ID,
-        PROJECT_ID,
-        {
-            releaseId: input.releaseId,
-            targetId: input.targetId,
-            fileName: input.fileName,
-            size: input.bytes.length,
-            sha256,
-        },
-        null,
-    );
-    const stagingKey = `repos/test/${randomUUID()}/${input.fileName}`;
-    await putObject({
-        bucket: getStagingBucket(),
-        key: stagingKey,
-        body: input.bytes,
-        contentType: "application/octet-stream",
-    });
-    await getDb()
-        .update(repoPackages)
-        .set({ state: "verifying", stagingKey, updatedAt: new Date() })
-        .where(eq(repoPackages.id, pkg.id));
-
-    const job = await createJob(getDb(), {
-        organizationId: ORG_ID,
-        projectId: PROJECT_ID,
-        kind: "verify_repo_package",
-        payload: { repoPackageId: pkg.id },
-        createdBy: OWNER,
-    });
-    await processVerifyRepoPackage({
-        jobId: job.id,
-        generation: 1,
-        workerId: "test-worker",
-        projectId: PROJECT_ID,
-        organizationId: ORG_ID,
-        payload: job.payload,
-    });
-    return pkg.id;
-}
-
 async function seedVerifiedRpm(input: {
     releaseId: string;
     targetId: string;
@@ -249,6 +206,7 @@ async function seedVerifiedRpm(input: {
         fileName: input.fileName,
     });
     await putObject({
+        bucket: storage.getStorageBucket(),
         key: objectKey,
         body: input.bytes,
         contentType: "application/octet-stream",
@@ -290,34 +248,9 @@ async function seedVerifiedRpm(input: {
     return row!.id;
 }
 
-async function runLatestSnapshotJob(format: "apt" | "rpm") {
-    const [job] = await getDb()
-        .select()
-        .from(jobs)
-        .where(
-            and(
-                eq(jobs.projectId, PROJECT_ID),
-                eq(jobs.kind, "build_repo_snapshot"),
-                eq(jobs.state, "queued"),
-            ),
-        )
-        .orderBy(desc(jobs.createdAt))
-        .limit(1);
-    expect(job).toBeTruthy();
-    expect(job!.payload.format).toBe(format);
-    return processBuildRepoSnapshot({
-        jobId: job!.id,
-        generation: 1,
-        workerId: "test-worker",
-        projectId: PROJECT_ID,
-        organizationId: ORG_ID,
-        payload: job!.payload,
-    });
-}
-
 async function latestPublication(format: "apt" | "rpm") {
     const items = await listRepoPublications(OWNER, ORG_ID, PROJECT_ID, { format });
-    return items.find((item) => item.state === "awaiting_signature")!;
+    return items[0]!;
 }
 
 function buildInRelease(releaseBytes: Uint8Array): string {
@@ -338,33 +271,151 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
         await truncateAll();
     });
 
-    it("keeps old staging objects while package verification is queued", async () => {
-        const { aptTarget, releaseId } = await seedRepoProject();
-        const pkg = await createRepoPackage(OWNER, ORG_ID, PROJECT_ID, {
-            releaseId,
-            targetId: aptTarget.id,
-            fileName: "demo_1.2.3_amd64.deb",
-            size: 8,
-            sha256: "a".repeat(64),
+    it("keeps the last package key until the dependent RPM has left all channels", async () => {
+        const { channel, rpmTarget, releaseId } = await seedRepoProject();
+        const db = getDb();
+        const id = await seedVerifiedRpm({
+            releaseId, targetId: rpmTarget.id,
+            fileName: "demo.rpm", bytes: Buffer.from("package"),
+        });
+        const key = await createSigningKey(OWNER, ORG_ID, PROJECT_ID, {
+            usage: "rpm_package",
+            scheme: "openpgp-rsa4096",
+            publicKey: openPgpRsaCertificate().armored,
         }, null);
-        const stagingKey = "_staging/queued";
-        await getDb().update(repoPackages).set({ state: "verifying", stagingKey })
-            .where(eq(repoPackages.id, pkg.id));
-        const list = vi.spyOn(storage, "listObjects").mockResolvedValueOnce([
-            { key: stagingKey, lastModified: new Date(0), size: 8 },
-            { key: "_staging/orphan", lastModified: new Date(0), size: 8 },
+        await db.update(repoPackages)
+            .set({ rpmSigFingerprints: [key.fingerprint] })
+            .where(eq(repoPackages.id, id));
+        await db.insert(channelRepoMemberships).values({
+            organizationId: ORG_ID,
+            projectId: PROJECT_ID,
+            channelId: channel.id,
+            format: "rpm",
+            repoPackageId: id,
+        });
+        const retire = () => updateSigningKey(
+            OWNER,
+            ORG_ID,
+            PROJECT_ID,
+            key.keyId,
+            "retired",
+            null,
+            "rpm_package",
+        );
+        expect(await listSigningKeys(OWNER, ORG_ID, PROJECT_ID, "rpm_package")).toMatchObject([
+            { dependentPackages: ["demo.rpm"] },
         ]);
-        const remove = vi.spyOn(storage, "deleteObject").mockResolvedValue(undefined);
-        try {
-            expect(await cleanupOrphanStagingObjects()).toBe(1);
-            expect(remove).toHaveBeenCalledExactlyOnceWith({
-                bucket: storage.getStagingBucket(), key: "_staging/orphan",
-            });
-        } finally {
-            list.mockRestore();
-            remove.mockRestore();
-        }
+        await expect(retire()).rejects.toMatchObject({ code: "RPM_PACKAGE_KEY_IN_USE" });
+        await db.update(channelRepoMemberships).set({ removedAt: new Date() })
+            .where(eq(channelRepoMemberships.repoPackageId, id));
+        await expect(retire()).resolves.toMatchObject({ state: "retired" });
     });
+
+    it(
+        "prepares, retries signing and renews an automated APT release without switching prematurely",
+        async () => {
+            const { channel, releaseId } = await seedRepoProject();
+            const db = getDb();
+            const body = Buffer.from("!<arch>\nfake deb payload");
+            const sha256 = createHash("sha256").update(body).digest("hex");
+            const objectKey = `automation/${PROJECT_ID}/${sha256}/demo.deb`;
+            await putObject({
+                bucket: storage.getStorageBucket(), key: objectKey, body,
+                contentType: "application/octet-stream",
+            });
+            const { settings, plan } = await seedDistribution({
+                releaseId,
+                channelId: channel.id,
+                organizationId: ORG_ID,
+                projectId: PROJECT_ID,
+                objectKey,
+                file: {
+                    name: "demo.deb",
+                    sha256,
+                    bytes: body.length,
+                    publish: false,
+                    repository: "apt",
+                    arch: "x64",
+                },
+            });
+            const signer = vi.spyOn(distributionSigning, "signRepoEntry")
+                .mockRejectedValueOnce(new Error("signer offline"))
+                .mockImplementation(async ({ bytes }) => (
+                    {
+                        inRelease: buildInRelease(bytes), releaseGpg: "FAKE DETACHED SIGNATURE",
+                    }
+                ));
+            const pointers = () => listChannelRepoPointers(OWNER, ORG_ID, PROJECT_ID, channel.id);
+            try {
+                await expect(prepareDistribution(plan, settings)).rejects.toThrow("signer offline");
+                const [failed] = await listDistributionJobs(releaseId);
+                expect(failed?.state).toBe("failed");
+                expect(await prepareDistribution(plan, settings)).toBe(true);
+                expect(await pointers()).toHaveLength(0);
+                await getDb().transaction(tx => activateDistribution(tx, plan, settings));
+                await getDb().transaction(tx => activateDistribution(tx, plan, settings));
+                expect((
+                    await pointers()
+                )[0]?.publicationId).toBe(failed!.publicationId);
+                expect(signer).toHaveBeenCalledTimes(2);
+                await db.update(automationChannels).set({ currentId: releaseId })
+                    .where(eq(automationChannels.channelId, channel.id));
+                await db.update(repoPublications).set({ validUntil: new Date(Date.now() + 1000) })
+                    .where(eq(repoPublications.id, failed!.publicationId!));
+                await renewDistributions();
+                expect((
+                    await pointers()
+                )[0]?.publicationId).not.toBe(failed!.publicationId);
+                expect(signer).toHaveBeenCalledTimes(3);
+                await db.update(automationChannels).set({ paused: true })
+                    .where(eq(automationChannels.channelId, channel.id));
+                await renewDistributions(true);
+                const [withdrawn] = await db.select().from(repoPublications)
+                    .where(eq(
+                        repoPublications.id,
+                        (
+                            await pointers()
+                        )[0]!.publicationId,
+                    ));
+                expect(withdrawn).toMatchObject({ source: "withdrawal", packageCount: 0 });
+                await renewDistributions(true);
+                expect(signer).toHaveBeenCalledTimes(4);
+            } finally {
+                signer.mockRestore();
+            }
+        },
+    );
+
+    it(
+        "charges retired packages against the upload quota until their objects are deleted",
+        async () => {
+            const { rpmTarget, releaseId } = await seedRepoProject();
+            const id = await seedVerifiedRpm({
+                releaseId,
+                targetId: rpmTarget.id,
+                fileName: "old.rpm",
+                bytes: Buffer.from(randomUUID()),
+            });
+            await getDb().update(repoPackages)
+                .set({ state: "retired", deleteAfterAt: new Date(0) })
+                .where(eq(repoPackages.id, id));
+            const upload = () => checkStorageQuota(getDb(), PROJECT_ID, 1024);
+            const settings = vi.spyOn(env, "getEnv").mockReturnValue({
+                ...env.getEnv(),
+                PROJECT_MAX_STORAGE_BYTES: 1024,
+            });
+            try {
+                await expect(upload()).rejects.toMatchObject({
+                    status: 413,
+                    code: "PROJECT_STORAGE_QUOTA_EXCEEDED",
+                });
+                expect(await cleanupRetiredRepoObjects()).toMatchObject({ packagesCleaned: 1 });
+                await expect(upload()).resolves.toBeUndefined();
+            } finally {
+                settings.mockRestore();
+            }
+        },
+    );
 
     it("retains a retired package for retry if object deletion fails", async () => {
         const { rpmTarget, releaseId } = await seedRepoProject();
@@ -396,15 +447,27 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
     it(
         "verifies a deb, builds and signs an APT snapshot, serves it publicly, and rejects tampered signatures",
         async () => {
-            const { aptTarget, channel, releaseId } = await seedRepoProject();
+            const { channel, releaseId } = await seedRepoProject();
             const debBytes = Buffer.from("!<arch>\nfake deb payload for integration test");
-            const packageId = await stageAndVerifyDeb({
-                releaseId,
-                targetId: aptTarget.id,
-                fileName: "demo_1.2.3_amd64.deb",
-                bytes: debBytes,
+            const sha256 = createHash("sha256").update(debBytes).digest("hex");
+            const objectKey = `automation/${PROJECT_ID}/${sha256}/demo.deb`;
+            await putObject({
+                bucket: storage.getStorageBucket(), key: objectKey,
+                body: debBytes, contentType: "application/octet-stream",
             });
-
+            const input = {
+                organizationId: ORG_ID,
+                projectId: PROJECT_ID,
+                releaseId,
+                format: "apt" as const,
+                arch: "x64" as const,
+                sha256,
+                size: debBytes.length,
+                objectKey,
+            };
+            const packageId = await admitRepoPackage(input);
+            expect(await admitRepoPackage(input)).toBe(packageId);
+            await expect(admitRepoPackage({ ...input, sha256: "0".repeat(64) })).rejects.toThrow();
             const [verified] = await getDb()
                 .select()
                 .from(repoPackages)
@@ -416,71 +479,60 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
                 createHash("sha256").update(debBytes).digest("hex"),
             );
 
-            await addChannelRepoPackage(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                channel.id,
-                packageId,
-                null,
-            );
-            await runLatestSnapshotJob("apt");
-
-            const publication = await latestPublication("apt");
-            expect(publication.state).toBe("awaiting_signature");
-            expect(publication.packageCount).toBe(1);
-            expect(publication.validUntil).toBeTruthy();
-
-            const unsigned = await getRepoPublicationUnsignedContent(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                publication.id,
-            );
-            const releaseText = Buffer.from(unsigned.bytes).toString("utf8");
-            expect(releaseText).toContain("Suite: stable");
-            expect(releaseText).toContain("Acquire-By-Hash: yes");
-            expect(releaseText).toContain("main/binary-amd64/Packages");
-
-            // Tampered detached signature is rejected and the pointer stays untouched.
-            await expect(
-                submitRepoSignatures(
-                    OWNER,
-                    ORG_ID,
-                    PROJECT_ID,
-                    publication.id,
-                    {
-                        inRelease: buildInRelease(unsigned.bytes),
-                        releaseGpg: "INVALID SIGNATURE",
-                    },
-                    null,
-                ),
-            ).rejects.toMatchObject({ code: "SIGNATURE_INVALID" });
-            expect(await listChannelRepoPointers(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                channel.id,
-            )).toHaveLength(0);
-
-            const signed = await submitRepoSignatures(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                publication.id,
-                {
-                    inRelease: buildInRelease(unsigned.bytes),
-                    releaseGpg: "FAKE DETACHED SIGNATURE",
+            const { settings, plan } = await seedDistribution({
+                releaseId,
+                channelId: channel.id,
+                organizationId: ORG_ID,
+                projectId: PROJECT_ID,
+                objectKey,
+                file: {
+                    name: "demo.deb",
+                    sha256,
+                    bytes: debBytes.length,
+                    publish: false,
+                    repository: "apt",
+                    arch: "x64",
                 },
-                null,
-            );
-            expect(signed.state).toBe("verified");
-            expect(signed.publishedAt).toBeTruthy();
+            });
+            const signer = vi.spyOn(distributionSigning, "signRepoEntry")
+                .mockImplementationOnce(async ({ bytes }) => (
+                    {
+                        inRelease: buildInRelease(bytes), releaseGpg: "INVALID SIGNATURE",
+                    }
+                ))
+                .mockImplementation(async ({ bytes }) => (
+                    {
+                        inRelease: buildInRelease(bytes), releaseGpg: "FAKE DETACHED SIGNATURE",
+                    }
+                ));
+            try {
+                await expect(prepareDistribution(plan, settings))
+                    .rejects
+                    .toMatchObject({ code: "SIGNATURE_INVALID" });
+                expect(await listChannelRepoPointers(OWNER, ORG_ID, PROJECT_ID, channel.id))
+                    .toHaveLength(0);
+                const unsigned = await latestPublication("apt");
+                expect(unsigned.state).toBe("awaiting_signature");
+                expect(unsigned.packageCount).toBe(1);
+                expect(unsigned.validUntil).toBeTruthy();
+                const releaseText = Buffer.from(signer.mock.calls[0]![0].bytes).toString("utf8");
+                expect(releaseText).toContain("Suite: stable");
+                expect(releaseText).toContain("Acquire-By-Hash: yes");
+                expect(releaseText).toContain("main/binary-amd64/Packages");
+                await prepareDistribution(plan, settings);
+                await getDb().transaction(tx => activateDistribution(tx, plan, settings));
+            } finally {
+                signer.mockRestore();
+            }
+            const publication = await latestPublication("apt");
+            expect(publication.state).toBe("verified");
+            expect(publication.publishedAt).toBeTruthy();
 
             const pointers = await listChannelRepoPointers(OWNER, ORG_ID, PROJECT_ID, channel.id);
             expect(pointers).toHaveLength(1);
             expect(pointers[0]!.publicationId).toBe(publication.id);
             expect(pointers[0]!.repoArchKey).toBe("__all__");
+            expect(pointers[0]!.aptComponent).toBe("main");
 
             const publicApp = createPublicApp();
             const prefix = "/v3/repo-org/repo-app";
@@ -501,7 +553,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
             expect(packagesRes.status).toBe(200);
             const packagesText = await packagesRes.text();
             expect(packagesText).toContain("Package: demo");
-            expect(packagesText).toContain("Filename: pool/main/d/demo/demo_1.2.3_amd64.deb");
+            expect(packagesText).toContain(`Filename: pool/main/d/demo/${sha256}.deb`);
             const packagesSha = createHash("sha256").update(packagesText).digest("hex");
 
             const byHashRes = await publicApp.request(
@@ -509,6 +561,13 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
             );
             expect(byHashRes.status).toBe(200);
             expect(await byHashRes.text()).toBe(packagesText);
+            const sha512 = createHash("sha512").update(packagesText).digest("hex");
+            expect(servedRelease).toContain(sha512);
+            const strong = await publicApp.request(
+                `${prefix}/deb/dists/stable/main/binary-amd64/by-hash/SHA512/${sha512}`,
+            );
+            expect(strong.status).toBe(200);
+            expect(await strong.text()).toBe(packagesText);
 
             const keyRes = await publicApp.request(`${prefix}/deb/key.gpg`);
             expect(keyRes.status).toBe(200);
@@ -517,16 +576,11 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
             ).byteLength).toBeGreaterThan(0);
 
             const poolRes = await publicApp.request(
-                `${prefix}/deb/pool/main/d/demo/demo_1.2.3_amd64.deb`,
+                `${prefix}/deb/pool/main/d/demo/${sha256}.deb`,
             );
             expect(poolRes.status).toBe(302);
             expect(poolRes.headers.get("location")).toContain(
-                repoPackageKey({
-                    projectId: PROJECT_ID,
-                    format: "apt",
-                    sha256: verified!.verifiedSha256!,
-                    fileName: "demo_1.2.3_amd64.deb",
-                }),
+                objectKey,
             );
 
             // Expired snapshots are fenced off with 503.
@@ -555,43 +609,39 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
                 bytes: rpmBytes,
             });
 
-            await addChannelRepoPackage(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                channel.id,
-                packageId,
-                null,
-            );
-            await runLatestSnapshotJob("rpm");
-
-            const publication = await latestPublication("rpm");
-            expect(publication.repoArch).toBe("x86_64");
-            expect(publication.packageCount).toBe(1);
-
-            const unsigned = await getRepoPublicationUnsignedContent(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                publication.id,
-            );
-            const repomdText = Buffer.from(unsigned.bytes).toString("utf8");
-            expect(repomdText).toContain("<repomd");
-            expect(repomdText).toContain("href=\"repodata/");
-
-            const signed = await submitRepoSignatures(
-                OWNER,
-                ORG_ID,
-                PROJECT_ID,
-                publication.id,
-                { ascSignature: "FAKE RPM DETACHED SIGNATURE" },
-                null,
-            );
-            expect(signed.state).toBe("verified");
-
+            const [pkg] = await getDb()
+                .select()
+                .from(repoPackages)
+                .where(eq(repoPackages.id, packageId));
+            const { settings, plan } = await seedDistribution({
+                releaseId, channelId: channel.id, organizationId: ORG_ID, projectId: PROJECT_ID,
+                objectKey: pkg!.objectKey!,
+                file: {
+                    name: pkg!.fileName, sha256: pkg!.verifiedSha256!, bytes: rpmBytes.length,
+                    publish: false, repository: "rpm", arch: "x64",
+                },
+            });
+            const signer = vi.spyOn(distributionSigning, "signRepoEntry")
+                .mockResolvedValue({ ascSignature: "FAKE RPM DETACHED SIGNATURE" });
+            let repomdText: string;
+            try {
+                await prepareDistribution(plan, settings);
+                const publication = await latestPublication("rpm");
+                expect(publication.repoArch).toBe("x86_64");
+                expect(publication.packageCount).toBe(1);
+                expect(publication.state).toBe("verified");
+                expect(publication.publishedAt).toBeNull();
+                repomdText = Buffer.from(signer.mock.calls[0]![0].bytes).toString("utf8");
+                expect(repomdText).toContain("<repomd");
+                expect(repomdText).toContain("href=\"repodata/");
+                await getDb().transaction(tx => activateDistribution(tx, plan, settings));
+            } finally {
+                signer.mockRestore();
+            }
             const pointers = await listChannelRepoPointers(OWNER, ORG_ID, PROJECT_ID, channel.id);
             expect(pointers).toHaveLength(1);
             expect(pointers[0]!.repoArchKey).toBe("x86_64");
+            expect(pointers[0]!.aptComponent).toBeNull();
 
             const publicApp = createPublicApp();
             const prefix = "/v3/repo-org/repo-app/rpm/stable/x86_64";

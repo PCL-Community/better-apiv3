@@ -2,24 +2,28 @@ import { bumpNamespaceVersion } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import { isForeignKeyViolation, isUniqueViolation } from "@/infrastructure/db/errors";
 import {
+    automationChannels,
+    automationPlans,
+    buildProfiles,
     channels,
-    channelSignatureRequirements,
     organizations,
     projects,
     projectTargets,
+    releaseDrafts,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
-import { normalizeLocale, type SupportedLocale } from "@/infrastructure/i18n/locales";
+import { DEFAULT_LOCALE, normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import type { OrgRole } from "@/modules/access/roles";
 import { requireOrganizationRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
-import { and, eq } from "drizzle-orm";
+import { preserveLegacyNotes, syncDefaultNotes } from "@/modules/releases/notes";
+import { and, eq, sql } from "drizzle-orm";
 
 import {
+    findLocaleInUse,
     getChannel,
     getProject,
     getTarget,
-    hasTranslationForLocale,
     listChannels,
     listProjects,
     listTargets,
@@ -60,7 +64,6 @@ function toTargetDto(target: typeof projectTargets.$inferSelect): TargetDto {
         arch: target.arch,
         packageFormat: target.packageFormat,
         delivery: target.delivery,
-        patchSupported: target.patchSupported,
         label: target.label,
         createdAt: target.createdAt.toISOString(),
     };
@@ -73,34 +76,24 @@ function toChannelDto(channel: typeof channels.$inferSelect): ChannelDto {
         projectId: channel.projectId,
         slug: channel.slug,
         name: channel.name,
-        currentDeploymentId: channel.currentDeploymentId,
         revision: channel.revision,
-        signaturePolicy: channel.signaturePolicy,
         createdAt: channel.createdAt.toISOString(),
         updatedAt: channel.updatedAt.toISOString(),
     };
 }
 
-function normalizeLocaleList(locales: readonly string[]): SupportedLocale[] {
-    const result: SupportedLocale[] = [];
-    for (const locale of locales) {
-        const normalized = normalizeLocale(locale);
-        if (normalized && !result.includes(normalized)) {
-            result.push(normalized);
+function validateLocaleConfig(defaultLocale: string, supportedLocales: readonly string[]) {
+    const normalizedDefault = normalizeProjectLocale(defaultLocale);
+    const normalizedSupported = supportedLocales.map(locale => {
+        const code = normalizeProjectLocale(locale);
+        if (!code) {
+            throw ApiError.badRequest("INVALID_LOCALE_CONFIG", "语言代码格式不正确");
         }
-    }
-    return result;
-}
+        return code;
+    });
 
-function validateLocaleConfig(
-    defaultLocale: string,
-    supportedLocales: readonly string[],
-): { defaultLocale: SupportedLocale; supportedLocales: SupportedLocale[] } {
-    const normalizedDefault = normalizeLocale(defaultLocale);
-    const normalizedSupported = normalizeLocaleList(supportedLocales);
-
-    if (!normalizedDefault) {
-        throw ApiError.badRequest("INVALID_LOCALE_CONFIG", "默认语言不受支持");
+    if (!normalizedDefault || new Set(normalizedSupported).size !== normalizedSupported.length) {
+        throw ApiError.badRequest("INVALID_LOCALE_CONFIG", "语言配置无效或有重复");
     }
     if (normalizedSupported.length === 0) {
         throw ApiError.badRequest("INVALID_LOCALE_CONFIG", "至少需要一个支持的语言");
@@ -118,9 +111,10 @@ export async function requireProjectRole(
     projectId: string,
     requiredRole: OrgRole,
     db: Database = getDb(),
+    lock?: "share" | "update",
 ): Promise<{ role: OrgRole; project: typeof projects.$inferSelect }> {
     const { role } = await requireOrganizationRole(userId, organizationId, requiredRole, db);
-    const project = await getProject(db, organizationId, projectId);
+    const project = await getProject(db, organizationId, projectId, lock);
     if (!project) {
         throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
     }
@@ -145,7 +139,7 @@ export async function createProject(
     const db = getDb();
     await requireOrganizationRole(userId, organizationId, "editor", db);
 
-    const defaultLocale = input.defaultLocale ?? "zh-CN";
+    const defaultLocale = input.defaultLocale ?? input.supportedLocales?.[0] ?? DEFAULT_LOCALE;
     const supportedLocales = input.supportedLocales ?? [defaultLocale];
     const localeConfig = validateLocaleConfig(defaultLocale, supportedLocales);
 
@@ -176,37 +170,11 @@ export async function createProject(
                 throw new Error("Failed to create project");
             }
 
-            const createdChannels = await tx
-                .insert(channels)
-                .values(
-                    channelInputs.map((channel) => (
-                        {
-                            organizationId,
-                            projectId: project.id,
-                            slug: channel.slug,
-                            name: channel.name,
-                        }
-                    )),
-                )
-                .returning({ id: channels.id });
-            if (createdChannels.length > 0) {
-                await tx.insert(channelSignatureRequirements).values(
-                    createdChannels.flatMap((channel) => [
-                        {
-                            channelId: channel.id,
-                            scheme: "ml-dsa-87" as const,
-                            required: true,
-                            minKeyCount: 1,
-                        },
-                        {
-                            channelId: channel.id,
-                            scheme: "rsa-4096" as const,
-                            required: true,
-                            minKeyCount: 1,
-                        },
-                    ]),
-                );
-            }
+            await tx.insert(channels).values(
+                channelInputs.map(({ slug, name }) => (
+                    { organizationId, projectId: project.id, slug, name }
+                )),
+            );
 
             await recordAudit(tx, {
                 organizationId,
@@ -251,48 +219,42 @@ export async function updateProject(
     input: UpdateProjectInput,
     requestId: string | null,
 ): Promise<ProjectDto> {
-    const needsMaintainer = input.defaultLocale !== undefined || input.supportedLocales
-                            !== undefined;
-    const { project } = await requireProjectRole(
-        userId,
-        organizationId,
-        projectId,
-        needsMaintainer
-            ? "maintainer"
-            : "editor",
-    );
-
-    const nextDefaultLocale = input.defaultLocale ?? project.defaultLocale;
-    const nextSupportedLocales = input.supportedLocales ?? project.supportedLocales;
-    const localeConfig =
-        needsMaintainer || input.defaultLocale !== undefined
-            ? validateLocaleConfig(nextDefaultLocale, nextSupportedLocales)
-            : {
-                defaultLocale: project.defaultLocale,
-                supportedLocales: project.supportedLocales,
-            };
-
-    if (input.supportedLocales) {
-        const removed = project.supportedLocales.filter(
-            (locale) => !localeConfig.supportedLocales.includes(locale as SupportedLocale),
-        );
-        for (const locale of removed) {
-            if (await hasTranslationForLocale(getDb(), projectId, locale)) {
-                throw ApiError.conflict(
-                    "LOCALE_IN_USE",
-                    `语言 ${locale} 仍有公告翻译，不能直接移除`,
-                );
-            }
-        }
-    }
-
+    const changesLocales = input.defaultLocale !== undefined || input.supportedLocales
+                           !== undefined;
     const db = getDb();
     const updated = await db.transaction(async (tx) => {
+        const { project } = await requireProjectRole(
+            userId,
+            organizationId,
+            projectId,
+            changesLocales
+                ? "maintainer"
+                : "editor",
+            tx,
+            changesLocales
+                ? "update"
+                : undefined,
+        );
         const patch: Partial<typeof projects.$inferInsert> = { updatedAt: new Date() };
         if (input.name !== undefined) {
             patch.name = input.name;
         }
-        if (input.defaultLocale !== undefined || input.supportedLocales !== undefined) {
+        if (changesLocales) {
+            const localeConfig = validateLocaleConfig(
+                input.defaultLocale ?? project.defaultLocale,
+                input.supportedLocales ?? project.supportedLocales,
+            );
+            const removed = project.supportedLocales.filter(
+                locale => !localeConfig.supportedLocales.includes(locale),
+            );
+            const inUse = await findLocaleInUse(tx, projectId, removed);
+            if (inUse) {
+                throw ApiError.conflict("LOCALE_IN_USE", `语言 ${inUse} 仍有公告翻译，不能直接移除`);
+            }
+            if (project.defaultLocale !== localeConfig.defaultLocale) {
+                await preserveLegacyNotes(tx, projectId, project.defaultLocale);
+                await syncDefaultNotes(tx, projectId, localeConfig.defaultLocale);
+            }
             patch.defaultLocale = localeConfig.defaultLocale;
             patch.supportedLocales = localeConfig.supportedLocales;
         }
@@ -327,7 +289,7 @@ export async function updateProject(
         return row;
     });
 
-    if (input.defaultLocale !== undefined) {
+    if (changesLocales) {
         const [org] = await db.select({ slug: organizations.slug }).from(organizations)
             .where(eq(organizations.id, organizationId));
         if (org) {
@@ -371,9 +333,6 @@ export async function createProjectTarget(
                     arch: input.arch,
                     packageFormat: input.packageFormat,
                     delivery: input.delivery ?? "direct",
-                    patchSupported: input.delivery !== "package_repo" && (
-                        input.patchSupported ?? true
-                    ),
                     label: input.label ?? null,
                 })
                 .returning();
@@ -453,6 +412,17 @@ export async function updateProjectTarget(
     return toTargetDto(updated);
 }
 
+export async function targetChannels(projectId: string, db: Database = getDb()) {
+    return db.select({
+        id: channels.id,
+        name: channels.name,
+        targetIds: sql<string[]>`${automationChannels.settings}->'targetIds'`,
+    }).from(channels)
+        .innerJoin(automationChannels, eq(automationChannels.channelId, channels.id))
+        .where(eq(channels.projectId, projectId))
+        .orderBy(channels.name);
+}
+
 export async function deleteProjectTarget(
     userId: string,
     organizationId: string,
@@ -461,10 +431,20 @@ export async function deleteProjectTarget(
     requestId: string | null,
 ): Promise<void> {
     const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
     try {
         await db.transaction(async (tx) => {
+            await requireProjectRole(userId, organizationId, projectId, "editor", tx, "update");
+            const usage = await targetChannels(projectId, tx);
+            const [source] = await tx.select({ profile: buildProfiles.profile })
+                .from(buildProfiles)
+                .where(eq(buildProfiles.projectId, projectId));
+            if (source?.profile.targetIds.includes(targetId)
+                || usage.some(channel => channel.targetIds.includes(targetId))) {
+                throw ApiError.conflict(
+                    "TARGET_IN_USE",
+                    "请先从仓库构建描述和频道设置中移除此目标并重新导入",
+                );
+            }
             const [deleted] = await tx
                 .delete(projectTargets)
                 .where(and(
@@ -524,18 +504,12 @@ export async function createProjectChannel(
                     projectId,
                     slug: input.slug,
                     name: input.name,
-                    signaturePolicy: input.signaturePolicy ?? "manifest",
                 })
                 .returning();
 
             if (!channel) {
                 throw new Error("Failed to create channel");
             }
-
-            await tx.insert(channelSignatureRequirements).values([
-                { channelId: channel.id, scheme: "ml-dsa-87", required: true, minKeyCount: 1 },
-                { channelId: channel.id, scheme: "rsa-4096", required: true, minKeyCount: 1 },
-            ]);
 
             await recordAudit(tx, {
                 organizationId,
@@ -580,9 +554,6 @@ export async function updateProjectChannel(
         if (input.name !== undefined) {
             patch.name = input.name;
         }
-        if (input.signaturePolicy !== undefined) {
-            patch.signaturePolicy = input.signaturePolicy;
-        }
         const [row] = await tx
             .update(channels)
             .set(patch)
@@ -617,34 +588,53 @@ export async function deleteProjectChannel(
     requestId: string | null,
 ): Promise<void> {
     const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
     try {
         await db.transaction(async (tx) => {
-            await tx
-                .select({ id: projects.id })
-                .from(projects)
-                .where(eq(projects.id, projectId))
-                .for("update")
-                .limit(1);
-
+            const { role } = await requireProjectRole(
+                userId,
+                organizationId,
+                projectId,
+                "editor",
+                tx,
+                "update",
+            );
             const [channel] = await tx
-                .select()
+                .select({
+                    configured: automationChannels.channelId,
+                    planId: automationPlans.id,
+                    draftId: releaseDrafts.id,
+                })
                 .from(channels)
+                .leftJoin(automationChannels, eq(automationChannels.channelId, channels.id))
+                .leftJoin(releaseDrafts, eq(releaseDrafts.channelId, channels.id))
+                .leftJoin(
+                    automationPlans,
+                    eq(automationPlans.channelId, automationChannels.channelId),
+                )
                 .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-                .for("update")
+                .for("update", { of: channels })
                 .limit(1);
 
             if (!channel) {
                 throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
             }
-            if (channel.currentDeploymentId) {
-                throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有部署，不能删除");
+            if (channel.configured && role !== "owner") {
+                throw ApiError.forbidden(
+                    "INSUFFICIENT_ROLE",
+                    "只有所有者可以删除已配置自动发布的频道",
+                );
+            }
+            if (channel.draftId) {
+                throw ApiError.conflict("CHANNEL_HAS_DRAFTS", "频道仍有发布草稿，不能删除");
+            }
+            if (channel.planId) {
+                throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有发布任务，不能删除");
             }
             const remaining = await tx
                 .select({ id: channels.id })
                 .from(channels)
-                .where(eq(channels.projectId, projectId));
+                .where(eq(channels.projectId, projectId))
+                .limit(2);
             if (remaining.length <= 1) {
                 throw ApiError.conflict("LAST_CHANNEL", "项目至少保留一个频道");
             }
@@ -670,7 +660,7 @@ export async function deleteProjectChannel(
         });
     } catch (error) {
         if (isForeignKeyViolation(error)) {
-            throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有部署历史，不能删除");
+            throw ApiError.conflict("CHANNEL_DEPLOYED", "频道仍有关联的发布记录，不能删除");
         }
         throw error;
     }

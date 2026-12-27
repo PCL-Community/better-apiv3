@@ -1,5 +1,6 @@
 import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
+import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import {
@@ -102,6 +103,12 @@ export default async function LobbyServicePage(
                 service={service}
                 credentials={credentials}
                 status={status}
+                heartbeatUrl={`${getEnv()
+                    .APP_ORIGIN
+                    .replace(
+                        /\/+$/,
+                        "",
+                    )}/v3/${organization.slug}/${project.slug}/lobby/services/${service.slug}/heartbeat`}
                 canManage={role !== "viewer"}
                 canManageCredentials={canManageSensitive}
             />

@@ -2,6 +2,7 @@ import { archValues } from "@/infrastructure/db/schema/enums";
 import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
+import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { createHash } from "node:crypto";
@@ -35,7 +36,7 @@ const appcastRoute = createRoute({
     path: "/{org}/{project}/sparkle/{channel}/appcast.xml",
     tags,
     operationId: "getPublicSparkleAppcast",
-    summary: "获取频道 Sparkle Appcast XML（零 Ed25519，Link 头附 ML-DSA-87 + RSA-4096 签名）",
+    summary: "获取频道 Sparkle Appcast XML，Link 响应头提供 ML-DSA-87 和 RSA-4096 签名地址",
     request: {
         params: PublicParamsSchema.extend({
             channel: z.string().min(1).max(63),
@@ -80,7 +81,9 @@ const sparkleNotesHtmlRoute = createRoute({
     request: {
         params: PublicParamsSchema.extend({
             releaseId: z.uuid(),
-            file: z.string().regex(/^[A-Za-z0-9_-]{2,16}\.html$/),
+            file: z.string()
+                .endsWith(".html")
+                .refine(file => !!normalizeProjectLocale(file.slice(0, -5))),
         }),
     },
     responses: {
@@ -126,7 +129,7 @@ export function createSparklePublicRoutes() {
                         "hex",
                     ).toString("base64")}:`,
                     etag: `"${pub.sha256}"`,
-                    "cache-control": "public, max-age=60, stale-while-revalidate=30",
+                    "cache-control": `public, max-age=${pub.maxAge}, must-revalidate`,
                     "x-content-type-options": "nosniff",
                     link: [
                         `<${xmlPath}.mldsa>; rel="signature"; type="application/octet-stream"`,

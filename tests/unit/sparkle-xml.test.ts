@@ -11,7 +11,7 @@ const KEYS = [
 ];
 
 describe("Sparkle XML builder & HTML sanitizer", () => {
-    it("produces deterministic XML without any Ed25519 fields and emits arm64 requirement", () => {
+    it("embeds the archive signature when supplied and emits the arm64 requirement", () => {
         const publishedAt = new Date("2026-12-10T10:00:00.000Z");
         const expiresAt = new Date("2027-01-09T10:00:00.000Z");
 
@@ -62,6 +62,13 @@ describe("Sparkle XML builder & HTML sanitizer", () => {
         expect(run1.xml).toBe(run2.xml);
         expect(run1.xml).not.toContain("SUPublicEDKey");
         expect(run1.xml).not.toContain("sparkle:edSignature");
+        const edSignature = Buffer.alloc(64, 7).toString("base64");
+        const signed = buildSparkleReleaseAppcastXml({ ...baseInput, edSignature });
+        expect(signed.xml).toContain(`sparkle:edSignature="${edSignature}"`);
+        expect(signed.sha256).not.toBe(run1.sha256);
+        expect(() => buildSparkleReleaseAppcastXml({
+            ...baseInput, edSignature: Buffer.alloc(65).toString("base64"),
+        })).toThrow();
         expect(run1.xml).toContain(
             "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>");
         expect(run1.xml).toContain("<sparkle:criticalUpdate />");

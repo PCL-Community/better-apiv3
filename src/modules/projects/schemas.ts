@@ -1,4 +1,5 @@
 import { archValues, deliveryValues, platformValues } from "@/infrastructure/db/schema/enums";
+import { MAX_PROJECT_LOCALES } from "@/infrastructure/i18n/locales";
 import { LocaleSchema } from "@/infrastructure/i18n/schemas";
 import { z } from "@hono/zod-openapi";
 
@@ -53,7 +54,6 @@ export const TargetSchema = z
         arch: ArchSchema,
         packageFormat: z.string(),
         delivery: DeliverySchema,
-        patchSupported: z.boolean(),
         label: z.string().nullable(),
         createdAt: z.iso.datetime(),
     })
@@ -72,9 +72,7 @@ export const ChannelSchema = z
         projectId: z.uuid(),
         slug: z.string(),
         name: z.string(),
-        currentDeploymentId: z.uuid().nullable(),
         revision: z.number().int(),
-        signaturePolicy: z.string(),
         createdAt: z.iso.datetime(),
         updatedAt: z.iso.datetime(),
     })
@@ -91,12 +89,15 @@ const ChannelInputSchema = z.object({
     name: z.string().trim().min(1).max(50),
 });
 
+const ProjectLocalesSchema = z.array(LocaleSchema).min(1).max(MAX_PROJECT_LOCALES)
+    .refine(locales => new Set(locales).size === locales.length, { message: "语言代码重复" });
+
 export const CreateProjectSchema = z
     .object({
         slug: slugSchema,
         name: z.string().trim().min(1).max(100),
         defaultLocale: LocaleSchema.optional(),
-        supportedLocales: z.array(LocaleSchema).min(1).max(7).optional(),
+        supportedLocales: ProjectLocalesSchema.optional(),
         channels: z.array(ChannelInputSchema).min(1).max(10).optional(),
         features: z.record(z.string(), z.unknown()).optional(),
     })
@@ -119,7 +120,7 @@ export const UpdateProjectSchema = z
     .object({
         name: z.string().trim().min(1).max(100).optional(),
         defaultLocale: LocaleSchema.optional(),
-        supportedLocales: z.array(LocaleSchema).min(1).max(7).optional(),
+        supportedLocales: ProjectLocalesSchema.optional(),
         features: z.record(z.string(), z.unknown()).optional(),
     })
     .refine(
@@ -138,7 +139,6 @@ export const CreateTargetSchema = z
         arch: ArchSchema,
         packageFormat: packageSchema,
         delivery: DeliverySchema.optional(),
-        patchSupported: z.boolean().optional(),
         label: z.string().trim().min(1).max(80).optional(),
     })
     .superRefine((value, ctx) => {
@@ -183,19 +183,13 @@ export const CreateChannelSchema = z
     .object({
         slug: slugSchema,
         name: z.string().trim().min(1).max(50),
-        signaturePolicy: z.enum(["manifest"]).optional(),
     })
     .openapi("CreateChannel");
 
 export const UpdateChannelSchema = z
     .object({
-        name: z.string().trim().min(1).max(50).optional(),
-        signaturePolicy: z.enum(["manifest"]).optional(),
+        name: z.string().trim().min(1).max(50),
     })
-    .refine(
-        (value) => value.name !== undefined || value.signaturePolicy !== undefined,
-        { message: "至少提供一个要修改的字段" },
-    )
     .openapi("UpdateChannel");
 
 export const ProjectParamsSchema = z.object({

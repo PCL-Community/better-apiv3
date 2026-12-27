@@ -30,14 +30,14 @@ export const SparkleMirrorItemSchema = z.object({
 });
 
 export const SparkleExternalNoteLinkSchema = z.object({
-    locale: z.string().min(2).max(16),
+    locale: z.string().min(2).max(35),
     url: publicPageUrlSchema,
 });
 
 export const BuildSparkleReleaseAppcastInputSchema = z.object({
     feedTitle: z.string().trim().min(1).max(200),
     feedDescription: z.string().max(2000),
-    feedLanguage: z.string().min(2).max(16),
+    feedLanguage: z.string().min(2).max(35),
     feedLink: publicPageUrlSchema,
     bundleIdentifier: z.string().regex(/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/),
     deploymentId: z.uuid(),
@@ -60,6 +60,10 @@ export const BuildSparkleReleaseAppcastInputSchema = z.object({
     enclosureUrl: httpsUrlSchema,
     enclosureSize: z.number().int().positive(),
     enclosureSha256: sha256Schema,
+    edSignature: z.base64()
+        .length(88)
+        .refine((value) => Buffer.from(value, "base64").length === 64)
+        .optional(),
     includeMirrorsExtension: z.boolean(),
     mirrors: z.array(SparkleMirrorItemSchema),
     requiredKeys: z.array(
@@ -75,7 +79,7 @@ export const BuildSparkleReleaseAppcastInputSchema = z.object({
 export const BuildSparklePauseAppcastInputSchema = z.object({
     feedTitle: z.string().trim().min(1).max(200),
     feedDescription: z.string().max(2000),
-    feedLanguage: z.string().min(2).max(16),
+    feedLanguage: z.string().min(2).max(35),
     feedLink: publicPageUrlSchema,
     bundleIdentifier: z.string().regex(/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/),
     deploymentId: z.uuid(),
@@ -135,12 +139,6 @@ export function renderSafeSparkleReleaseNotesHtml(input: {
         "</html>",
         "",
     ].join("\n");
-}
-
-function assertNoEd25519Fields(xml: string): void {
-    if (xml.includes("SUPublicEDKey") || xml.includes("sparkle:edSignature")) {
-        throw new Error("Sparkle XML 不允许包含 Ed25519 字段");
-    }
 }
 
 function renderSignaturePolicyElements(
@@ -238,6 +236,9 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
         `sparkle:installationType="${escapeXml(parsed.installationType)}"`,
         `apiv3:sha256="${escapeXml(parsed.enclosureSha256)}"`,
     ];
+    if (parsed.edSignature) {
+        enclosureAttrs.push(`sparkle:edSignature="${escapeXml(parsed.edSignature)}"`);
+    }
     if (parsed.appleTeamId) {
         enclosureAttrs.push(`apiv3:appleTeamId="${escapeXml(parsed.appleTeamId)}"`);
     }
@@ -256,7 +257,6 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
     lines.push(`    </item>`, `  </channel>`, `</rss>`, "");
 
     const xml = lines.join("\n");
-    assertNoEd25519Fields(xml);
     const bytes = new TextEncoder().encode(xml);
     return {
         xml,
@@ -303,7 +303,6 @@ export function buildSparklePauseAppcastXml(input: BuildSparklePauseAppcastInput
         "",
     ];
     const xml = lines.join("\n");
-    assertNoEd25519Fields(xml);
     const bytes = new TextEncoder().encode(xml);
     return {
         xml,

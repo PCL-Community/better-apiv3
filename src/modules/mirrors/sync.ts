@@ -18,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import SftpClient from "ssh2-sftp-client";
 
 export type MirrorRow = typeof storageMirrors.$inferSelect;
 
@@ -121,23 +120,37 @@ export async function syncObjectToMirror(input: {
         throw new Error("MIRROR_STATE_NOT_FOUND");
     }
     if (!row.mirror.enabled || row.mirror.projectId !== row.state.projectId) {
+        await db.update(objectMirrorStates).set({
+            state: "cancelled", errorCode: "MIRROR_DISABLED", nextRetryAt: null, verifiedAt: null,
+        }).where(and(
+            eq(objectMirrorStates.objectKey, input.objectKey),
+            eq(objectMirrorStates.mirrorId, input.mirrorId),
+            sql`not exists (select 1 from ${storageMirrors} where ${storageMirrors.id} = ${input.mirrorId}
+                and ${storageMirrors.enabled} and ${storageMirrors.projectId} = ${row.state.projectId})`,
+        ));
         return;
     }
-    await db
+    const syncStarted = new Date();
+    const [claim] = await db
         .update(objectMirrorStates)
         .set({
             state: "syncing",
             attempts: sql`${objectMirrorStates.attempts}
             + 1`,
             errorCode: null,
-            updatedAt: new Date(),
+            updatedAt: syncStarted,
         })
         .where(
             and(
                 eq(objectMirrorStates.objectKey, input.objectKey),
                 eq(objectMirrorStates.mirrorId, input.mirrorId),
+                sql`${objectMirrorStates.state} in ('pending', 'failed')`,
+                sql`exists (select 1 from ${storageMirrors} where ${storageMirrors.id} = ${input.mirrorId}
+                    and ${storageMirrors.enabled} and ${storageMirrors.publicBaseUrl} = ${row.mirror.publicBaseUrl}
+                    and ${storageMirrors.endpoint} is not distinct from ${row.mirror.endpoint})`,
             ),
-        );
+        ).returning({ attempts: objectMirrorStates.attempts });
+    if (!claim) {return;}
 
     const startedAt = Date.now();
     const metrics = getMetrics();
@@ -156,12 +169,19 @@ export async function syncObjectToMirror(input: {
                 nextRetryAt: null,
                 remotePath: input.objectKey,
                 remoteSize: row.state.objectSize,
+                remoteSha256: row.mirror.kind === "http" || row.state.objectKey.startsWith(
+                    "automation/") ||
+                              row.mirror.required
+                    ? row.state.objectSha256
+                    : null,
                 updatedAt: new Date(),
             })
             .where(
                 and(
                     eq(objectMirrorStates.objectKey, input.objectKey),
                     eq(objectMirrorStates.mirrorId, input.mirrorId),
+                    eq(objectMirrorStates.updatedAt, syncStarted),
+                    eq(objectMirrorStates.state, "syncing"),
                 ),
             );
         metrics.mirrorSyncDurationSeconds.observe(
@@ -175,20 +195,24 @@ export async function syncObjectToMirror(input: {
         );
         metrics.mirrorSyncTotal.inc({ mirror_kind: row.mirror.kind, outcome: "ready" });
     } catch (error) {
-        const attempts = row.state.attempts + 1;
+        const attempts = claim.attempts;
         const delay = Math.min(30_000 * 2 ** Math.max(0, attempts - 1), 30 * 60_000);
         await db
             .update(objectMirrorStates)
             .set({
                 state: "failed",
                 errorCode: normalizeMirrorErrorCode(error),
-                nextRetryAt: new Date(Date.now() + delay),
+                nextRetryAt: attempts < getEnv().MIRROR_MAX_RETRIES
+                    ? new Date(Date.now() + delay)
+                    : null,
                 updatedAt: new Date(),
             })
             .where(
                 and(
                     eq(objectMirrorStates.objectKey, input.objectKey),
                     eq(objectMirrorStates.mirrorId, input.mirrorId),
+                    eq(objectMirrorStates.updatedAt, syncStarted),
+                    eq(objectMirrorStates.state, "syncing"),
                 ),
             );
         metrics.mirrorSyncDurationSeconds.observe(
@@ -290,6 +314,8 @@ export async function sampleVerifyMirrorStates(limit = 10): Promise<number> {
                     and(
                         eq(objectMirrorStates.objectKey, row.state.objectKey),
                         eq(objectMirrorStates.mirrorId, row.state.mirrorId),
+                        eq(objectMirrorStates.state, "ready"),
+                        eq(objectMirrorStates.verifiedAt, row.state.verifiedAt!),
                     ),
                 );
             verified += 1;
@@ -310,6 +336,8 @@ export async function sampleVerifyMirrorStates(limit = 10): Promise<number> {
                     and(
                         eq(objectMirrorStates.objectKey, row.state.objectKey),
                         eq(objectMirrorStates.mirrorId, row.state.mirrorId),
+                        eq(objectMirrorStates.state, "ready"),
+                        eq(objectMirrorStates.verifiedAt, row.state.verifiedAt!),
                     ),
                 );
         }
@@ -327,20 +355,31 @@ async function verifyHttpMirror(
     }
     await assertPublicHostname(url.hostname);
     const response = await fetch(url, {
-        method: "HEAD",
+        method: "GET",
+        headers: { "accept-encoding": "identity" },
         redirect: "error",
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(300_000),
     });
     if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`MIRROR_HTTP_STATUS_${response.status}`);
     }
-    const contentLengthHeader = response.headers.get("content-length");
-    const length = contentLengthHeader && /^\d+$/.test(contentLengthHeader.trim())
-        ? Number(contentLengthHeader.trim())
-        : Number.NaN;
-    if (!Number.isSafeInteger(length) || length !== state.objectSize) {
-        throw new Error("MIRROR_HTTP_SIZE_MISMATCH");
+    if (!response.body) {
+        throw new Error("MIRROR_HTTP_BODY_MISSING");
     }
+    let bytes = 0;
+    const hash = createHash("sha256");
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        bytes += chunk.byteLength;
+        if (bytes > state.objectSize) {
+            throw new Error("MIRROR_HTTP_SIZE_MISMATCH");
+        }
+        hash.update(chunk);
+    }
+    if (bytes !== state.objectSize || hash.digest("hex") !== state.objectSha256) {
+        throw new Error("MIRROR_HTTP_HASH_MISMATCH");
+    }
+
 }
 
 async function syncFtpMirror(
@@ -361,9 +400,10 @@ async function syncFtpMirror(
         "/",
     );
     const tempPath = `${remotePath}.tmp-${crypto.randomUUID()}`;
-    const shouldVerifyReadback =
+    const shouldVerifyReadback = state.objectKey.startsWith("automation/") || mirror.required || (
         getEnv().MIRROR_VERIFY_READBACK &&
-        state.objectSize <= getEnv().MIRROR_READBACK_MAX_BYTES;
+        state.objectSize <= getEnv().MIRROR_READBACK_MAX_BYTES
+    );
     const tempDir = await mkdtemp(join(tmpdir(), "better-apiv3-mirror-"));
     const localPath = join(tempDir, "object");
     try {
@@ -476,6 +516,7 @@ async function sftpAtomicUpload(input: {
     expectedSha256: string;
     localReadbackPath: string | null;
 }): Promise<void> {
+    const { default: SftpClient } = await import("ssh2-sftp-client");
     const client = new SftpClient();
     let uploadedTemp = false;
     try {

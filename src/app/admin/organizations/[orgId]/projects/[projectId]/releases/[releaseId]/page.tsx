@@ -1,19 +1,25 @@
 import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
+import { getPublicBaseUrl } from "@/infrastructure/storage/s3";
 import { getOrganizationRole } from "@/modules/access/service";
+import { listDistributionJobs } from "@/modules/automation/distribution";
+import { publicationFiles, publicationHistory, releasePlans } from "@/modules/automation/service";
 import { getOrganization } from "@/modules/organizations/service";
-import {
-    getOrganizationProject,
-    listProjectChannels,
-    listProjectTargets,
-} from "@/modules/projects/service";
-import { getProjectRelease, listVerifiedArtifacts } from "@/modules/releases/service";
+import { getOrganizationProject } from "@/modules/projects/service";
+import { listReleaseNotes } from "@/modules/publishing/service";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { publicationAccess, visiblePlans } from "../../automation/access";
+import {
+    AutomatedRelease,
+    ReleaseActions,
+    ReleaseMetadata,
+    ReleaseTitle,
+} from "../../automation/automated-release";
 
-import { ReleaseDetailView } from "../release-detail";
+import { filterSuffix, releaseFilters, type ReleaseQuery } from "../new/release-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -24,17 +30,17 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function ReleaseDetailPage(
-    {
-        params,
-    }: {
-        params: Promise<{
-            orgId: string;
-            projectId: string;
-            releaseId: string
-        }>;
-    },
-) {
+export default async function ReleaseDetailPage({
+                                                    params,
+                                                    searchParams,
+                                                }: {
+    searchParams: Promise<ReleaseQuery>;
+    params: Promise<{
+        orgId: string;
+        projectId: string;
+        releaseId: string;
+    }>;
+}) {
     const { orgId, projectId, releaseId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -46,21 +52,13 @@ export default async function ReleaseDetailPage(
     let organization;
     let role;
     let project;
-    let release;
-    let targets;
-    let channels;
-    let baseArtifacts;
+
     try {
-        [organization, role, project, release, targets, channels, baseArtifacts] =
-            await Promise.all([
-                getOrganization(session.user.id, orgId),
-                getOrganizationRole(session.user.id, orgId),
-                getOrganizationProject(session.user.id, orgId, projectId),
-                getProjectRelease(session.user.id, orgId, projectId, releaseId),
-                listProjectTargets(session.user.id, orgId, projectId),
-                listProjectChannels(session.user.id, orgId, projectId),
-                listVerifiedArtifacts(session.user.id, orgId, projectId),
-            ]);
+        [organization, role, project] = await Promise.all([
+            getOrganization(session.user.id, orgId),
+            getOrganizationRole(session.user.id, orgId),
+            getOrganizationProject(session.user.id, orgId, projectId),
+        ]);
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
             notFound();
@@ -71,6 +69,23 @@ export default async function ReleaseDetailPage(
         notFound();
     }
 
+    const [access, plans] = await Promise.all([
+        publicationAccess(session.user.id, project, role),
+        releasePlans(projectId, { id: releaseId }),
+    ]);
+    const [plan] = visiblePlans(access, plans);
+    const listQuery = filterSuffix(releaseFilters(await searchParams));
+    if (!plan) {
+        notFound();
+    }
+    const [files, jobs, notes, history] = await Promise.all([
+        publicationFiles(projectId, releaseId),
+        listDistributionJobs(releaseId),
+        listReleaseNotes(session.user.id, orgId, projectId, releaseId),
+        access
+            ? publicationHistory(projectId, releaseId)
+            : [],
+    ]);
     return (
         <ProjectPage
             organizationId={orgId}
@@ -85,22 +100,28 @@ export default async function ReleaseDetailPage(
                 },
                 {
                     label: t("title"),
-                    href: `/admin/organizations/${orgId}/projects/${projectId}/releases`,
+                    href: `/admin/organizations/${orgId}/projects/${projectId}/releases`
+                          + listQuery,
                 },
-                { label: release.version },
+                { label: plan.version },
             ]}
-            title={t("detailHeading", { version: release.version })}
+            title={<ReleaseTitle plan={plan}/>}
+            description={<ReleaseMetadata plan={plan} project={project}/>}
+            actions={plan.state !== "failed" && <ReleaseActions plan={plan} access={access}/>}
         >
-            <ReleaseDetailView
-                organizationId={orgId}
-                projectId={projectId}
-                release={release}
-                targets={targets}
-                channels={channels}
+            <AutomatedRelease
+                plan={plan}
+                access={access}
+                files={files}
+                jobs={access
+                    ? jobs
+                    : jobs.map((job) => (
+                        { ...job, error: null, publicationId: null }
+                    ))}
+                history={history}
+                notes={notes}
+                baseUrl={getPublicBaseUrl()}
                 defaultLocale={project.defaultLocale}
-                supportedLocales={project.supportedLocales}
-                baseArtifacts={baseArtifacts}
-                canManage={role !== "viewer"}
             />
         </ProjectPage>
     );

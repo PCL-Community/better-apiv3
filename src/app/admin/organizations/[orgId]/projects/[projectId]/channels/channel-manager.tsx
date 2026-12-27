@@ -1,43 +1,51 @@
 "use client";
 
-import { AdminDataTable } from "@/components/admin/admin-data-table";
-import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import { EmptyState } from "@/components/admin/empty-state";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { localizeApiError } from "@/i18n/errors";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import type { currentUpdates } from "@/modules/automation/service";
 import type { ChannelDto } from "@/modules/projects/schemas";
-import { PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
+import { GearIcon, GitBranchIcon, PlusIcon } from "@primer/octicons-react";
 import {
     Banner,
     Button,
     FormControl,
-    IconButton,
     Label,
     Link,
+    LinkButton,
     Text,
     TextInput,
 } from "@primer/react";
-import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+
+import type { PublicationAccess } from "../automation/access";
+import { PublicationTools } from "../automation/channel-publication";
+import { usePublication, useRefreshPlans } from "../automation/use-publication";
 
 export function ChannelManager(
     {
         organizationId,
         projectId,
-        channels,
+        channels, updates,
+        access,
         canManage,
     }: {
         organizationId: string;
         projectId: string;
         channels: ChannelDto[];
+        updates: Awaited<ReturnType<typeof currentUpdates>>;
+        access: PublicationAccess;
         canManage: boolean;
     },
 ) {
+    const publication = usePublication(access);
+    const automation = useTranslations("Automation");
     const t = useTranslations("Channels");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
@@ -46,11 +54,17 @@ export function ChannelManager(
     const [createOpen, setCreateOpen] = useState(false);
     const [slug, setSlug] = useState("");
     const [name, setName] = useState("");
-    const [editChannel, setEditChannel] = useState<ChannelDto | null>(null);
-    const [editName, setEditName] = useState("");
-    const [deleteChannel, setDeleteChannel] = useState<ChannelDto | null>(null);
+    const project = "/admin/organizations/" + organizationId + "/projects/" + projectId;
+    const configs = new Map(access?.channels.map(item => [item.id, item]));
+    const live = new Map(updates.map(item => [item.channelId, item]));
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useRefreshPlans(
+        !!access?.channels.some(channel => channel.busy),
+        !!access?.channels.some(channel => channel.enabled && channel.scheduled),
+        createOpen || pending || !!publication.dialog,
+    );
 
     async function createChannel() {
         if (pending) {
@@ -78,141 +92,16 @@ export function ChannelManager(
         }
     }
 
-    async function updateChannel() {
-        if (!editChannel || pending) {
-            return;
-        }
-        setPending(true);
-        setError(null);
-        try {
-            await apiFetch(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/channels/${editChannel.id}`,
-                {
-                    method: "PATCH",
-                    body: JSON.stringify({ name: editName.trim() }),
-                },
-            );
-            showFlash(t("updatedFlash"), "success");
-            setEditChannel(null);
-            router.refresh();
-        } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
-        } finally {
-            setPending(false);
-        }
-    }
-
-    async function deleteChannelAction() {
-        if (!deleteChannel || pending) {
-            return;
-        }
-        setPending(true);
-        setError(null);
-        try {
-            await apiFetch(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/channels/${deleteChannel.id}`,
-                { method: "DELETE" },
-            );
-            showFlash(t("deletedFlash"), "success");
-            setDeleteChannel(null);
-            router.refresh();
-        } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
-        } finally {
-            setPending(false);
-        }
-    }
-
-    const columns: Column<ChannelDto>[] = [
-        {
-            id: "slug",
-            header: t("colSlug"),
-            rowHeader: true,
-            renderCell: (channel) => (
-                <Link
-                    href={`/admin/organizations/${organizationId}/projects/${projectId}/channels/${channel.id}`}
-                >
-                    <code className="gh-code">{channel.slug}</code>
-                </Link>
-            ),
-        },
-        {
-            id: "name",
-            header: t("colName"),
-            renderCell: (channel) => channel.name,
-        },
-        {
-            id: "signature",
-            header: t("colSignature"),
-            renderCell: () => (
-                <span style={{ display: "inline-flex", gap: 6 }}>
-                    <Label variant="accent">ML-DSA-87</Label>
-                    <Label variant="accent">RSA-4096</Label>
-                </span>
-            ),
-        },
-        {
-            id: "deployment",
-            header: t("colDeployment"),
-            renderCell: (channel) =>
-                channel.currentDeploymentId
-                    ? (
-                        <Label variant="success">{t("deployed")}</Label>
-                    )
-                    : (
-                        <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                            {t("notDeployed")}
-                        </Text>
-                    ),
-        },
-        {
-            id: "updatedAt",
-            header: t("colUpdatedAt"),
-            renderCell: (channel) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(channel.updatedAt, locale)}
-                </Text>
-            ),
-        },
-    ];
-
-    if (canManage) {
-        columns.push({
-            id: "actions",
-            header: "",
-            renderCell: (channel) => (
-                <span style={{ display: "inline-flex", gap: 4 }}>
-          <IconButton
-              aria-label={t("editAriaLabel")}
-              title={t("editAriaLabel")}
-              icon={PencilIcon}
-              variant="invisible"
-              onClick={() => {
-                  setEditChannel(channel);
-                  setEditName(channel.name);
-                  setError(null);
-              }}
-          />
-          <IconButton
-              aria-label={t("deleteAriaLabel")}
-              title={t("deleteAriaLabel")}
-              icon={TrashIcon}
-              variant="invisible"
-              disabled={channels.length <= 1 || Boolean(channel.currentDeploymentId)}
-              onClick={() => {
-                  setDeleteChannel(channel);
-                  setError(null);
-              }}
-          />
-        </span>
-            ),
-        });
-    }
-
     return (
         <>
             <div style={{ display: "grid", gap: 16 }}>
+                {publication.dialog}
                 <ListToolbar
+                    filters={access && (
+                        access.channels.length > 0 || !access.owner
+                    )
+                        ? <PublicationTools access={access} tools={publication}/>
+                        : null}
                     action={
                         canManage
                             ? (
@@ -230,13 +119,78 @@ export function ChannelManager(
                             : null
                     }
                 />
-                <AdminDataTable
-                    ariaLabel={t("listAriaLabel")}
-                    data={channels}
-                    columns={columns}
-                    emptyTitle={t("emptyTitle")}
-                    emptyDescription={t("emptyDesc")}
-                />
+                {channels.length
+                    ? (
+                        <section className="gh-box" aria-label={t("listAriaLabel")}>
+                            {channels.map(channel => {
+                                const config = configs.get(channel.id);
+                                const update = live.get(channel.id);
+                                const href = project + "/channels/" + channel.id;
+                                const releaseId = update?.releaseId;
+                                const time = update?.publishedAt;
+                                return (
+                                    <div key={channel.id} className="gh-box-row gh-list-row">
+                                        <div className="gh-row-content">
+                                            <div className="gh-row-actions">
+                                                <GitBranchIcon fill="var(--fgColor-muted)"/>
+                                                <Link href={href} style={{
+                                                    fontWeight: 600,
+                                                    fontSize: 16,
+                                                }}>{channel.name}</Link>
+                                                <code className="gh-code">{channel.slug}</code>
+                                                {config && <Label variant={config.enabled
+                                                    ? "accent"
+                                                    : "secondary"}>
+                                                    {automation(!config.enabled
+                                                        ? "disabled"
+                                                        : config.scheduled
+                                                            ? "scheduled"
+                                                            : "manual")}
+                                                </Label>}
+                                                {update?.paused && <Label variant="attention">{t(
+                                                    "currentPaused")}</Label>}
+                                                {config?.busy && <Label variant="attention">{t(
+                                                    "inProgress")}</Label>}
+                                            </div>
+                                            <div className="gh-row-actions gh-muted">
+                                                {releaseId
+                                                    ? <Link href={project + "/releases/"
+                                                                  + releaseId}>{update?.version}</Link>
+                                                    : t("noRelease")}
+                                                {time && t(
+                                                    "updated",
+                                                    { date: formatDateTime(time, locale) },
+                                                )}
+                                                {config?.enabled && config.scheduled
+                                                 && config.nextCheck &&
+                                                 <span>{automation(
+                                                     "next",
+                                                     {
+                                                         time: formatDateTime(
+                                                             config.nextCheck,
+                                                             locale,
+                                                         ),
+                                                     },
+                                                 )}</span>}
+                                            </div>
+                                            {config?.lastError && <span
+                                                style={{ color: "var(--fgColor-danger)" }}>{config.lastError
+                                                                                            === "HEAD_EXPIRED"
+                                                ? automation("headExpired")
+                                                : config.lastError === "BASELINE_ROTATING"
+                                                    ? tApiErrors("BASELINE_ROTATING")
+                                                    : config.lastError}</span>}
+                                        </div>
+                                        {canManage && <LinkButton href={href + "?tab=settings"}
+                                                                  leadingVisual={GearIcon}>
+                                            {t("settings")}
+                                        </LinkButton>}
+                                    </div>
+                                );
+                            })}
+                        </section>
+                    )
+                    : <EmptyState title={t("emptyTitle")} description={t("emptyDesc")}/>}
             </div>
 
             {createOpen
@@ -343,86 +297,6 @@ export function ChannelManager(
                 )
                 : null}
 
-            {editChannel
-                ? (
-                    <FormDialog
-                        title={t("editTitle")}
-                        subtitle={t("editSubtitle")}
-                        confirmLabel={t("saveChanges")}
-                        pending={pending}
-                        confirmDisabled={!editName.trim()}
-                        onCancel={() => {
-                            if (!pending) {
-                                setEditChannel(null);
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void updateChannel();
-                        }}
-                    >
-                        <div className="gh-dialog-stack">
-                            {error
-                                ? <Banner variant="critical" title={error}/>
-                                : null}
-                            <div className="gh-dialog-summary">
-                                <div className="gh-dialog-kv">
-                                    <span
-                                        className="gh-dialog-kv-label">{t("slugImmutableLabel")}</span>
-                                    <span className="gh-dialog-kv-value">
-                                        <code className="gh-code">{editChannel.slug}</code>
-                                    </span>
-                                </div>
-                            </div>
-                            <FormControl disabled={pending} required>
-                                <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
-                                <TextInput
-                                    block
-                                    value={editName}
-                                    onChange={(event) => setEditName(event.target.value)}
-                                />
-                            </FormControl>
-                        </div>
-                    </FormDialog>
-                )
-                : null}
-
-            {deleteChannel
-                ? (
-                    <ConfirmDialog
-                        title={t("deleteTitle")}
-                        confirmLabel={t("deleteTitle")}
-                        pending={pending}
-                        onCancel={() => {
-                            if (!pending) {
-                                setDeleteChannel(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void deleteChannelAction();
-                        }}
-                    >
-                        {error
-                            ? <Banner variant="critical" title={error}/>
-                            : null}
-                        <Text>
-                            {t("deleteConfirmDesc")}
-                        </Text>
-                        <div className="gh-dialog-summary">
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("channelNameLabel")}</span>
-                                <span className="gh-dialog-kv-value">{deleteChannel.name}</span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("channelSlugLabel")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <code className="gh-code">{deleteChannel.slug}</code>
-                                </span>
-                            </div>
-                        </div>
-                    </ConfirmDialog>
-                )
-                : null}
         </>
     );
 }

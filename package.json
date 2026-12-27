@@ -4,6 +4,7 @@
     "private": true,
     "scripts": {
         "dev": "next dev",
+        "demo": "node scripts/demo/run.mjs",
         "build": "next build && bun build src/server/web.ts --target=node --packages external --outfile \"${NEXT_DIST_DIR:-.next}/web.mjs\"",
         "start": "NODE_ENV=production node \"${NEXT_DIST_DIR:-.next}/web.mjs\"",
         "lint": "eslint .",
@@ -29,13 +30,10 @@
         "worker:start": "node dist-worker/main.js",
         "storage:init": "tsx scripts/init-storage.ts",
         "e2e:server:process": "tsx scripts/e2e-server.ts",
-        "sign:manifest": "tsx scripts/sign-manifest.ts",
-        "sign:repo": "tsx scripts/sign-repo.ts",
         "signing-key:generate": "tsx scripts/generate-signing-key.ts"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.1184.0",
-        "@aws-sdk/s3-request-presigner": "^3.1184.0",
         "@hono/node-server": "2.1.13",
         "@hono/vercel": "1.0.1",
         "@hono/zod-openapi": "1.6.3",
@@ -46,11 +44,13 @@
         "basic-ftp": "^6.2.6",
         "better-auth": "1.7.29",
         "bullmq": "^6.7.12",
+        "cron-parser": "5.10.7",
         "dotenv": "18.0.10",
         "drizzle-orm": "0.45.4",
         "hash-wasm": "^4.13.0",
         "hono": "4.13.23",
         "ioredis": "^6.1.1",
+        "jose": "6.2.19",
         "marked": "^18.4.0",
         "next": "16.5.0",
         "next-intl": "^4.16.3",
@@ -60,6 +60,7 @@
         "react-dom": "19.3.1",
         "sanitize-html": "^2.18.2",
         "ssh2-sftp-client": "^13.0.1",
+        "yaml": "2.9.1",
         "zod": "4.6.7"
     },
     "devDependencies": {
@@ -78,7 +79,7 @@
         "typescript": "5.9.3",
         "vitest": "5.1.2"
     },
-    "packageManager": "bun@1.4.5",
+    "packageManager": "bun@1.5.0",
     "ignoreScripts": [
         "sharp",
         "unrs-resolver"

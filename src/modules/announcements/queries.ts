@@ -54,12 +54,18 @@ export async function getAdminAnnouncement(
     db: Database,
     projectId: string,
     announcementId: string,
+    lock?: "update",
 ) {
-    const [announcement] = await db
+    const query = db
         .select()
         .from(announcements)
         .where(and(eq(announcements.projectId, projectId), eq(announcements.id, announcementId)))
         .limit(1);
+    const [announcement] = await (
+        lock
+            ? query.for(lock)
+            : query
+    );
 
     if (!announcement) {
         return null;

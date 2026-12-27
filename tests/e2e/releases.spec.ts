@@ -1,118 +1,85 @@
 import { expect, test } from "@playwright/test";
 
-const ORG_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-const PROJECT_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const project =
+    "/admin/organizations/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee/projects/ffffffff-ffff-4fff-8fff-ffffffffffff";
+const channel = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
-test("creates a release and uploads an artifact", async ({ page }) => {
-    test.setTimeout(120_000);
-    const suffix = Date.now().toString().slice(-6);
-    const version = `1.0.${suffix}`;
-    const versionCode = 100_000 + Number(suffix);
+test(
+    "edits a localized draft, previews Markdown and resumes from the release list",
+    async ({ page }) => {
+        test.setTimeout(90000);
+        const list = project + "/releases?state=draft&q=2.15&channel=" + channel;
+        await page.goto(list);
+        await page.getByRole("link", { name: "发布新版本" }).click();
+        await expect(page.getByRole("combobox", { name: "发布频道" })).toHaveValue(channel);
+        await page.getByLabel("版本号").fill("2.15.8");
+        await page.getByRole("textbox", { name: "更新日志" }).fill("**修复更新**");
+        await page.getByRole("button", { name: "预览", exact: true }).click();
+        await expect(page.locator(".markdown-body strong")).toHaveText("修复更新");
+        await page.getByRole("button", { name: "编辑", exact: true }).click();
+        await page.getByLabel("更新日志语言").selectOption("en-US");
+        await page.getByRole("textbox", { name: "更新日志" }).fill("Fix updates");
+        await page.getByRole("button", { name: "保存草稿" }).click();
+        await expect(page).toHaveURL(/draft=[\da-f-]+/);
+        const draftId = new URL(page.url()).searchParams.get("draft");
+        const cancel = page.getByText("取消", { exact: true });
+        await cancel.click();
+        await expect(page).toHaveURL(list);
+        await page.getByRole("link", { name: "2.15.8" }).click();
+        await expect(page.getByRole("textbox", { name: "更新日志" })).toHaveValue("**修复更新**");
+        await page.getByLabel("更新日志语言").selectOption("en-US");
+        await expect(page.getByRole("textbox", { name: "更新日志" })).toHaveValue("Fix updates");
+        await page.getByLabel("版本号").fill("2.15.9");
+        await page.getByRole("button", { name: "保存草稿" }).click();
+        await expect(page.getByText("草稿已保存")).toBeVisible();
+        await cancel.click();
+        await expect(page).toHaveURL(list);
+        await page.goto(project);
+        await page.getByRole("link", { name: "2.15.9", exact: true }).click();
+        await expect(page).toHaveURL(project + "/releases/new?draft=" + draftId);
+        await expect(page.getByLabel("版本号")).toHaveValue("2.15.9");
+    },
+);
 
-    await page.goto(
-        `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-    );
-    await page.getByRole("button", { name: "新建版本" }).click();
-    await page.getByLabel("版本号").fill(version);
-    await page.getByLabel("版本代码").fill(String(versionCode));
-    await page.getByRole("dialog").getByRole("button", { name: "创建版本" }).click();
-    await expect(page.getByRole("heading", { name: `版本 ${version}` })).toBeVisible();
-
-    await page.getByRole("button", { name: "上传产物" }).click();
-    const dialog = page.getByRole("dialog", { name: "上传产物" });
-    await dialog.locator("input[type=\"file\"]").setInputFiles({
-        name: "release-test.exe",
-        mimeType: "application/octet-stream",
-        buffer: Buffer.from(`apiv3 release ${suffix}`),
-    });
-    await dialog.getByRole("button", { name: "开始上传" }).click();
-    await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
-        timeout: 60_000,
-    });
-    await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
-    await expect(page.getByRole("table").getByText("已验证")).toBeVisible();
+test("returns to the draft in one step after declining mobile navigation", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(project + "/releases/new");
+    const version = page.getByLabel("版本号");
+    await version.fill("3.0.0");
+    await page.getByRole("button", { name: "项目导航" }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "构建目标", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "继续编辑" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("link", { name: "apiv3", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "继续编辑" }).click();
+    await expect(version).toHaveValue("3.0.0");
 });
 
-test("verifies an external bsdiff patch", async ({ page }) => {
-    test.setTimeout(180_000);
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const { createHash } = await import("node:crypto");
-    const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const exec = promisify(execFile);
-    const suffix = Date.now().toString().slice(-6);
-    const baseVersion = `2.0.${suffix}`;
-    const targetVersion = `2.1.${suffix}`;
-    const baseCode = 200_000 + Number(suffix);
-    const targetCode = 201_000 + Number(suffix);
-    const baseContent = Buffer.from(`patch base ${suffix}\n`);
-    const targetContent = Buffer.from(`patch target ${suffix}, a slightly longer body\n`);
-    const sha256 = (value: Buffer) => createHash("sha256").update(value).digest("hex");
-    const baseSha = sha256(baseContent);
-    const targetSha = sha256(targetContent);
-
-    async function createRelease(version: string, versionCode: number) {
-        await page.goto(
-            `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-        );
-        await page.getByRole("button", { name: "新建版本" }).click();
-        await page.getByLabel("版本号").fill(version);
-        await page.getByLabel("版本代码").fill(String(versionCode));
-        await page.getByRole("dialog").getByRole("button", { name: "创建版本" }).click();
-        await expect(page.getByRole("heading", { name: `版本 ${version}` })).toBeVisible();
-    }
-
-    async function uploadArtifact(fileName: string, content: Buffer) {
-        await page.getByRole("button", { name: "上传产物" }).click();
-        const dialog = page.getByRole("dialog", { name: "上传产物" });
-        await dialog.locator("input[type=\"file\"]").setInputFiles({
-            name: fileName,
-            mimeType: "application/octet-stream",
-            buffer: content,
-        });
-        await dialog.getByRole("button", { name: "开始上传" }).click();
-        await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
-            timeout: 60_000,
-        });
-        await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
-        await expect(page.getByRole("table").getByText("已验证")).toBeVisible();
-    }
-
-    await createRelease(baseVersion, baseCode);
-    await uploadArtifact("patch-base.exe", baseContent);
-    await createRelease(targetVersion, targetCode);
-    await uploadArtifact("patch-target.exe", targetContent);
-
-    const dir = await mkdtemp(join(tmpdir(), "apiv3-patch-e2e-"));
-    try {
-        const basePath = join(dir, "base");
-        const targetPath = join(dir, "target");
-        const patchPath = join(dir, "patch");
-        await writeFile(basePath, baseContent);
-        await writeFile(targetPath, targetContent);
-        await exec(process.env.BSDIFF_PATH || "bsdiff", [basePath, targetPath, patchPath]);
-        const patch = await readFile(patchPath);
-        const expectedName = `${baseSha}_${targetSha}.patch`;
-
-        await page.getByRole("button", { name: "上传补丁" }).click();
-        const dialog = page.getByRole("dialog", { name: "上传补丁" });
-        await dialog.locator("input[type=\"file\"]").setInputFiles({
-            name: expectedName,
-            mimeType: "application/octet-stream",
-            buffer: patch,
-        });
-        await dialog.getByRole("button", { name: "开始上传" }).click();
-        await expect(dialog.getByText("已完成", { exact: true })).toBeVisible({
-            timeout: 60_000,
-        });
-        await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
-        await expect(page.getByText(expectedName)).toBeVisible();
-        await expect(
-            page.getByText(expectedName).locator("..").getByText("已验证"),
-        ).toBeVisible({ timeout: 60_000 });
-    } finally {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
+test(
+    "preserves both versions when another tab saves the draft first",
+    async ({ page, context }) => {
+        await page.goto(project + "/releases/new?channel=" + channel);
+        await page.getByLabel("版本号").fill("4.8.0");
+        await page.getByRole("button", { name: "保存草稿" }).click();
+        await expect(page).toHaveURL(/draft=[\da-f-]+/);
+        const original = page.url();
+        const other = await context.newPage();
+        await other.goto(original);
+        await other.getByLabel("版本号").fill("4.8.2");
+        await page.getByLabel("版本号").fill("4.8.1");
+        const saved = page.waitForResponse(r => r.request().method() === "POST" && r.url()
+            .endsWith("/drafts"));
+        await page.getByRole("button", { name: "保存草稿" }).click();
+        expect((
+            await saved
+        ).status()).toBe(200);
+        await other.getByRole("button", { name: "保存草稿" }).click();
+        await expect(other.getByLabel("版本号")).toHaveValue("4.8.2");
+        await other.getByRole("button", { name: "另存为新草稿" }).click();
+        await expect(other).not.toHaveURL(original);
+        await other.reload();
+        await expect(other.getByLabel("版本号")).toHaveValue("4.8.2");
+        await page.reload();
+        await expect(page.getByLabel("版本号")).toHaveValue("4.8.1");
+    },
+);

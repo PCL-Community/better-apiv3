@@ -8,7 +8,7 @@ const groupNameSchema = z
     .max(32)
     .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "必须是小写字母、数字或连字符");
 
-const httpsUrlSchema = z
+export const httpsUrlSchema = z
     .url()
     .refine((value) => value.startsWith("https://"), { message: "必须是 HTTPS 地址" });
 
@@ -23,6 +23,15 @@ export const StorageMirrorSchema = z
         kind: MirrorKindSchema,
         endpoint: z.string().nullable(),
         hasCredentials: z.boolean(),
+        syncStatus: z.enum([
+            "idle",
+            "pending",
+            "syncing",
+            "ready",
+            "cancelled",
+            "retrying",
+            "failed",
+        ]).optional(),
         publicBaseUrl: z.string(),
         groupName: z.string(),
         priority: z.number().int(),

@@ -2,12 +2,14 @@ import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
+import { currentUpdates } from "@/modules/automation/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject, listProjectChannels } from "@/modules/projects/service";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
+import { publicationAccess } from "../automation/access";
 import { ChannelManager } from "./channel-manager";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +58,10 @@ export default async function ChannelsPage(
         notFound();
     }
 
+    const [access, updates] = await Promise.all([
+        publicationAccess(session.user.id, project, role),
+        currentUpdates(projectId),
+    ]);
     return (
         <ProjectPage
             organizationId={orgId}
@@ -76,6 +82,8 @@ export default async function ChannelsPage(
                 organizationId={orgId}
                 projectId={projectId}
                 channels={channels}
+                access={access}
+                updates={updates}
                 canManage={role !== "viewer"}
             />
         </ProjectPage>

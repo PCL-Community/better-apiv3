@@ -23,8 +23,8 @@ async function enqueue() {
     const job = await createJob(getDb(), {
         organizationId,
         projectId,
-        kind: "cleanup_upload_sessions",
-        payload: {},
+        kind: "mirror_object",
+        payload: { objectKey: "automation/test.bin", mirrorId: crypto.randomUUID() },
         maxAttempts: 3,
     });
     return { jobId: job.id, generation: 1, workerId: "worker-a" };

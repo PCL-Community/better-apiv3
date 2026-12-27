@@ -1,9 +1,9 @@
 import { getNamespaceVersion, getOrLoadCached } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
+    automationPlans,
     channels,
     channelSparklePointers,
-    deployments,
     projectSparkleConfigs,
     projectTargets,
     releaseNotes,
@@ -12,10 +12,11 @@ import {
     sparkleSignatures,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
-import { normalizeLocale } from "@/infrastructure/i18n/locales";
+import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import { readObjectBytes } from "@/infrastructure/storage/s3";
 import { getPublicProjectBySlugs } from "@/modules/projects/queries";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { publicReleaseNotes } from "@/modules/publishing/public-notes";
+import { and, eq, gt, isNotNull } from "drizzle-orm";
 
 import { renderSafeSparkleReleaseNotesHtml } from "./xml";
 
@@ -81,6 +82,9 @@ export async function getPublicSparkleAppcast(input: {
                 .where(
                     and(
                         eq(channelSparklePointers.channelId, channel.id),
+                        eq(sparklePublications.state, "verified"),
+                        gt(sparklePublications.expiresAt, new Date()),
+                        isNotNull(sparklePublications.publishedAt),
                         eq(projectTargets.platform, "macos"),
                         eq(projectTargets.delivery, "direct"),
                         ...(
@@ -115,9 +119,6 @@ export async function getPublicSparkleAppcast(input: {
                     );
                 }
             }
-            if (selected.publication.state !== "verified") {
-                throw ApiError.notFound("NO_DEPLOYMENT", "当前频道没有可用的 Sparkle Appcast");
-            }
             let bytes: Uint8Array;
             try {
                 bytes = await readObjectBytes({ key: selected.publication.objectKey });
@@ -125,6 +126,7 @@ export async function getPublicSparkleAppcast(input: {
                 throw ApiError.unavailable("MANIFEST_UNAVAILABLE", "Sparkle Appcast 暂时不可用");
             }
             return {
+                expiresAt: selected.publication.expiresAt.getTime(),
                 id: selected.publication.id,
                 sha256: selected.publication.sha256,
                 bytesBase64: Buffer.from(bytes).toString("base64"),
@@ -132,7 +134,14 @@ export async function getPublicSparkleAppcast(input: {
         },
     });
 
+    const remaining = value.expiresAt - Date.now();
+    if (!(
+        remaining > 0
+    )) {
+        throw ApiError.notFound("NO_DEPLOYMENT", "当前频道没有可用的 Sparkle Appcast");
+    }
     return {
+        maxAge: Math.min(60, Math.floor(remaining / 1000)),
         id: value.id,
         sha256: value.sha256,
         bytes: new Uint8Array(Buffer.from(value.bytesBase64, "base64")),
@@ -221,16 +230,19 @@ export async function getPublicSparkleNotesHtml(input: {
     releaseId: string;
     locale: string;
 }) {
-    const normalized = normalizeLocale(input.locale);
+    const normalized = normalizeProjectLocale(input.locale);
     if (!normalized) {
         throw ApiError.notFound("RELEASE_NOTES_NOT_FOUND", "发布说明语言不合法");
     }
-    const ns = await getNamespaceVersion(`pub:ns:notes:${input.releaseId}`);
-    const cacheKey = `pub:sparkle:notes:${input.releaseId}:v${ns}:${input.org}:${input.project}:${normalized}`;
+    const [ns, projectVersion] = await Promise.all([
+        getNamespaceVersion(`pub:ns:notes:${input.releaseId}`),
+        getNamespaceVersion(`pub:ns:project:${input.org}:${input.project}`),
+    ]);
+    const cacheKey = `pub:sparkle:notes:${input.releaseId}:v${ns}:p${projectVersion}:${input.org}:${input.project}:${normalized}`;
 
     const { value, stale } = await getOrLoadCached({
         kind: "release_notes",
-        cacheable: ns !== null,
+        cacheable: ns !== null && projectVersion !== null,
         key: cacheKey,
         ttlSeconds: 300,
         loader: async () => {
@@ -248,8 +260,14 @@ export async function getPublicSparkleNotesHtml(input: {
                 throw ApiError.notFound("SPARKLE_NOT_ENABLED", "项目未启用 Sparkle");
             }
             const [release] = await db
-                .select()
+                .select({
+                    id: releases.id,
+                    version: releases.version,
+                    notes: releases.notes,
+                    publishedAt: automationPlans.publishedAt,
+                })
                 .from(releases)
+                .innerJoin(automationPlans, eq(automationPlans.id, releases.id))
                 .where(
                     and(
                         eq(releases.projectId, projectRow.project.id),
@@ -260,35 +278,30 @@ export async function getPublicSparkleNotesHtml(input: {
             if (!release) {
                 throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
             }
-            const [publicSparkle] = await db
-                .select({ id: sparklePublications.id })
-                .from(sparklePublications)
-                .where(
-                    and(
-                        eq(sparklePublications.projectId, projectRow.project.id),
-                        eq(sparklePublications.releaseId, release.id),
-                        eq(sparklePublications.state, "verified"),
-                        isNotNull(sparklePublications.publishedAt),
-                    ),
-                )
-                .limit(1);
-            if (!publicSparkle) {
-                const [publicDeployment] = await db
-                    .select({ id: deployments.id })
-                    .from(deployments)
+            if (!release.publishedAt) {
+                const [publicSparkle] = await db
+                    .select({ id: sparklePublications.id })
+                    .from(sparklePublications)
                     .where(
                         and(
-                            eq(deployments.projectId, projectRow.project.id),
-                            eq(deployments.releaseId, release.id),
+                            eq(sparklePublications.projectId, projectRow.project.id),
+                            eq(sparklePublications.releaseId, release.id),
+                            eq(sparklePublications.state, "verified"),
+                            isNotNull(sparklePublications.publishedAt),
                         ),
                     )
-                    .orderBy(desc(deployments.sequence))
                     .limit(1);
-                if (!publicDeployment) {
-                    throw ApiError.notFound("RELEASE_NOT_PUBLIC", "版本还没有公开部署");
+                if (!publicSparkle) {
+                    throw ApiError.notFound("RELEASE_NOT_PUBLIC", "版本尚未发布");
                 }
             }
 
+            if (!projectRow.project.supportedLocales.includes(normalized)) {
+                throw ApiError.notFound(
+                    "RELEASE_NOTES_NOT_FOUND",
+                    "发布说明语言不在项目支持范围内",
+                );
+            }
             const [noteRow] = await db
                 .select()
                 .from(releaseNotes)
@@ -299,14 +312,15 @@ export async function getPublicSparkleNotesHtml(input: {
                     ),
                 )
                 .limit(1);
-            const markdown =
-                noteRow?.notesMarkdown ??
-                (
-                    normalized === projectRow.project.defaultLocale && release.notes
-                        ? release.notes
-                        : null
-                );
-            if (markdown === null) {
+            const markdown = publicReleaseNotes(
+                projectRow.project,
+                release.notes,
+                noteRow
+                    ? [noteRow]
+                    : [],
+            )
+                .get(normalized);
+            if (!markdown) {
                 throw ApiError.notFound("RELEASE_NOTES_NOT_FOUND", "该语言的发布说明不存在");
             }
 

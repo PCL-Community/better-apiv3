@@ -1,6 +1,5 @@
 import { invalidateChannelRepoCache } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
-import { isUniqueViolation } from "@/infrastructure/db/errors";
 import {
     channelRepoMemberships,
     channelRepoPointers,
@@ -8,8 +7,6 @@ import {
     organizations,
     projectRepoConfigs,
     projects,
-    projectTargets,
-    releases,
     repoPackages,
     repoPublicationFiles,
     repoPublications,
@@ -22,12 +19,11 @@ import {
     verifyClearsignedInRelease,
     verifyDetachedOpenPgpSignature,
 } from "@/infrastructure/signing/openpgp";
-import { repoSnapshotFileKey, safeFileName } from "@/infrastructure/storage/keys";
+import { repoSnapshotFileKey } from "@/infrastructure/storage/keys";
 import { getStorageBucket, putObject, readObjectBytes } from "@/infrastructure/storage/s3";
 import { recordAudit, recordAuditSafe } from "@/modules/audit/service";
-import { createJob } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
 import type {
@@ -116,7 +112,7 @@ function toPublicationDto(row: PublicationRow): RepoPublicationDto {
     };
 }
 
-function mapTargetToRepo(target: {
+export function mapTargetToRepo(target: {
     platform: string;
     arch: string;
     packageFormat: string;
@@ -149,7 +145,7 @@ function mapTargetToRepo(target: {
     throw ApiError.badRequest("TARGET_NOT_PACKAGE_REPO", "目标包格式必须是 deb 或 rpm");
 }
 
-async function invalidateRepoCacheForProject(
+export async function invalidateRepoCacheForProject(
     projectId: string,
     channelId?: string,
 ): Promise<void> {
@@ -182,7 +178,7 @@ async function invalidateRepoCacheForProject(
     });
 }
 
-async function requireActiveRepoOpenPgpKeys(
+export async function requireActiveRepoOpenPgpKeys(
     projectId: string,
     format: RepoFormat,
 ): Promise<
@@ -383,200 +379,6 @@ export async function listRepoPackages(
     return rows.map(toPackageDto);
 }
 
-export async function createRepoPackage(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    input: {
-        releaseId: string;
-        targetId: string;
-        fileName: string;
-        size: number;
-        sha256: string;
-    },
-    requestId: string | null,
-): Promise<RepoPackageDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-    const [release] = await db
-        .select({ id: releases.id })
-        .from(releases)
-        .where(and(eq(releases.projectId, projectId), eq(releases.id, input.releaseId)))
-        .limit(1);
-    if (!release) {
-        throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
-    }
-    const [target] = await db
-        .select()
-        .from(projectTargets)
-        .where(and(eq(projectTargets.projectId, projectId), eq(projectTargets.id, input.targetId)))
-        .limit(1);
-    if (!target) {
-        throw ApiError.notFound("TARGET_NOT_FOUND", "目标不存在");
-    }
-    const mapped = mapTargetToRepo(target);
-
-    const [config] = await db
-        .select()
-        .from(projectRepoConfigs)
-        .where(
-            and(
-                eq(projectRepoConfigs.projectId, projectId),
-                eq(projectRepoConfigs.format, mapped.format),
-            ),
-        )
-        .limit(1);
-    if (!config || !config.enabled) {
-        throw ApiError.conflict(
-            "REPO_NOT_CONFIGURED",
-            `项目尚未配置或启用 ${mapped.format.toUpperCase()} 仓库`,
-        );
-    }
-
-    const sanitizedName = safeFileName(input.fileName);
-    const expectedExt = mapped.format === "apt"
-        ? ".deb"
-        : ".rpm";
-    if (!sanitizedName.toLowerCase().endsWith(expectedExt)) {
-        throw ApiError.badRequest(
-            "REPO_PACKAGE_FORMAT_INVALID",
-            `文件名必须以 ${expectedExt} 结尾`,
-        );
-    }
-
-    try {
-        const created = await db.transaction(async (tx) => {
-            const [row] = await tx
-                .insert(repoPackages)
-                .values({
-                    organizationId,
-                    projectId,
-                    releaseId: input.releaseId,
-                    targetId: input.targetId,
-                    format: mapped.format,
-                    repoArch: mapped.repoArch,
-                    fileName: sanitizedName,
-                    declaredSha256: input.sha256,
-                    declaredSize: input.size,
-                    createdBy: userId,
-                })
-                .returning();
-            if (!row) {
-                throw new Error("Failed to create repo package");
-            }
-            await recordAudit(tx, {
-                organizationId,
-                actorUserId: userId,
-                action: "repo_package.declared",
-                targetType: "repo_package",
-                targetId: row.id,
-                metadata: {
-                    projectId,
-                    releaseId: input.releaseId,
-                    targetId: input.targetId,
-                    format: mapped.format,
-                    repoArch: mapped.repoArch,
-                    fileName: sanitizedName,
-                },
-                requestId,
-            });
-            return row;
-        });
-        return toPackageDto(created);
-    } catch (error) {
-        if (isUniqueViolation(error)) {
-            throw ApiError.conflict(
-                "REPO_PACKAGE_EXISTS",
-                "该版本与目标已经声明过软件仓库包",
-            );
-        }
-        throw error;
-    }
-}
-
-export async function retireRepoPackage(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    repoPackageId: string,
-    requestId: string | null,
-): Promise<RepoPackageDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    const updated = await db.transaction(async (tx) => {
-        const [pkg] = await tx
-            .select()
-            .from(repoPackages)
-            .where(and(eq(repoPackages.projectId, projectId), eq(repoPackages.id, repoPackageId)))
-            .for("update")
-            .limit(1);
-        if (!pkg) {
-            throw ApiError.notFound("REPO_PACKAGE_NOT_FOUND", "仓库软件包不存在");
-        }
-        if (pkg.state !== "verified" && pkg.state !== "retired") {
-            throw ApiError.conflict(
-                "REPO_PACKAGE_NOT_RETIRABLE",
-                "只有已验证的软件包可以退役",
-            );
-        }
-        const activeRefs = await tx
-            .select({ id: channelRepoMemberships.id })
-            .from(channelRepoMemberships)
-            .where(
-                and(
-                    eq(channelRepoMemberships.repoPackageId, repoPackageId),
-                    isNull(channelRepoMemberships.removedAt),
-                ),
-            )
-            .limit(1);
-        if (activeRefs.length > 0) {
-            throw ApiError.conflict(
-                "REPO_PACKAGE_IN_USE",
-                "软件包仍在某个频道中启用，请先从频道移除并重新发布快照",
-            );
-        }
-        if (pkg.state === "retired") {
-            return pkg;
-        }
-        const [config] = await tx
-            .select({ retentionDays: projectRepoConfigs.retentionDays })
-            .from(projectRepoConfigs)
-            .where(
-                and(
-                    eq(projectRepoConfigs.projectId, projectId),
-                    eq(projectRepoConfigs.format, pkg.format),
-                ),
-            )
-            .limit(1);
-        const retentionDays = config?.retentionDays ?? 30;
-        const now = new Date();
-        const deleteAfterAt = new Date(now.getTime() + retentionDays * 86_400_000);
-        const [row] = await tx
-            .update(repoPackages)
-            .set({
-                state: "retired",
-                deleteAfterAt,
-                updatedAt: now,
-            })
-            .where(eq(repoPackages.id, repoPackageId))
-            .returning();
-        if (!row) {
-            throw new Error("Failed to retire repo package");
-        }
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "repo_package.retired",
-            targetType: "repo_package",
-            targetId: repoPackageId,
-            metadata: { projectId, deleteAfterAt: deleteAfterAt.toISOString() },
-            requestId,
-        });
-        return row;
-    });
-    return toPackageDto(updated);
-}
-
 export async function listChannelRepoPackages(
     userId: string,
     organizationId: string,
@@ -620,329 +422,6 @@ export async function listChannelRepoPackages(
             removedAt: membership.removedAt?.toISOString() ?? null,
         }
     ));
-}
-
-export async function addChannelRepoPackage(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    channelId: string,
-    repoPackageId: string,
-    requestId: string | null,
-) {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    return db.transaction(async (tx) => {
-        const [channel] = await tx
-            .select()
-            .from(channels)
-            .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-            .for("update")
-            .limit(1);
-        if (!channel) {
-            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-        }
-        const [pkg] = await tx
-            .select()
-            .from(repoPackages)
-            .where(and(eq(repoPackages.projectId, projectId), eq(repoPackages.id, repoPackageId)))
-            .limit(1);
-        if (!pkg) {
-            throw ApiError.notFound("REPO_PACKAGE_NOT_FOUND", "仓库软件包不存在");
-        }
-        if (pkg.state !== "verified") {
-            throw ApiError.conflict("REPO_PACKAGE_NOT_VERIFIED", "软件包尚未验证，不能加入频道");
-        }
-        const [config] = await tx
-            .select()
-            .from(projectRepoConfigs)
-            .where(
-                and(
-                    eq(projectRepoConfigs.projectId, projectId),
-                    eq(projectRepoConfigs.format, pkg.format),
-                ),
-            )
-            .limit(1);
-        if (!config || !config.enabled) {
-            throw ApiError.conflict("REPO_NOT_CONFIGURED", "仓库配置未启用");
-        }
-        await requireActiveRepoOpenPgpKeys(projectId, pkg.format);
-
-        const [existing] = await tx
-            .select()
-            .from(channelRepoMemberships)
-            .where(
-                and(
-                    eq(channelRepoMemberships.channelId, channelId),
-                    eq(channelRepoMemberships.format, pkg.format),
-                    eq(channelRepoMemberships.repoPackageId, repoPackageId),
-                    isNull(channelRepoMemberships.removedAt),
-                ),
-            )
-            .limit(1);
-
-        let membership = existing;
-        const now = new Date();
-        if (!membership) {
-            const [inserted] = await tx
-                .insert(channelRepoMemberships)
-                .values({
-                    organizationId,
-                    projectId,
-                    channelId,
-                    format: pkg.format,
-                    repoPackageId,
-                    addedBy: userId,
-                    addedAt: now,
-                })
-                .returning();
-            if (!inserted) {
-                throw new Error("Failed to insert channel repo membership");
-            }
-            membership = inserted;
-        }
-
-        // Enforce maxVersionsPerChannel per (packageName, repoArch) within this channel & format
-        if (pkg.packageName) {
-            const samePkgMemberships = await tx
-                .select({
-                    id: channelRepoMemberships.id,
-                    addedAt: channelRepoMemberships.addedAt,
-                })
-                .from(channelRepoMemberships)
-                .innerJoin(repoPackages, eq(channelRepoMemberships.repoPackageId, repoPackages.id))
-                .where(
-                    and(
-                        eq(channelRepoMemberships.channelId, channelId),
-                        eq(channelRepoMemberships.format, pkg.format),
-                        eq(repoPackages.packageName, pkg.packageName),
-                        eq(repoPackages.repoArch, pkg.repoArch),
-                        isNull(channelRepoMemberships.removedAt),
-                    ),
-                )
-                .orderBy(desc(channelRepoMemberships.addedAt), desc(channelRepoMemberships.id));
-            if (samePkgMemberships.length > config.maxVersionsPerChannel) {
-                const overflowIds = samePkgMemberships
-                    .slice(config.maxVersionsPerChannel)
-                    .map((item) => item.id);
-                await tx
-                    .update(channelRepoMemberships)
-                    .set({ removedAt: now })
-                    .where(inArray(channelRepoMemberships.id, overflowIds));
-            }
-        }
-
-        const repoArch =
-            pkg.format === "rpm"
-                ? (
-                    pkg.repoArch as "x86_64" | "aarch64"
-                )
-                : null;
-        const job = await createJob(tx, {
-            organizationId,
-            projectId,
-            kind: "build_repo_snapshot",
-            createdBy: userId,
-            payload: {
-                channelId,
-                format: pkg.format,
-                repoArch,
-                source: "release",
-            },
-        });
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "repo_channel.package_added",
-            targetType: "channel_repo_membership",
-            targetId: membership.id,
-            metadata: {
-                projectId,
-                channelId,
-                repoPackageId,
-                format: pkg.format,
-                repoArch,
-                jobId: job.id,
-            },
-            requestId,
-        });
-
-        return {
-            membership: {
-                id: membership.id,
-                channelId: membership.channelId,
-                format: membership.format,
-                repoPackageId: membership.repoPackageId,
-                package: toPackageDto(pkg),
-                addedAt: membership.addedAt.toISOString(),
-                removedAt: membership.removedAt?.toISOString() ?? null,
-            },
-            job,
-        };
-    });
-}
-
-export async function removeChannelRepoPackage(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    channelId: string,
-    repoPackageId: string,
-    requestId: string | null,
-) {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    return db.transaction(async (tx) => {
-        const [channel] = await tx
-            .select()
-            .from(channels)
-            .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-            .for("update")
-            .limit(1);
-        if (!channel) {
-            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-        }
-        const [row] = await tx
-            .select({ membership: channelRepoMemberships, pkg: repoPackages })
-            .from(channelRepoMemberships)
-            .innerJoin(repoPackages, eq(channelRepoMemberships.repoPackageId, repoPackages.id))
-            .where(
-                and(
-                    eq(channelRepoMemberships.channelId, channelId),
-                    eq(channelRepoMemberships.repoPackageId, repoPackageId),
-                    isNull(channelRepoMemberships.removedAt),
-                ),
-            )
-            .limit(1);
-        if (!row) {
-            throw ApiError.notFound("REPO_MEMBERSHIP_NOT_FOUND", "频道中不存在该软件包");
-        }
-        await requireActiveRepoOpenPgpKeys(projectId, row.pkg.format);
-
-        const now = new Date();
-        await tx
-            .update(channelRepoMemberships)
-            .set({ removedAt: now })
-            .where(eq(channelRepoMemberships.id, row.membership.id));
-
-        const repoArch =
-            row.pkg.format === "rpm"
-                ? (
-                    row.pkg.repoArch as "x86_64" | "aarch64"
-                )
-                : null;
-        const job = await createJob(tx, {
-            organizationId,
-            projectId,
-            kind: "build_repo_snapshot",
-            createdBy: userId,
-            payload: {
-                channelId,
-                format: row.pkg.format,
-                repoArch,
-                source: "withdrawal",
-            },
-        });
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "repo_channel.package_removed",
-            targetType: "channel_repo_membership",
-            targetId: row.membership.id,
-            metadata: {
-                projectId,
-                channelId,
-                repoPackageId,
-                format: row.pkg.format,
-                repoArch,
-                jobId: job.id,
-            },
-            requestId,
-        });
-        return job;
-    });
-}
-
-export async function triggerRepoSnapshotBuild(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    channelId: string,
-    input: {
-        format: RepoFormat;
-        repoArch?: "x86_64" | "aarch64";
-        source: "rebuild" | "renewal";
-    },
-    requestId: string | null,
-) {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    const [channel] = await db
-        .select()
-        .from(channels)
-        .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-        .limit(1);
-    if (!channel) {
-        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-    }
-    const [config] = await db
-        .select()
-        .from(projectRepoConfigs)
-        .where(
-            and(
-                eq(projectRepoConfigs.projectId, projectId),
-                eq(projectRepoConfigs.format, input.format),
-            ),
-        )
-        .limit(1);
-    if (!config || !config.enabled) {
-        throw ApiError.conflict("REPO_NOT_CONFIGURED", "仓库配置未启用");
-    }
-    await requireActiveRepoOpenPgpKeys(projectId, input.format);
-
-    const arches: Array<"x86_64" | "aarch64" | null> =
-        input.format === "apt"
-            ? [null]
-            : input.repoArch
-                ? [input.repoArch]
-                : ["x86_64", "aarch64"];
-
-    return db.transaction(async (tx) => {
-        const jobsList = [];
-        for (const repoArch of arches) {
-            const job = await createJob(tx, {
-                organizationId,
-                projectId,
-                kind: "build_repo_snapshot",
-                createdBy: userId,
-                payload: {
-                    channelId,
-                    format: input.format,
-                    repoArch,
-                    source: input.source,
-                },
-            });
-            jobsList.push(job);
-        }
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "repo_snapshot.build_requested",
-            targetType: "channel",
-            targetId: channelId,
-            metadata: {
-                projectId,
-                format: input.format,
-                arches,
-                source: input.source,
-                jobIds: jobsList.map((j) => j.id),
-            },
-            requestId,
-        });
-        return jobsList;
-    });
 }
 
 export async function listRepoPublications(
@@ -997,46 +476,7 @@ export async function getRepoPublication(
     return toPublicationDto(row);
 }
 
-export async function getRepoPublicationUnsignedContent(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    publicationId: string,
-): Promise<{ bytes: Uint8Array; contentType: string; sha256: string; format: RepoFormat }> {
-    await requireProjectRole(userId, organizationId, projectId, "viewer");
-    const [publication] = await getDb()
-        .select()
-        .from(repoPublications)
-        .where(
-            and(
-                eq(repoPublications.projectId, projectId),
-                eq(repoPublications.id, publicationId),
-            ),
-        )
-        .limit(1);
-    if (!publication) {
-        throw ApiError.notFound("PUBLICATION_NOT_FOUND", "仓库快照出版物不存在");
-    }
-    if (!publication.unsignedEntryKey || !publication.unsignedEntrySha256) {
-        throw ApiError.conflict("PUBLICATION_NOT_SIGNABLE", "快照尚未生成待签入口文件");
-    }
-    const bytes = await readObjectBytes({
-        bucket: getStorageBucket(),
-        key: publication.unsignedEntryKey,
-    });
-    return {
-        bytes,
-        contentType:
-            publication.format === "apt"
-                ? "text/plain; charset=utf-8"
-                : "application/xml; charset=utf-8",
-        sha256: publication.unsignedEntrySha256,
-        format: publication.format,
-    };
-}
-
-export async function submitRepoSignatures(
-    userId: string,
+export async function verifyRepoPublication(
     organizationId: string,
     projectId: string,
     publicationId: string,
@@ -1045,10 +485,8 @@ export async function submitRepoSignatures(
         releaseGpg?: string;
         ascSignature?: string;
     },
-    requestId: string | null,
 ): Promise<RepoPublicationDto> {
     const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
     const [publication] = await db
         .select()
         .from(repoPublications)
@@ -1083,18 +521,6 @@ export async function submitRepoSignatures(
     if (!channel) {
         throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
     }
-    const [config] = await db
-        .select()
-        .from(projectRepoConfigs)
-        .where(
-            and(
-                eq(projectRepoConfigs.projectId, projectId),
-                eq(projectRepoConfigs.format, publication.format),
-            ),
-        )
-        .limit(1);
-    const retentionDays = config?.retentionDays ?? 30;
-
     const unsignedBytes = await readObjectBytes({
         bucket: getStorageBucket(),
         key: publication.unsignedEntryKey,
@@ -1171,7 +597,7 @@ export async function submitRepoSignatures(
             });
             await recordAuditSafe(db, {
                 organizationId,
-                actorUserId: userId,
+                actorUserId: null,
                 action: "repo.signature_verification_failed",
                 targetType: "repo_publication",
                 targetId: publicationId,
@@ -1182,7 +608,6 @@ export async function submitRepoSignatures(
                         ? error.message
                         : String(error),
                 },
-                requestId,
             });
             throw ApiError.badRequest(
                 "SIGNATURE_INVALID",
@@ -1200,6 +625,7 @@ export async function submitRepoSignatures(
             logicalPath: inReleaseLogical,
         });
         await putObject({
+            bucket: getStorageBucket(),
             key: inReleaseKey,
             body: inReleaseBuf,
             contentType: "text/plain; charset=utf-8",
@@ -1214,6 +640,7 @@ export async function submitRepoSignatures(
             logicalPath: releaseGpgLogical,
         });
         await putObject({
+            bucket: getStorageBucket(),
             key: releaseGpgKey,
             body: releaseGpgBuf,
             contentType: "application/pgp-signature",
@@ -1265,7 +692,7 @@ export async function submitRepoSignatures(
             });
             await recordAuditSafe(db, {
                 organizationId,
-                actorUserId: userId,
+                actorUserId: null,
                 action: "repo.signature_verification_failed",
                 targetType: "repo_publication",
                 targetId: publicationId,
@@ -1276,7 +703,6 @@ export async function submitRepoSignatures(
                         ? error.message
                         : String(error),
                 },
-                requestId,
             });
             throw ApiError.badRequest(
                 "SIGNATURE_INVALID",
@@ -1294,6 +720,7 @@ export async function submitRepoSignatures(
             logicalPath: ascLogical,
         });
         await putObject({
+            bucket: getStorageBucket(),
             key: ascKey,
             body: ascBuf,
             contentType: "application/pgp-signature",
@@ -1315,12 +742,7 @@ export async function submitRepoSignatures(
     const matchedKey = activeKeys.find(
         (k) => k.fingerprint.toLowerCase() === signerFingerprint.toLowerCase(),
     );
-    const repoArchKey = publication.format === "apt"
-        ? "__all__"
-        : publication.repoArch!;
     const now = new Date();
-    const supersedeDeleteAfterAt = new Date(now.getTime() + retentionDays * 86_400_000);
-
     const saved = await db.transaction(async (tx) => {
         const [lockedChannel] = await tx
             .select({ id: channels.id })
@@ -1379,7 +801,6 @@ export async function submitRepoSignatures(
                 detachedSigKey,
                 signingKeyId: matchedKey?.keyId ?? signerFingerprint,
                 verifiedAt: now,
-                publishedAt: now,
             })
             .where(eq(repoPublications.id, publicationId))
             .returning();
@@ -1387,83 +808,9 @@ export async function submitRepoSignatures(
             throw new Error("Failed to update repo publication");
         }
 
-        const [existingPointer] = await tx
-            .select()
-            .from(channelRepoPointers)
-            .where(
-                and(
-                    eq(channelRepoPointers.channelId, publication.channelId),
-                    eq(channelRepoPointers.format, publication.format),
-                    eq(channelRepoPointers.repoArchKey, repoArchKey),
-                ),
-            )
-            .for("update")
-            .limit(1);
-
-        if (existingPointer && existingPointer.publicationId !== publicationId) {
-            await tx
-                .update(repoPublications)
-                .set({
-                    state: "superseded",
-                    deleteAfterAt: supersedeDeleteAfterAt,
-                })
-                .where(eq(repoPublications.id, existingPointer.publicationId));
-        }
-
-        await tx
-            .insert(channelRepoPointers)
-            .values({
-                channelId: publication.channelId,
-                format: publication.format,
-                repoArchKey,
-                publicationId,
-                revision: 1,
-                updatedAt: now,
-            })
-            .onConflictDoUpdate({
-                target: [
-                    channelRepoPointers.channelId,
-                    channelRepoPointers.format,
-                    channelRepoPointers.repoArchKey,
-                ],
-                set: {
-                    publicationId,
-                    revision: sql`${channelRepoPointers.revision}
-                    + 1`,
-                    updatedAt: now,
-                },
-            });
-
-        await tx
-            .update(channels)
-            .set({
-                revision: sql`${channels.revision}
-                + 1`,
-                updatedAt: now,
-            })
-            .where(eq(channels.id, publication.channelId));
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "repo.publication_activated",
-            targetType: "repo_publication",
-            targetId: publicationId,
-            metadata: {
-                projectId,
-                channelId: publication.channelId,
-                format: publication.format,
-                repoArch: publication.repoArch,
-                signingKeyId: updatedPub.signingKeyId,
-                previousPublicationId: existingPointer?.publicationId ?? null,
-            },
-            requestId,
-        });
-
         return updatedPub;
     });
 
-    await invalidateRepoCacheForProject(projectId, publication.channelId);
     return toPublicationDto(saved);
 }
 
@@ -1483,13 +830,24 @@ export async function listChannelRepoPointers(
         throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
     }
     const rows = await getDb()
-        .select({ pointer: channelRepoPointers, publication: repoPublications })
+        .select({
+            pointer: channelRepoPointers,
+            publication: repoPublications,
+            aptComponent: sql<string | null>`case when ${channelRepoPointers.format} = 'apt' then (
+                select split_part(${repoPublicationFiles.logicalPath}, '/', 3)
+                from ${repoPublicationFiles}
+                where ${repoPublicationFiles.publicationId} = ${channelRepoPointers.publicationId}
+                  and ${repoPublicationFiles.logicalPath} like 'dists/%/%/binary-%/Packages'
+                limit 1
+            ) end`,
+        })
         .from(channelRepoPointers)
         .innerJoin(repoPublications, eq(channelRepoPointers.publicationId, repoPublications.id))
         .where(eq(channelRepoPointers.channelId, channelId))
         .orderBy(channelRepoPointers.format, channelRepoPointers.repoArchKey);
-    return rows.map(({ pointer, publication }) => (
+    return rows.map(({ pointer, publication, aptComponent }) => (
         {
+            aptComponent,
             channelId: pointer.channelId,
             format: pointer.format,
             repoArchKey: pointer.repoArchKey,

@@ -9,7 +9,6 @@ import {
     primaryKey,
     text,
     timestamp,
-    uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
 
@@ -131,51 +130,6 @@ export const jobAttempts = pgTable(
     ],
 );
 
-export const idempotencyRecords = pgTable(
-    "idempotency_records",
-    {
-        id: uuid("id").defaultRandom().primaryKey(),
-        organizationId: uuid("organization_id")
-            .notNull()
-            .references(() => organizations.id, { onDelete: "cascade" }),
-        actorUserId: text("actor_user_id")
-            .notNull()
-            .references(() => user.id, { onDelete: "cascade" }),
-        method: text("method").notNull(),
-        path: text("path").notNull(),
-        key: text("key").notNull(),
-        requestHash: text("request_hash").notNull(),
-        status: text("status").default("processing").notNull(),
-        resourceType: text("resource_type"),
-        resourceId: text("resource_id"),
-        responseStatus: integer("response_status"),
-        responseBody: jsonb("response_body").$type<Record<string, unknown> | null>(),
-        createdAt: timestampColumn("created_at").defaultNow().notNull(),
-        expiresAt: timestampColumn("expires_at").notNull(),
-    },
-    (table) => [
-        uniqueIndex("idempotency_records_scope_key_idx").on(
-            table.organizationId,
-            table.actorUserId,
-            table.method,
-            table.path,
-            table.key,
-        ),
-        index("idempotency_records_expires_idx").on(table.expiresAt),
-        check(
-            "idempotency_records_status",
-            sql`${table.status}
-            IN ('processing', 'completed')`,
-        ),
-        check(
-            "idempotency_records_request_hash_format",
-            sql`${table.requestHash}
-            ~ '^[0-9a-f]{64}$'`,
-        ),
-    ],
-);
-
 export type Job = typeof jobs.$inferSelect;
 export type JobDispatch = typeof jobDispatches.$inferSelect;
 export type JobAttempt = typeof jobAttempts.$inferSelect;
-export type IdempotencyRecord = typeof idempotencyRecords.$inferSelect;

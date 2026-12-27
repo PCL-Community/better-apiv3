@@ -1,13 +1,10 @@
 import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
-import { JobSchema } from "@/modules/jobs/schemas";
 import { ProjectParamsSchema } from "@/modules/projects/schemas";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 
 import {
-    PrepareSparklePauseSchema,
-    PrepareSparkleSchema,
     SparkleArtifactMetadataSchema,
     SparkleArtifactParamsSchema,
     SparkleChannelParamsSchema,
@@ -16,23 +13,15 @@ import {
     SparklePublicationListSchema,
     SparklePublicationParamsSchema,
     SparklePublicationSchema,
-    SubmitSparkleSignaturesSchema,
-    UpsertSparkleArtifactMetadataSchema,
     UpsertSparkleConfigSchema,
 } from "./schemas";
 import {
-    activateSparklePublication,
-    createSparklePausePreparation,
-    createSparklePreparation,
     getSparkleArtifactMetadata,
     getSparkleConfig,
     getSparklePublication,
     getSparklePublicationContent,
     listSparkleChannelPointers,
     listSparklePublications,
-    renewSparklePublication,
-    submitSparkleSignatures,
-    upsertSparkleArtifactMetadata,
     upsertSparkleConfig,
 } from "./service";
 
@@ -98,63 +87,6 @@ const getArtifactMetaRoute = createRoute({
     },
 });
 
-const upsertArtifactMetaRoute = createRoute({
-    method: "put",
-    path: `${sparkleBase}/artifacts/{artifactId}/metadata`,
-    tags,
-    operationId: "upsertSparkleArtifactMetadata",
-    summary: "设置 macOS 产物 Sparkle 元数据",
-    request: {
-        params: SparkleArtifactParamsSchema,
-        body: { content: { "application/json": { schema: UpsertSparkleArtifactMetadataSchema } } },
-    },
-    responses: {
-        200: {
-            description: "已保存的 Sparkle 产物元数据",
-            content: { "application/json": { schema: SparkleArtifactMetadataSchema } },
-        },
-        ...errorResponses,
-    },
-});
-
-const prepareSparkleRoute = createRoute({
-    method: "post",
-    path: `${sparkleBase}/preparations`,
-    tags,
-    operationId: "createSparklePreparation",
-    summary: "触发生成 Sparkle Appcast XML 任务",
-    request: {
-        params: ProjectParamsSchema,
-        body: { content: { "application/json": { schema: PrepareSparkleSchema } } },
-    },
-    responses: {
-        202: {
-            description: "已入队的 Sparkle 生成任务",
-            content: { "application/json": { schema: z.object({ items: z.array(JobSchema) }) } },
-        },
-        ...errorResponses,
-    },
-});
-
-const prepareSparklePauseRoute = createRoute({
-    method: "post",
-    path: `${sparkleBase}/channels/{channelId}/pause-preparations`,
-    tags,
-    operationId: "createSparklePausePreparation",
-    summary: "触发生成 Sparkle 暂停 Feed 任务",
-    request: {
-        params: SparkleChannelParamsSchema,
-        body: { content: { "application/json": { schema: PrepareSparklePauseSchema } } },
-    },
-    responses: {
-        202: {
-            description: "已入队的 Sparkle 暂停生成任务",
-            content: { "application/json": { schema: z.object({ items: z.array(JobSchema) }) } },
-        },
-        ...errorResponses,
-    },
-});
-
 const listPublicationsRoute = createRoute({
     method: "get",
     path: `${sparkleBase}/publications`,
@@ -195,63 +127,12 @@ const getPublicationContentRoute = createRoute({
     path: `${sparkleBase}/publications/{publicationId}/content`,
     tags,
     operationId: "getSparklePublicationContent",
-    summary: "下载待签 Sparkle Appcast XML 原始字节",
+    summary: "下载 Sparkle Appcast XML 原始字节",
     request: { params: SparklePublicationParamsSchema },
     responses: {
         200: {
             description: "Appcast XML 原始字节",
             content: { "application/xml": { schema: z.string() } },
-        },
-        ...errorResponses,
-    },
-});
-
-const submitSignaturesRoute = createRoute({
-    method: "post",
-    path: `${sparkleBase}/publications/{publicationId}/signatures`,
-    tags,
-    operationId: "submitSparkleSignatures",
-    summary: "提交 Sparkle Appcast XML 双签名（ML-DSA-87 + RSA-4096）",
-    request: {
-        params: SparklePublicationParamsSchema,
-        body: { content: { "application/json": { schema: SubmitSparkleSignaturesSchema } } },
-    },
-    responses: {
-        200: {
-            description: "验签后的 Sparkle 发布记录",
-            content: { "application/json": { schema: SparklePublicationSchema } },
-        },
-        ...errorResponses,
-    },
-});
-
-const activatePublicationRoute = createRoute({
-    method: "post",
-    path: `${sparkleBase}/publications/{publicationId}/activate`,
-    tags,
-    operationId: "activateSparklePublication",
-    summary: "原子切换频道 Sparkle 指针",
-    request: { params: SparklePublicationParamsSchema },
-    responses: {
-        200: {
-            description: "已激活的 Sparkle 发布记录",
-            content: { "application/json": { schema: SparklePublicationSchema } },
-        },
-        ...errorResponses,
-    },
-});
-
-const renewPublicationRoute = createRoute({
-    method: "post",
-    path: `${sparkleBase}/publications/{publicationId}/renewals`,
-    tags,
-    operationId: "renewSparklePublication",
-    summary: "创建 Sparkle Appcast 续签候选",
-    request: { params: SparklePublicationParamsSchema },
-    responses: {
-        201: {
-            description: "待签 Sparkle 续签候选",
-            content: { "application/json": { schema: SparklePublicationSchema } },
         },
         ...errorResponses,
     },
@@ -316,53 +197,6 @@ export function createSparkleRoutes() {
         );
     });
 
-    app.openapi(upsertArtifactMetaRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId, artifactId } = c.req.valid("param");
-        return c.json(
-            await upsertSparkleArtifactMetadata(
-                session.user.id,
-                orgId,
-                projectId,
-                artifactId,
-                c.req.valid("json"),
-                c.get("requestId") ?? null,
-            ),
-            200,
-        );
-    });
-
-    app.openapi(prepareSparkleRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId } = c.req.valid("param");
-        return c.json(
-            await createSparklePreparation(
-                session.user.id,
-                orgId,
-                projectId,
-                c.req.valid("json"),
-                c.get("requestId") ?? null,
-            ),
-            202,
-        );
-    });
-
-    app.openapi(prepareSparklePauseRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId, channelId } = c.req.valid("param");
-        return c.json(
-            await createSparklePausePreparation(
-                session.user.id,
-                orgId,
-                projectId,
-                channelId,
-                c.req.valid("json"),
-                c.get("requestId") ?? null,
-            ),
-            202,
-        );
-    });
-
     app.openapi(listPublicationsRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId } = c.req.valid("param");
@@ -423,52 +257,6 @@ export function createSparkleRoutes() {
             }
         ) as never,
     );
-
-    app.openapi(submitSignaturesRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId, publicationId } = c.req.valid("param");
-        return c.json(
-            await submitSparkleSignatures(
-                session.user.id,
-                orgId,
-                projectId,
-                publicationId,
-                c.req.valid("json").signatures,
-                c.get("requestId") ?? null,
-            ),
-            200,
-        );
-    });
-
-    app.openapi(activatePublicationRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId, publicationId } = c.req.valid("param");
-        return c.json(
-            await activateSparklePublication(
-                session.user.id,
-                orgId,
-                projectId,
-                publicationId,
-                c.get("requestId") ?? null,
-            ),
-            200,
-        );
-    });
-
-    app.openapi(renewPublicationRoute, async (c) => {
-        const session = c.get("session");
-        const { orgId, projectId, publicationId } = c.req.valid("param");
-        return c.json(
-            await renewSparklePublication(
-                session.user.id,
-                orgId,
-                projectId,
-                publicationId,
-                c.get("requestId") ?? null,
-            ),
-            201,
-        );
-    });
 
     app.openapi(listPointersRoute, async (c) => {
         const session = c.get("session");

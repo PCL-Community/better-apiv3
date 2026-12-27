@@ -1,78 +1,26 @@
 import { decryptSecret, encryptSecret } from "@/infrastructure/crypto/secrets";
 import { sanitizeRequestId } from "@/infrastructure/http/middleware";
 import { isBlockedHostnameSyntax, isBlockedIpAddress } from "@/infrastructure/http/ssrf";
-import { normalizeLocale } from "@/infrastructure/i18n/locales";
+import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import { verifyManifestSignature } from "@/infrastructure/signing/manifest";
-import {
-    detectArtifactFormat,
-    parseBsdiffHeader,
-    validateArtifactFormat,
-} from "@/infrastructure/storage/formats";
+import { detectArtifactFormat, validateArtifactFormat } from "@/infrastructure/storage/formats";
 import { describe, expect, it } from "vitest";
 import { diffPublicOpenApi } from "../../scripts/check-openapi-compat";
 
 describe("review fixes unit tests", () => {
-    describe("normalizeLocale prototype safety (M2)", () => {
+    describe("normalizeProjectLocale prototype safety (M2)", () => {
         it("rejects Object.prototype property names", () => {
-            expect(normalizeLocale("constructor")).toBeNull();
-            expect(normalizeLocale("__proto__")).toBeNull();
-            expect(normalizeLocale("toString")).toBeNull();
-            expect(normalizeLocale("valueOf")).toBeNull();
-            expect(normalizeLocale("hasOwnProperty")).toBeNull();
+            expect(normalizeProjectLocale("constructor")).toBeNull();
+            expect(normalizeProjectLocale("__proto__")).toBeNull();
+            expect(normalizeProjectLocale("toString")).toBeNull();
+            expect(normalizeProjectLocale("valueOf")).toBeNull();
+            expect(normalizeProjectLocale("hasOwnProperty")).toBeNull();
         });
 
         it("canonicalizes standard locales", () => {
-            expect(normalizeLocale("zh_cn")).toBe("zh-CN");
-            expect(normalizeLocale("en-us")).toBe("en-US");
-            expect(normalizeLocale("zh-Hans")).toBe("zh-CN");
-        });
-    });
-
-    describe("parseBsdiffHeader (H11)", () => {
-        function writeOfft(buf: Uint8Array, offset: number, value: bigint, negative = false): void {
-            let v = value;
-            for (let i = 0; i < 8; i += 1) {
-                buf[offset + i] = Number(v & 0xffn);
-                v >>= 8n;
-            }
-            if (negative) {
-                buf[offset + 7]! |= 0x80;
-            }
-        }
-
-        it("parses valid BSDIFF40 header", () => {
-            const head = new Uint8Array(32);
-            head.set(Buffer.from("BSDIFF40", "ascii"), 0);
-            writeOfft(head, 8, 128n);
-            writeOfft(head, 16, 256n);
-            writeOfft(head, 24, 4096n);
-            expect(parseBsdiffHeader(head)).toEqual({
-                ctrlLen: 128,
-                diffLen: 256,
-                newSize: 4096,
-            });
-        });
-
-        it("rejects truncated, wrong magic, negative, or overflowing headers", () => {
-            expect(parseBsdiffHeader(new Uint8Array(16))).toBeNull();
-
-            const wrongMagic = new Uint8Array(32);
-            wrongMagic.set(Buffer.from("NOTBSDIF", "ascii"), 0);
-            expect(parseBsdiffHeader(wrongMagic)).toBeNull();
-
-            const negative = new Uint8Array(32);
-            negative.set(Buffer.from("BSDIFF40", "ascii"), 0);
-            writeOfft(negative, 8, 10n, true);
-            writeOfft(negative, 16, 10n);
-            writeOfft(negative, 24, 100n);
-            expect(parseBsdiffHeader(negative)).toBeNull();
-
-            const overflow = new Uint8Array(32);
-            overflow.set(Buffer.from("BSDIFF40", "ascii"), 0);
-            writeOfft(overflow, 8, 10n);
-            writeOfft(overflow, 16, 10n);
-            writeOfft(overflow, 24, BigInt(Number.MAX_SAFE_INTEGER) + 10n);
-            expect(parseBsdiffHeader(overflow)).toBeNull();
+            expect(normalizeProjectLocale("zh_cn")).toBe("zh-CN");
+            expect(normalizeProjectLocale("en-us")).toBe("en-US");
+            expect(normalizeProjectLocale("zh-Hans")).toBe("zh-Hans");
         });
     });
 
@@ -177,109 +125,6 @@ describe("review fixes unit tests", () => {
             expect(validateArtifactFormat("tar-gz", "single_file")).not.toBeNull();
             expect(validateArtifactFormat("tar-gz", "zip")).not.toBeNull();
         });
-    });
-
-    describe("clean v1 manifest contract", () => {
-        it(
-            "builds and validates release and pause manifests with camelCase fields and single asset",
-            async () => {
-                const {
-                    ManifestSchema,
-                    PauseManifestSchema,
-                    buildPauseManifest,
-                    buildReleaseManifest,
-                } = await import("@/modules/publishing/manifest");
-
-                const baseSha = "a".repeat(64);
-                const targetSha = "b".repeat(64);
-                const patchSha = "c".repeat(64);
-                const keyId = "d".repeat(64);
-                const now = new Date("2026-05-01T00:00:00.000Z");
-                const expiresAt = new Date("2026-05-31T00:00:00.000Z");
-
-                const built = buildReleaseManifest({
-                    deploymentId: "11111111-1111-4111-8111-111111111111",
-                    deploymentSequence: 1,
-                    publicationSequence: 1,
-                    releaseId: "22222222-2222-4222-8222-222222222222",
-                    releaseVersion: "1.2.3",
-                    releaseVersionCode: 10203,
-                    releaseCreatedAt: now,
-                    channelSlug: "stable",
-                    target: {
-                        platform: "windows",
-                        arch: "x64",
-                        packageFormat: "portable",
-                        delivery: "direct",
-                    },
-                    artifact: {
-                        fileName: "PCL.Launcher.exe",
-                        format: "single_file",
-                        sha256: targetSha,
-                        size: 2048,
-                    },
-                    downloads: ["https://cdn.example.com/PCL.Launcher.exe"],
-                    patches: [
-                        {
-                            name: `${baseSha}_${targetSha}.patch`,
-                            sha256: patchSha,
-                            size: 256,
-                            baseSha256: baseSha,
-                            targetSha256: targetSha,
-                            urls: ["https://cdn.example.com/patches/a_b.patch"],
-                        },
-                    ],
-                    keys: [
-                        { scheme: "ml-dsa-87", keyId },
-                        { scheme: "rsa-4096", keyId },
-                    ],
-                    expiresAt,
-                    changelog: "Release notes",
-                    preparedAt: now,
-                });
-
-                expect(built.json.schemaVersion).toBe(1);
-                expect(built.json.target.packageFormat).toBe("portable");
-                expect(built.json.asset.fileName).toBe("PCL.Launcher.exe");
-                expect(built.json.asset.releasedAt).toBe(now.toISOString());
-                expect(built.json.asset.patches).toHaveLength(1);
-                expect(built.json.asset.patches[0]?.urls).toEqual([
-                    "https://cdn.example.com/patches/a_b.patch",
-                ]);
-                expect("patchBaseUrl" in built.json).toBe(false);
-                expect("assets" in built.json).toBe(false);
-
-                // Reject patch whose name does not match baseSha256_targetSha256.patch
-                const badPatch = structuredClone(built.json);
-                badPatch.asset.patches[0]!.name = `${"f".repeat(64)}_${targetSha}.patch`;
-                expect(ManifestSchema.safeParse(badPatch).success).toBe(false);
-
-                const paused = buildPauseManifest({
-                    deploymentId: "33333333-3333-4333-8333-333333333333",
-                    deploymentSequence: 2,
-                    publicationSequence: 2,
-                    channelSlug: "stable",
-                    target: {
-                        platform: "macos",
-                        arch: "arm64",
-                        packageFormat: "macos-app",
-                    },
-                    keys: [
-                        { scheme: "ml-dsa-87", keyId },
-                        { scheme: "rsa-4096", keyId },
-                    ],
-                    expiresAt,
-                    preparedAt: now,
-                });
-                const parsedPause = PauseManifestSchema.parse(
-                    JSON.parse(new TextDecoder().decode(paused.bytes)),
-                );
-                expect(parsedPause.schemaVersion).toBe(1);
-                expect(parsedPause.paused).toBe(true);
-                expect(parsedPause.target.packageFormat).toBe("macos-app");
-                expect(parsedPause.asset).toBeNull();
-            },
-        );
     });
 
     describe("diffPublicOpenApi (M11)", () => {

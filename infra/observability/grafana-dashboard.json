@@ -71,7 +71,7 @@
         {
             "id": 4,
             "type": "stat",
-            "title": "Minimum Manifest Expiry Remaining (Hours)",
+            "title": "Minimum Time Until Channel Head Expiry (Hours)",
             "gridPos": {
                 "h": 8,
                 "w": 12,
@@ -80,7 +80,7 @@
             },
             "targets": [
                 {
-                    "expr": "min(apiv3_manifest_seconds_until_expiry) / 3600",
+                    "expr": "min(apiv3_channel_head_seconds_until_expiry) / 3600",
                     "legendFormat": "min hours"
                 }
             ]

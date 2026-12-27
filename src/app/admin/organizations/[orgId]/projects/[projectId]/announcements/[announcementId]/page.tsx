@@ -26,13 +26,12 @@ export default async function AnnouncementPage(
         searchParams,
     }: {
         params: Promise<{ orgId: string; projectId: string; announcementId: string }>;
-        searchParams: Promise<{ created?: string }>;
+        searchParams: Promise<{ locale?: string }>;
     },
 ) {
-    const [{ orgId, projectId, announcementId }, query, session, t, tOrgs, tProjects] =
+    const [{ orgId, projectId, announcementId }, session, t, tOrgs, tProjects] =
         await Promise.all([
             params,
-            searchParams,
             requireServerSession(),
             getTranslations("Announcements"),
             getTranslations("Orgs"),
@@ -63,6 +62,7 @@ export default async function AnnouncementPage(
         notFound();
     }
 
+    const { locale } = await searchParams;
     const defaultTitle = announcement.translations.find(
         (translation) => translation.locale === project.defaultLocale,
     )?.title;
@@ -88,13 +88,16 @@ export default async function AnnouncementPage(
             title={t("editorTitle")}
         >
             <AnnouncementEditor
+                key={locale}
+                initialLocale={locale && project.supportedLocales.includes(locale)
+                    ? locale
+                    : project.defaultLocale}
                 organizationId={orgId}
                 projectId={projectId}
                 defaultLocale={project.defaultLocale}
                 supportedLocales={project.supportedLocales}
                 availableChannels={channels.map((channel) => channel.slug)}
                 initialAnnouncement={announcement}
-                createdNew={query.created === "1"}
                 canEdit={role !== "viewer"}
                 canPublish={role === "maintainer" || role === "owner"}
                 canArchive={role === "maintainer" || role === "owner"}

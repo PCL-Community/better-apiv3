@@ -1,25 +1,24 @@
 # better-apiv3
 
-A multi-organization release distribution, signed update manifest, and operations management
-platform built with Next.js, Hono, PostgreSQL, Redis, and S3-compatible object storage.
+A platform for distributing releases and managing signed update channels across organizations. It
+uses Next.js, Hono, PostgreSQL, Redis, and S3-compatible object storage.
 
 ## Overview
 
 `better-apiv3` provides a GitHub Primer-based administration console and a versioned HTTP API for
-managing software projects, build targets, release artifacts, binary delta patches, storage mirrors,
-multilingual announcements, lobby status services, and cryptographically signed update channels.
+managing software projects, build targets, release artifacts, package repositories, storage mirrors,
+Sparkle feeds, multilingual announcements, and lobby status services.
 
 ### Key Capabilities
 
 - **Multi-Organization RBAC**: GitHub OAuth sign-in (PKCE S256) via Better Auth with explicit
   organization membership, GitHub organization/team/user access rules, four role tiers (`viewer`,
   `editor`, `maintainer`, `owner`), and full audit logging.
-- **Release & Artifact Pipeline**: Presigned S3 multipart uploads, background SHA-256 verification
-  and promotion, persistent BullMQ jobs with SSE progress streaming, and `bsdiff` delta patch
-  verification/generation.
-- **Dual-Signed Update Manifests**: Offline signing workflow requiring independent **ML-DSA-87**
-  (post-quantum) and **RSA-4096** (PSS-SHA512) signatures per publication, with channel deployment,
-  withdrawal, pause manifests, and manifest renewal.
+- **Release pipeline**: Build on a protected GitHub branch, verify OIDC-bound artifacts, sign
+  updates and deliver to configured destinations from the release editor. Nightly channels follow
+  new commits automatically.
+- **Dual-signed channels**: Independent ML-DSA-87 and RSA-4096 signers verify and sign channel
+  heads. Each head points to an immutable release index.
 - **Mirror Synchronization**: Automated artifact replication to FTPS/SFTP and HTTP/HTTPS mirrors
   with AES-256-GCM encrypted credentials, readback verification, priority-based routing, and
   required-mirror release gating.
@@ -30,12 +29,12 @@ multilingual announcements, lobby status services, and cryptographically signed 
 
 ## Tech Stack
 
-- **Web & Admin UI**: Next.js 16.5 (App Router), React 19, TypeScript 5.9, Primer
-  React & Primer Primitives
+- **Web & Admin UI**: Next.js 16.5 (App Router), React 19, TypeScript 5.9, Primer React & Primer
+  Primitives
 - **API & Validation**: Hono 4, `@hono/zod-openapi`, Zod 4, Scalar API Reference (OpenAPI 3.1)
 - **Data & Queue**: PostgreSQL 18, Drizzle ORM, Redis, BullMQ
 - **Storage & Cryptography**: S3-compatible object storage (SeaweedFS / MinIO / AWS S3), Node.js 24
-  native `crypto` (ML-DSA-87 & RSA-4096), `bsdiff` / `bspatch`
+  native `crypto` (ML-DSA-87 & RSA-4096)
 - **Auth & Observability**: Better Auth 1.7 (GitHub OAuth), pino structured logging, Prometheus
   metrics
 - **Quality Assurance**: Vitest (unit & integration), Playwright (end-to-end), ESLint, GitHub
@@ -48,10 +47,44 @@ multilingual announcements, lobby status services, and cryptographically signed 
 - **Podman** and `podman-compose` (or Docker Compose) for local infrastructure
 - **GitHub OAuth App** with callback URL `http://localhost:3000/api/auth/callback/github` and scopes
   `read:user`, `user:email`, `read:org`
-- **`bsdiff` and `bspatch`** available on `PATH` (or configured via `BSDIFF_PATH` and
-  `BSPATCH_PATH`)
 
 ## Local Development
+
+### Browse the local demo
+
+On Linux with Node.js 24+, Bun and local Podman, run these commands from the repository root. Skip
+the install if the project's dependencies are already up to date.
+
+```bash
+bun install --frozen-lockfile
+bun run demo
+```
+
+Open the [project overview](http://127.0.0.1:3468/preview) once the URL appears in the terminal. The
+first run builds a separate Next.js image and seeds the demo. No GitHub login, local database or
+`.env.local` configuration is needed. Podman downloads missing base images on the first run.
+
+- [Repository setup guide](http://127.0.0.1:3468/preview?guide=1)
+- [Simulated GitHub installation](http://127.0.0.1:3468/preview?github=1)
+- [Connected repository](http://127.0.0.1:3468/preview?github=1&linked=1)
+
+Select `pcl-preview/toolkit` and `main` to try importing. The `pcl-preview/without-config`
+repository demonstrates a missing build descriptor. Reopen the overview to renew a demo session.
+
+Press `Ctrl+C` to cancel a build or stop the demo. Once the demo is running, you can also stop it
+with `bun run demo --stop` from a second terminal. Run `bun run demo`
+again to resume. The launcher reuses the image until the source or lockfile changes. Run
+`bun run demo --rebuild` to rebuild without the layer cache after local dependency changes.
+
+The Podman volumes `better-apiv3-demo-postgres` and `better-apiv3-demo-assets`
+preserve edits and sample files across restarts. Keep the corresponding Podman secrets
+`better-apiv3-demo-password` and `better-apiv3-demo-mirror` with the volumes.
+
+Only the web gateway listens on the host, at `127.0.0.1:3468`. The app, PostgreSQL and Redis share
+an isolated network namespace without external networking. GitHub responses are simulated. Package
+downloads show a notice. The release worker stays off. The API reference pages load Scalar from
+jsDelivr in the browser. Anyone with access to the loopback port can open the sample owner account,
+so use fictitious data and keep the port local.
 
 ### Run the full stack with Compose
 
@@ -65,7 +98,7 @@ curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://localhost:3000/v
 ```
 
 The `app` profile uses the same local volumes as `bun run infra:up`. The one-time `setup` service
-applies migrations and configures the storage buckets before Web and Worker start. On Podman,
+applies migrations and initializes the storage bucket before Web and Worker start. On Podman,
 replace `docker compose` with `podman-compose`.
 
 After signing in at [http://localhost:3000/login](http://localhost:3000/login), create the first
@@ -89,7 +122,7 @@ cp .env.example .env.local
 # Populate BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
 # BOOTSTRAP_OWNER_GITHUB_ID, MIRROR_CREDENTIAL_KEY, and S3_PUBLIC_BASE_URL
 
-# 3. Install dependencies, apply database migrations, and initialize S3 buckets/CORS
+# 3. Install dependencies, apply database migrations, and initialize the S3 bucket
 bun install
 bun run db:migrate
 bun run storage:init
@@ -124,7 +157,7 @@ Production container definitions and operational assets are included in the repo
   separated from `apiv3_migrator`)
 - **Observability**: `infra/observability/` (Prometheus scrape/alert rules and Grafana dashboards)
 
-The production web server uses one Node.js process and one port. Run `bun run build`then
+The production web server uses one Node.js process and one port. Run `bun run build` then
 `bun run start` to use the same entry point as the web image. Hono handles canonical `GET` and
 `HEAD` requests under `/v3/` directly. Next.js handles the admin UI, authentication, writes and
 other requests. Development uses the Next.js route handler for all public API calls.
@@ -135,64 +168,36 @@ See [load testing](tests/load/README.md) for the 300-user public read scenario.
 
 Detailed procedures live under `docs/runbooks/`:
 
-| Runbook                                                                    | Scope                                                                      |
-|----------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| [Deployment & Rollback](docs/runbooks/deployment.md)                       | Pre-deploy checks, migrations, rolling upgrades, smoke tests, and rollback |
-| [Signing & Key Rotation](docs/runbooks/signing-and-key-rotation.md)        | Offline ML-DSA-87 / RSA-4096 key lifecycle and rotation                    |
-| [Manifest Renewal](docs/runbooks/manifest-renewal.md)                      | Re-signing expiring channel manifests without re-uploading artifacts       |
-| [Mirror Troubleshooting](docs/runbooks/mirror-troubleshooting.md)          | Diagnosing mirror sync failures, readback mismatches, and retries          |
-| [Withdrawal & Incident Response](docs/runbooks/withdrawal-and-incident.md) | Emergency deployment withdrawal and pause manifests                        |
-| [Backup & PITR](docs/runbooks/backup-and-pitr.md)                          | PostgreSQL backup, point-in-time recovery, and verification drills         |
+| Runbook                                                               | Scope                                                                      |
+|-----------------------------------------------------------------------|----------------------------------------------------------------------------|
+| [Deployment & Rollback](docs/runbooks/deployment.md)                  | Pre-deploy checks, migrations, rolling upgrades, smoke tests, and rollback |
+| [Signing & Key Rotation](docs/runbooks/signing-and-key-rotation.md)   | Offline ML-DSA-87 / RSA-4096 key lifecycle and rotation                    |
+| [Channel Renewal](docs/runbooks/manifest-renewal.md)                  | Renewing a signed channel head while keeping its release index             |
+| [Mirror Troubleshooting](docs/runbooks/mirror-troubleshooting.md)     | Diagnosing mirror sync failures, readback mismatches, and retries          |
+| [Pause & Incident Response](docs/runbooks/withdrawal-and-incident.md) | Pausing updates and checking external distribution                         |
+| [Backup & PITR](docs/runbooks/backup-and-pitr.md)                     | PostgreSQL backup, point-in-time recovery, and verification drills         |
 
 ## API & Documentation
 
-| Endpoint                                             | Access        | Description                                                         |
-|------------------------------------------------------|---------------|---------------------------------------------------------------------|
-| `GET /v3/health`                                     | Public        | Liveness check                                                      |
-| `GET /v3/ready`                                      | Public        | Readiness check (PostgreSQL, Redis, S3)                             |
-| `GET /v3/openapi.json` / `/docs`                     | Public        | Public OpenAPI 3.1 spec & Scalar UI                                 |
-| `GET /api/v3/openapi.json` / `/admin/docs`           | Authenticated | Admin OpenAPI 3.1 spec & Scalar UI                                  |
-| `GET /api/internal/metrics`                          | Bearer Token  | Prometheus metrics (`INTERNAL_METRICS_TOKEN`)                       |
-| `GET /v3/{org}/{project}/updates/{channel}`          | Public        | Active signed manifest for a channel/target                         |
-| `GET /v3/{org}/{project}/manifests/{sha256}.json`    | Public        | Immutable content-addressed manifest (`.mldsa` / `.rsa` signatures) |
-| `GET /v3/{org}/{project}/releases/{releaseId}/notes` | Public        | Localized release notes (`?locale=...`)                             |
+| Endpoint                                             | Access        | Description                                   |
+|------------------------------------------------------|---------------|-----------------------------------------------|
+| `GET /v3/health`                                     | Public        | Liveness check                                |
+| `GET /v3/ready`                                      | Public        | Readiness check (PostgreSQL, Redis, S3)       |
+| `GET /v3/openapi.json` / `/docs`                     | Public        | Public OpenAPI 3.1 spec & Scalar UI           |
+| `GET /api/v3/openapi.json` / `/admin/docs`           | Authenticated | Admin OpenAPI 3.1 spec & Scalar UI            |
+| `GET /api/internal/metrics`                          | Bearer Token  | Prometheus metrics (`INTERNAL_METRICS_TOKEN`) |
+| `GET /v3/{org}/{project}/channels/{channel}/head`    | Public        | Signed channel head                           |
+| `GET /v3/{org}/{project}/indexes/{sha256}.json`      | Public        | Content-addressed release index               |
+| `GET /v3/{org}/{project}/releases/{releaseId}/notes` | Public        | Localized release notes (`?locale=...`)       |
 
 All Admin API errors follow RFC 9457 (`application/problem+json`) with machine-readable `code` and
 `requestId` fields.
 
-## Manifest Signing Workflow
+## Publishing releases
 
-Private signing keys never enter the server. The platform stores only registered public keys and
-verifies uploaded signatures before allowing deployment:
-
-1. Register active **ML-DSA-87** and **RSA-4096** public keys under **Project Settings -> Signing
-   Keys**.
-2. Upload and verify artifacts for all direct-delivery targets on a release.
-3. Create a release preparation for the target channel to generate candidate manifests.
-4. Download each candidate manifest and sign the exact bytes offline with both private keys.
-5. Submit both signatures for server-side verification, then deploy once required mirrors are ready.
-
-```bash
-# Generate offline key pairs
-bun run signing-key:generate -- --scheme ml-dsa-87 --out-dir ./ml
-bun run signing-key:generate -- --scheme rsa-4096 --out-dir ./rsa
-
-# Sign a downloaded manifest
-bun run sign:manifest -- \
-  --manifest ./manifest.json \
-  --scheme ml-dsa-87 \
-  --key ./ml/ml-dsa-87.private.pem \
-  --out ./manifest.json.mldsa
-
-bun run sign:manifest -- \
-  --manifest ./manifest.json \
-  --scheme rsa-4096 \
-  --key ./rsa/rsa-4096.private.pem \
-  --out ./manifest.json.rsa
-```
-
-The ML-DSA-87 signing context is fixed to `apiv3-manifest-v1`; RSA-4096 uses RSA-PSS with SHA-512
-and a 64-byte salt. Never commit private keys to version control.
+Follow the [automated publishing runbook](docs/runbooks/automated-publishing.md) to connect a
+repository, register signing policies and configure distribution. Package repositories and
+standalone Sparkle feeds use the [distribution signer](docs/runbooks/distribution-signer.md).
 
 ## Security & Access Control
 
@@ -224,12 +229,12 @@ and a 64-byte salt. Never commit private keys to version control.
 | `bun run e2e`                                    | Run Playwright end-to-end tests                           |
 | `bun run db:generate` / `db:migrate`             | Generate or apply Drizzle SQL migrations                  |
 | `bun run db:reset-test`                          | Reset and migrate the test database (`TEST_DATABASE_URL`) |
-| `bun run storage:init`                           | Initialize S3 buckets and CORS rules                      |
+| `bun run storage:init`                           | Initialize the S3 bucket                                  |
 | `bun run bootstrap:owner`                        | Create an organization and assign its initial owner       |
 | `bun run openapi:export`                         | Export `openapi/public.json` and `openapi/admin.json`     |
 | `bun run openapi:check` / `openapi:compat`       | Validate exported specs and check backward compatibility  |
 | `bun run verify:consistency`                     | Verify database and object storage consistency            |
-| `bun run signing-key:generate` / `sign:manifest` | Offline key generation and manifest signing utilities     |
+| `bun run signing-key:generate`                   | Offline key generation                                    |
 | `bun run infra:up` / `infra:down` / `infra:logs` | Manage local Podman infrastructure services               |
 
 ## Testing
@@ -242,9 +247,9 @@ bun run test
 bun run e2e
 ```
 
-S3-backed publishing and release artifact tests additionally require Redis, SeaweedFS/MinIO,
-`S3_PUBLIC_BASE_URL`, and `bsdiff`/`bspatch`. Integration tests automatically skip S3-dependent
-publishing suites when `S3_ENDPOINT` is unset.
+S3-backed publishing and release artifact tests additionally require Redis, SeaweedFS or MinIO, and
+`S3_PUBLIC_BASE_URL`. Integration tests automatically skip S3-dependent publishing suites when
+`S3_ENDPOINT` is unset.
 
 ## Repository Layout
 

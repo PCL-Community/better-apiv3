@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
 
 import {
+    addChannel,
     addMember,
-    addTarget,
     createOrganization,
     createProject,
     createUser,
@@ -12,6 +12,7 @@ import {
 
 const ORG_ID = "33333333-3333-4333-8333-333333333333";
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444";
+const CHANNEL = "ddddddee-dddd-4ddd-8ddd-dddddddddddd";
 const OWNER = "release_owner";
 const VIEWER = "release_viewer";
 const ownerSession = makeSession({ userId: OWNER });
@@ -29,21 +30,11 @@ async function seed() {
         slug: "release-project",
         name: "Release Project",
     });
-    await addTarget({
+    await addChannel({
         organizationId: ORG_ID,
         projectId: PROJECT_ID,
-        platform: "windows",
-        arch: "x64",
-        packageFormat: "portable",
-        delivery: "direct",
-    });
-    await addTarget({
-        organizationId: ORG_ID,
-        projectId: PROJECT_ID,
-        platform: "linux",
-        arch: "x64",
-        packageFormat: "deb",
-        delivery: "package_repo",
+        slug: "stable",
+        id: CHANNEL,
     });
     return project;
 }
@@ -54,140 +45,76 @@ describe("releases API", () => {
         await seed();
     });
 
-    it("creates a release and rejects duplicate version codes", async () => {
-        const app = createTestAdminApp(ownerSession);
-        const response = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({ version: "1.0.0", versionCode: 100 }),
-            },
-        );
-        expect(response.status).toBe(201);
-        const release = (
-            await response.json()
-        ) as { id: string; version: string };
-        expect(release.version).toBe("1.0.0");
+    const path = "/api/v3/organizations/" + ORG_ID + "/projects/" + PROJECT_ID
+                 + "/automation/drafts";
+    const draft = { version: "2.15.2", channelId: CHANNEL, translations: { "zh-CN": "第一版" } };
 
-        const duplicate = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({ version: "1.0.1", versionCode: 100 }),
-            },
-        );
-        expect(duplicate.status).toBe(409);
-    });
+    function save(body: unknown, session = ownerSession) {
+        return createTestAdminApp(session).request(path, {
+            method: "POST",
+            headers: jsonHeaders,
+            body: JSON.stringify(body),
+        });
+    }
 
-    it("allows viewers to read but not create releases", async () => {
-        const app = createTestAdminApp(viewerSession);
-        const list = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-        );
-        expect(list.status).toBe(200);
-        const create = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({ version: "1.0.0", versionCode: 100 }),
-            },
-        );
-        expect(create.status).toBe(403);
-    });
-
-    it("rejects artifacts for package_repo targets", async () => {
-        const app = createTestAdminApp(ownerSession);
-        const created = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({ version: "1.0.0", versionCode: 100 }),
-            },
-        );
-        const release = (
+    it("uses optimistic revisions for drafts without consuming a version number", async () => {
+        const created = await save(draft);
+        expect(created.status).toBe(200);
+        const { id, revision } = (
             await created.json()
-        ) as { id: string };
-        const targets = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/targets`,
-        );
-        const targetBody = (
-            await targets.json()
-        ) as {
-            items: Array<{ id: string; delivery: string }>;
-        };
-        const repoTarget = targetBody.items.find((target) => target.delivery === "package_repo");
-        expect(repoTarget).toBeTruthy();
-        const response = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases/${release.id}/artifacts`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({
-                    targetId: repoTarget!.id,
-                    fileName: "app.deb",
-                    size: 1024,
-                    sha256: "a".repeat(64),
-                    format: "single_file",
-                }),
-            },
-        );
-        expect(response.status).toBe(400);
+        ) as { id: string; revision: number };
+        const changed = await save({ ...draft, id, revision, translations: { "zh-CN": "第二版" } });
+        expect(await changed.json()).toMatchObject({ id, revision: 2 });
         expect((
-            (
-                await response.json()
-            ) as { code: string }
-        ).code).toBe(
-            "TARGET_DELIVERY_NOT_DIRECT",
+            await save({ ...draft, id, revision })
+        ).status).toBe(409);
+        const list = await createTestAdminApp(ownerSession).request(
+            "/api/v3/organizations/" + ORG_ID + "/projects/" + PROJECT_ID + "/releases",
         );
+        expect(await list.json()).toMatchObject({ items: [] });
+        expect(
+            (
+                await createTestAdminApp(ownerSession).request(path + "/" + id + "?revision=1", {
+                    method: "DELETE",
+                    headers: jsonHeaders,
+                })
+            ).status,
+        ).toBe(409);
+    });
+    it("keeps draft translations while a language is removed and later restored", async () => {
+        const settings = `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
+        const locales = async (supportedLocales: string[]) => {
+            const result = await createTestAdminApp(ownerSession).request(settings, {
+                method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ supportedLocales }),
+            });
+            expect(result.status).toBe(200);
+        };
+        await locales(["zh-CN", "en-US"]);
+        const created = await save({
+            ...draft,
+            translations: { ...draft.translations, "en-US": "First" },
+        });
+        const { id, revision } = await created.json() as { id: string; revision: number };
+        await locales(["zh-CN"]);
+        const saved = await save({ ...draft, id, revision, translations: { "zh-CN": "第二版" } });
+        expect(await saved.json()).toMatchObject({
+            revision: 2, translations: { "zh-CN": "第二版", "en-US": "First" },
+        });
+        await locales(["zh-CN", "en-US"]);
+        expect((
+            await save({ ...draft, id, revision: 2, locales: ["zh-CN"] })
+        ).status).toBe(400);
+        const { draftsFor } = await import("@/modules/automation/drafts");
+        const [restored] = await draftsFor(PROJECT_ID, id);
+        expect(restored?.translations["en-US"]).toBe("First");
     });
 
-    it("declares a direct artifact with a valid format", async () => {
-        const app = createTestAdminApp(ownerSession);
-        const created = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({ version: "1.0.0", versionCode: 100 }),
-            },
-        );
-        const release = (
-            await created.json()
-        ) as { id: string };
-        const targets = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/targets`,
-        );
-        const targetBody = (
-            await targets.json()
-        ) as {
-            items: Array<{ id: string; delivery: string }>;
-        };
-        const directTarget = targetBody.items.find((target) => target.delivery === "direct");
-        const response = await app.request(
-            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases/${release.id}/artifacts`,
-            {
-                method: "POST",
-                headers: jsonHeaders,
-                body: JSON.stringify({
-                    targetId: directTarget!.id,
-                    fileName: "app.exe",
-                    size: 1024,
-                    sha256: "b".repeat(64),
-                    format: "single_file",
-                }),
-            },
-        );
-        expect(response.status).toBe(201);
-        const detail = (
-            await response.json()
-        ) as {
-            artifacts: Array<{ state: string; target: { packageFormat: string } }>;
-        };
-        expect(detail.artifacts[0]?.state).toBe("pending_upload");
-        expect(detail.artifacts[0]?.target.packageFormat).toBe("portable");
+    it("limits draft languages and disallows viewer edits", async () => {
+        expect((
+            await save(draft, viewerSession)
+        ).status).toBe(403);
+        expect((
+            await save({ ...draft, translations: { fr: "..." } })
+        ).status).toBe(400);
     });
 });

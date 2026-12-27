@@ -185,11 +185,11 @@ export type MetricsRegistry = {
     httpRequestDurationSeconds: HistogramMetric;
     publicCacheRequestsTotal: CounterMetric;
     signatureVerificationsTotal: CounterMetric;
-    manifestSecondsUntilExpiry: GaugeMetric;
+    channelHeadSecondsUntilExpiry: GaugeMetric;
+    channelHeadRenewalWindowSeconds: GaugeMetric;
     sparkleSecondsUntilExpiry: GaugeMetric;
     repoSecondsUntilExpiry: GaugeMetric;
     repoBuildDurationSeconds: HistogramMetric;
-    deltaPatchRatio: HistogramMetric;
     mirrorSyncDurationSeconds: HistogramMetric;
     mirrorSyncTotal: CounterMetric;
     jobsProcessedTotal: CounterMetric;
@@ -197,7 +197,6 @@ export type MetricsRegistry = {
     jobsQueueDepth: GaugeMetric;
     workerLastDispatchTimestampSeconds: GaugeMetric;
     i18nFallbacksTotal: CounterMetric;
-    uploadSessionsCreatedTotal: CounterMetric;
     sseActiveConnections: GaugeMetric;
     rateLimitRejectionsTotal: CounterMetric;
     dbPoolConnections: GaugeMetric;
@@ -225,11 +224,15 @@ function createMetricsRegistry(): MetricsRegistry {
     );
     const signatureVerificationsTotal = new CounterMetric(
         "apiv3_signature_verifications_total",
-        "Manifest signature verification outcomes",
+        "Repository and Sparkle signature verification outcomes",
     );
-    const manifestSecondsUntilExpiry = new GaugeMetric(
-        "apiv3_manifest_seconds_until_expiry",
-        "Seconds remaining before active channel manifest expires",
+    const channelHeadSecondsUntilExpiry = new GaugeMetric(
+        "apiv3_channel_head_seconds_until_expiry",
+        "Seconds remaining before the public signed channel head expires",
+    );
+    const channelHeadRenewalWindowSeconds = new GaugeMetric(
+        "apiv3_channel_head_renewal_window_seconds",
+        "Configured lead time for renewing the signed channel head in seconds",
     );
     const sparkleSecondsUntilExpiry = new GaugeMetric(
         "apiv3_sparkle_seconds_until_expiry",
@@ -243,11 +246,6 @@ function createMetricsRegistry(): MetricsRegistry {
         "apiv3_repo_build_duration_seconds",
         "Duration of APT/RPM repository snapshot generation in seconds",
         [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 15, 60],
-    );
-    const deltaPatchRatio = new HistogramMetric(
-        "apiv3_delta_patch_ratio",
-        "Ratio of generated bsdiff patch size to full artifact size",
-        [0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 1.0],
     );
     const mirrorSyncDurationSeconds = new HistogramMetric(
         "apiv3_mirror_sync_duration_seconds",
@@ -279,10 +277,6 @@ function createMetricsRegistry(): MetricsRegistry {
         "apiv3_i18n_fallbacks_total",
         "Total localized content fallback occurrences",
     );
-    const uploadSessionsCreatedTotal = new CounterMetric(
-        "apiv3_upload_sessions_created_total",
-        "Total upload sessions created",
-    );
     const sseActiveConnections = new GaugeMetric(
         "apiv3_sse_active_connections",
         "Number of active SSE job event streams",
@@ -301,11 +295,11 @@ function createMetricsRegistry(): MetricsRegistry {
         httpRequestDurationSeconds,
         publicCacheRequestsTotal,
         signatureVerificationsTotal,
-        manifestSecondsUntilExpiry,
+        channelHeadSecondsUntilExpiry,
+        channelHeadRenewalWindowSeconds,
         sparkleSecondsUntilExpiry,
         repoSecondsUntilExpiry,
         repoBuildDurationSeconds,
-        deltaPatchRatio,
         mirrorSyncDurationSeconds,
         mirrorSyncTotal,
         jobsProcessedTotal,
@@ -313,7 +307,6 @@ function createMetricsRegistry(): MetricsRegistry {
         jobsQueueDepth,
         workerLastDispatchTimestampSeconds,
         i18nFallbacksTotal,
-        uploadSessionsCreatedTotal,
         sseActiveConnections,
         rateLimitRejectionsTotal,
         dbPoolConnections,
@@ -324,11 +317,11 @@ function createMetricsRegistry(): MetricsRegistry {
         httpRequestDurationSeconds,
         publicCacheRequestsTotal,
         signatureVerificationsTotal,
-        manifestSecondsUntilExpiry,
+        channelHeadSecondsUntilExpiry,
+        channelHeadRenewalWindowSeconds,
         sparkleSecondsUntilExpiry,
         repoSecondsUntilExpiry,
         repoBuildDurationSeconds,
-        deltaPatchRatio,
         mirrorSyncDurationSeconds,
         mirrorSyncTotal,
         jobsProcessedTotal,
@@ -336,7 +329,6 @@ function createMetricsRegistry(): MetricsRegistry {
         jobsQueueDepth,
         workerLastDispatchTimestampSeconds,
         i18nFallbacksTotal,
-        uploadSessionsCreatedTotal,
         sseActiveConnections,
         rateLimitRejectionsTotal,
         dbPoolConnections,
@@ -360,11 +352,11 @@ function createMetricsRegistry(): MetricsRegistry {
             httpRequestDurationSeconds.reset();
             publicCacheRequestsTotal.reset();
             signatureVerificationsTotal.reset();
-            manifestSecondsUntilExpiry.clear();
+            channelHeadSecondsUntilExpiry.clear();
+            channelHeadRenewalWindowSeconds.clear();
             sparkleSecondsUntilExpiry.clear();
             repoSecondsUntilExpiry.clear();
             repoBuildDurationSeconds.reset();
-            deltaPatchRatio.reset();
             mirrorSyncDurationSeconds.reset();
             mirrorSyncTotal.reset();
             jobsProcessedTotal.reset();
@@ -372,7 +364,6 @@ function createMetricsRegistry(): MetricsRegistry {
             jobsQueueDepth.clear();
             workerLastDispatchTimestampSeconds.clear();
             i18nFallbacksTotal.reset();
-            uploadSessionsCreatedTotal.reset();
             sseActiveConnections.clear();
             rateLimitRejectionsTotal.reset();
             dbPoolConnections.clear();

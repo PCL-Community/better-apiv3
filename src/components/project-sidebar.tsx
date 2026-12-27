@@ -4,13 +4,10 @@ import {
     BroadcastIcon,
     DatabaseIcon,
     GearIcon,
-    GitBranchIcon,
     HomeIcon,
-    KeyIcon,
     MegaphoneIcon,
     PackageIcon,
     ServerIcon,
-    TagIcon,
     ThreeBarsIcon,
     ZapIcon,
 } from "@primer/octicons-react";
@@ -19,103 +16,72 @@ import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
-type ProjectNavKey =
-    | "overview"
-    | "targets"
-    | "channels"
-    | "releases"
-    | "sparkle"
-    | "repositories"
-    | "mirrors"
-    | "announcements"
-    | "lobby"
-    | "projectSettings"
-    | "signingKeys";
-
-type NavItem = {
-    slug: string;
-    key: ProjectNavKey;
-    icon: React.ComponentType;
-    nested: boolean;
-};
-
-const overviewItems: NavItem[] = [
-    { slug: "", key: "overview", icon: HomeIcon, nested: false },
-];
-
-const deliveryItems: NavItem[] = [
-    { slug: "targets", key: "targets", icon: TagIcon, nested: false },
-    { slug: "channels", key: "channels", icon: GitBranchIcon, nested: true },
-    { slug: "releases", key: "releases", icon: PackageIcon, nested: true },
-    { slug: "sparkle", key: "sparkle", icon: ZapIcon, nested: false },
-    { slug: "repositories", key: "repositories", icon: ServerIcon, nested: false },
-    { slug: "mirrors", key: "mirrors", icon: DatabaseIcon, nested: false },
-];
-
-const operationsItems: NavItem[] = [
-    { slug: "announcements", key: "announcements", icon: MegaphoneIcon, nested: true },
-    { slug: "lobby", key: "lobby", icon: BroadcastIcon, nested: true },
-];
-
-const settingsItems: NavItem[] = [
-    { slug: "settings", key: "projectSettings", icon: GearIcon, nested: false },
-    { slug: "settings/signing-keys", key: "signingKeys", icon: KeyIcon, nested: true },
-];
-
-export function ProjectNavList(
-    {
-        organizationId,
-        projectId,
-        onNavigate,
-    }: {
-        organizationId: string;
-        projectId: string;
-        onNavigate?: () => void;
-    },
-) {
+export function ProjectNavList({
+                                   organizationId, projectId, onNavigate,
+                               }: {
+    organizationId: string;
+    projectId: string;
+    onNavigate?: () => void;
+}) {
     const pathname = usePathname();
     const t = useTranslations("Nav");
-    const base = `/admin/organizations/${organizationId}/projects/${projectId}`;
+    const base = "/admin/organizations/" + organizationId + "/projects/" + projectId;
 
-    function renderGroup(items: NavItem[]) {
-        return items.map((item) => {
-            const href = item.slug
-                ? `${base}/${item.slug}`
-                : base;
-            const active =
-                item.slug === ""
-                    ? pathname === base
-                    : item.nested
-                        ? pathname === href || pathname.startsWith(`${href}/`)
-                        : pathname === href;
-            const Icon = item.icon;
-            return (
-                <NavList.Item
-                    key={item.slug}
-                    href={href}
-                    aria-current={active
-                        ? "page"
-                        : undefined}
-                    onClick={onNavigate}
-                >
-                    <NavList.LeadingVisual>
-                        <Icon/>
-                    </NavList.LeadingVisual>
-                    {t(item.key)}
-                </NavList.Item>
-            );
-        });
+    function item(slug: string, title: string, Icon?: React.ComponentType, nested = true) {
+        const href = slug
+            ? base + "/" + slug
+            : base;
+        const active = pathname === href || (
+            nested && pathname.startsWith(href + "/")
+        );
+        return (
+            <NavList.Item href={href} aria-current={active
+                ? "page"
+                : undefined} onClick={onNavigate}>
+                {Icon && <NavList.LeadingVisual><Icon/></NavList.LeadingVisual>}
+                {Icon
+                    ? title
+                    : <span className="project-subnav-label">{title}</span>}
+            </NavList.Item>
+        );
     }
 
     return (
         <NavList aria-label={t("projectNav")}>
-            {renderGroup(overviewItems)}
-            <NavList.Divider/>
-            {renderGroup(deliveryItems)}
-            <NavList.Divider/>
-            {renderGroup(operationsItems)}
-            <NavList.Divider/>
-            {renderGroup(settingsItems)}
+            {item("", t("overview"), HomeIcon, false)}
+            {item("releases", t("versionManagement"), PackageIcon)}
+            {item("announcements", t("announcements"), MegaphoneIcon)}
+            {item("lobby", t("lobby"), BroadcastIcon)}
+            <NavList.Group title={t("distribution")}>
+                <NavList.Item defaultOpen={pathname.startsWith(base + "/repositories")}>
+                    <NavList.LeadingVisual><ServerIcon/></NavList.LeadingVisual>
+                    {t("repositories")}
+                    <NavList.SubNav>
+                        {item("repositories/apt", "APT")}
+                        {item("repositories/rpm", "RPM")}
+                    </NavList.SubNav>
+                </NavList.Item>
+                {item("sparkle", t("sparkle"), ZapIcon)}
+                {item("mirrors", t("mirrors"), DatabaseIcon)}
+            </NavList.Group>
+            <NavList.Group title={t("settings")}>
+                <NavList.Item defaultOpen>
+                    <NavList.LeadingVisual><GearIcon/></NavList.LeadingVisual>
+                    {t("projectSettings")}
+                    <NavList.SubNav>
+                        {item("settings", t("general"), undefined, false)}
+                        {item("settings/locales", t("locales"))}
+                        {item("settings/repository", t("repository"))}
+                        {item("targets", t("buildTargets"))}
+                        {item("channels", t("releaseChannels"))}
+                        {item("settings/signing-keys", t("signingKeys"))}
+                        <NavList.Item href={"/admin/organizations/" + organizationId + "/members"}
+                                      onClick={onNavigate}>
+                            <span className="project-subnav-label">{t("memberAccess")}</span>
+                        </NavList.Item>
+                    </NavList.SubNav>
+                </NavList.Item>
+            </NavList.Group>
         </NavList>
     );
 }

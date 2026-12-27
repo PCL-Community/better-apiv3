@@ -1,330 +1,206 @@
 "use client";
 
 import { AdminDataTable } from "@/components/admin/admin-data-table";
-import { useFlash } from "@/components/admin/flash";
-import { FormDialog } from "@/components/admin/form-dialog";
 import { ListToolbar } from "@/components/admin/list-toolbar";
-import { localizeApiError } from "@/i18n/errors";
-import { apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import type { ReleaseDto } from "@/modules/releases/schemas";
 import { PlusIcon, SearchIcon } from "@primer/octicons-react";
-import {
-    Banner,
-    Button,
-    FormControl,
-    Label,
-    Link,
-    SegmentedControl,
-    Text,
-    Textarea,
-    TextInput,
-} from "@primer/react";
+import { Label, Link, LinkButton, Select, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import type { PublicationAccess } from "../automation/access";
+import { PlanStatus } from "../automation/plan-actions";
+import { type Plan, useRefreshPlans } from "../automation/use-publication";
+import { filterSuffix, releaseFilters, searchLimit, states } from "./new/release-filters";
+import { type Draft, releaseDate, releaseHref, releaseRows, type Row } from "./release-rows";
+import styles from "./releases.module.css";
 
-export function ReleaseManager(
-    {
-        organizationId,
-        projectId,
-        releases,
-        canManage,
-    }: {
-        organizationId: string;
-        projectId: string;
-        releases: ReleaseDto[];
-        canManage: boolean;
-    },
-) {
-    const t = useTranslations("Releases");
-    const tApiErrors = useTranslations("ApiErrors");
+export function ReleaseManager({
+                                   organizationId,
+                                   projectId,
+                                   access,
+                                   plans,
+                                   drafts,
+                               }: {
+    organizationId: string;
+    projectId: string;
+    access: PublicationAccess;
+    plans: Plan[];
+    drafts: Draft[];
+}) {
+    const t = useTranslations("ReleaseFlow");
+    const r = useTranslations("Releases");
+    const a = useTranslations("Automation");
     const locale = useLocale();
-    const router = useRouter();
-    const { showFlash } = useFlash();
-    const [createOpen, setCreateOpen] = useState(false);
-    const [version, setVersion] = useState("");
-    const [versionCode, setVersionCode] = useState("");
-    const [notes, setNotes] = useState("");
-    const [pending, setPending] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [stateFilter, setStateFilter] = useState<"all" | "draft" | "processing" | "ready" | "failed">(
-        "all");
-    const [query, setQuery] = useState("");
-
-    const stateLabels: Record<string, string> = {
-        draft: t("stateDraft"),
-        processing: t("stateProcessing"),
-        ready: t("stateReady"),
-        failed: t("stateFailed"),
+    const path = "/admin/organizations/" + organizationId + "/projects/" + projectId + "/releases";
+    const params = useSearchParams();
+    const [filters, setFilters] = useState(() => releaseFilters(Object.fromEntries(params)));
+    const releases = releaseRows(plans, drafts);
+    const channels = new Map(releases.map((row) => [row.channelId, row.channelName]));
+    for (const c of access?.channels ?? []) {
+        channels.set(c.id, c.name);
+    }
+    const change = (delta: Partial<typeof filters>) => {
+        const next = { ...filters, ...delta };
+        setFilters(next);
+        window.history.replaceState(null, "", path + filterSuffix(next));
     };
-
-    const filteredReleases = releases.filter((release) => {
-        if (stateFilter !== "all" && release.state !== stateFilter) {
+    const status = {
+        all: r("stateAll"),
+        draft: t("draft"),
+        published: a("published"),
+        cancelled: a("cancelled"),
+        failed: a("failed"),
+        processing: r("stateProcessing"),
+    };
+    const search = filters.q.toLowerCase().trim();
+    const rows = releases.filter((row) => {
+        if (filters.channel && filters.channel !== row.channelId) {
             return false;
         }
-        const trimmed = query.trim().toLowerCase();
-        if (!trimmed) {
-            return true;
+        const state =
+            "state" in row
+                ? ["cancelled", "failed", "published"].includes(row.state)
+                    ? row.state
+                    : "processing"
+                : "draft";
+        if (filters.state !== "all" && filters.state !== state) {
+            return false;
         }
         return (
-            release.version.toLowerCase().includes(trimmed) ||
-            String(release.versionCode).includes(trimmed)
+            !search ||
+            row.version.toLowerCase().includes(search) ||
+            (
+                "state" in row && row.commit.includes(search)
+            )
         );
     });
-
-    async function createRelease() {
-        if (pending) {
-            return;
-        }
-        setPending(true);
-        setError(null);
-        try {
-            const release = await apiFetch<ReleaseDto>(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/releases`,
-                {
-                    method: "POST",
-                    body: JSON.stringify({
-                        version: version.trim(),
-                        versionCode: Number(versionCode),
-                        notes,
-                    }),
-                },
-            );
-            showFlash(t("createdFlash"), "success");
-            setCreateOpen(false);
-            setVersion("");
-            setVersionCode("");
-            setNotes("");
-            router.push(
-                `/admin/organizations/${organizationId}/projects/${projectId}/releases/${release.id}`,
-            );
-            router.refresh();
-        } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
-        } finally {
-            setPending(false);
-        }
-    }
-
-    const columns: Column<ReleaseDto>[] = [
+    const active = plans.some((p) => !["cancelled", "failed", "published"].includes(p.state));
+    useRefreshPlans(active, !!access?.channels.some((c) => c.enabled && c.scheduled), false);
+    const columns: Column<Row>[] = [
         {
             id: "version",
-            header: t("colVersion"),
+            header: t("version"),
             rowHeader: true,
-            renderCell: (release) => (
-                <Link
-                    href={`/admin/organizations/${organizationId}/projects/${projectId}/releases/${release.id}`}
-                >
-                    {release.version}
-                </Link>
+            renderCell: (row) => (
+                <div>
+                    <Link href={releaseHref(path, row, filters)}>
+                        <strong>{row.version || t("untitled")}</strong>
+                    </Link>
+                    {"state" in row && row.commit && (
+                        <div className={styles.caption}>
+                            <code>{row.commit.slice(0, 12)}</code>
+                        </div>
+                    )}
+                </div>
             ),
         },
-        {
-            id: "versionCode",
-            header: t("colVersionCode"),
-            renderCell: (release) => <code className="gh-code">{release.versionCode}</code>,
-        },
+        { id: "channel", header: t("channel"), renderCell: (row) => row.channelName },
         {
             id: "state",
-            header: t("colState"),
-            renderCell: (release) => (
-                <Label
-                    variant={
-                        release.state === "ready"
-                            ? "success"
-                            : release.state === "failed"
-                                ? "danger"
-                                : release.state === "processing"
+            header: t("state"),
+            renderCell: (row) =>
+                "state" in row
+                    ? (
+                        <div className={styles.summary}>
+                            <PlanStatus plan={row}/>
+                            {row.current && (
+                                <Label variant={row.paused
                                     ? "attention"
-                                    : "secondary"
-                    }
-                >
-                    {stateLabels[release.state] ?? release.state}
-                </Label>
+                                    : "success"}>
+                                    {row.paused
+                                        ? t("paused")
+                                        : r("live")}
+                                </Label>
+                            )}
+                        </div>
+                    )
+                    : (
+                        <Label>{t("draft")}</Label>
+                    ),
+        },
+        {
+            id: "files",
+            header: t("files"),
+            renderCell: (row) => (
+                "state" in row
+                    ? t("artifactCount", { count: row.fileCount })
+                    : "—"
             ),
         },
         {
-            id: "artifacts",
-            header: t("colArtifacts"),
-            renderCell: (release) => (
-                <span>
-                    {release.verifiedArtifactCount} / {release.artifactCount}
-                </span>
-            ),
-        },
-        {
-            id: "updatedAt",
-            header: t("colUpdatedAt"),
-            renderCell: (release) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                    {formatDateTime(release.updatedAt, locale)}
-                </Text>
-            ),
+            id: "date",
+            header: t("created"),
+            renderCell: (row) => <span className="gh-muted">{formatDateTime(
+                releaseDate(row),
+                locale,
+            )} UTC</span>,
         },
     ];
-
     return (
-        <div style={{ display: "grid", gap: 16 }}>
+        <div className={`gh-page-sections ${styles.list}`}>
             <ListToolbar
                 filters={
                     <>
-                        <SegmentedControl
-                            aria-label={t("stateFilterAriaLabel")}
-                            onChange={(index) => {
-                                const states = [
-                                    "all",
-                                    "draft",
-                                    "processing",
-                                    "ready",
-                                    "failed",
-                                ] as const;
-                                const next = states[index];
-                                if (next) {
-                                    setStateFilter(next);
-                                }
-                            }}
+                        <TextInput
+                            leadingVisual={SearchIcon}
+                            aria-label={t("search")}
+                            placeholder={t("search")}
+                            value={filters.q}
+                            maxLength={searchLimit}
+                            onChange={(e) => change({ q: e.target.value })}
+                        />
+                        <Select
+                            aria-label={t("channel")}
+                            value={filters.channel}
+                            onChange={(e) => change({ channel: e.target.value })}
                         >
-                            <SegmentedControl.Button selected={stateFilter === "all"}>
-                                {t("stateAll")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button selected={stateFilter === "draft"}>
-                                {t("stateDraft")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button selected={stateFilter === "processing"}>
-                                {t("stateProcessing")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button selected={stateFilter === "ready"}>
-                                {t("stateReady")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button selected={stateFilter === "failed"}>
-                                {t("stateFailed")}
-                            </SegmentedControl.Button>
-                        </SegmentedControl>
-                        <div style={{ flex: 1, minWidth: 220 }}>
-                            <TextInput
-                                block
-                                leadingVisual={SearchIcon}
-                                placeholder={t("searchPlaceholder")}
-                                value={query}
-                                onChange={(event) => setQuery(event.target.value)}
-                            />
-                        </div>
+                            <Select.Option value="">{t("all")}</Select.Option>
+                            {[...channels].map(([id, label]) => (
+                                <Select.Option key={id} value={id}>
+                                    {label}
+                                </Select.Option>
+                            ))}
+                        </Select>
+                        <Select
+                            aria-label={t("state")}
+                            value={filters.state}
+                            onChange={(e) =>
+                                change({ state: releaseFilters({ state: e.target.value }).state })
+                            }
+                        >
+                            {states.map((s) => (
+                                <Select.Option key={s} value={s}>
+                                    {status[s]}
+                                </Select.Option>
+                            ))}
+                        </Select>
                     </>
                 }
                 action={
-                    canManage
-                        ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={() => {
-                                    setError(null);
-                                    setCreateOpen(true);
-                                }}
-                            >
-                                {t("createButton")}
-                            </Button>
-                        )
-                        : null
+                    access && (
+                               <LinkButton
+                                   leadingVisual={PlusIcon}
+                                   variant="primary"
+                                   href={path + "/new" + filterSuffix(filters, "new")}
+                               >
+                                   {t("new")}
+                               </LinkButton>
+                           )
                 }
             />
             <AdminDataTable
-                ariaLabel={t("listAriaLabel")}
-                data={filteredReleases}
+                data={rows}
                 columns={columns}
-                emptyTitle={releases.length === 0
-                    ? t("emptyTitle")
-                    : t("emptyFilteredTitle")}
-                emptyDescription={
-                    releases.length === 0
-                        ? t("emptyDesc")
-                        : t("emptyFilteredDesc")
-                }
+                ariaLabel={r("title")}
+                emptyTitle={releases.length
+                    ? t("emptyFiltered")
+                    : t("empty")}
+                emptyDescription={releases.length
+                    ? undefined
+                    : t("emptyDesc")}
             />
-            {createOpen
-                ? (
-                    <FormDialog
-                        title={t("createDialogTitle")}
-                        subtitle={t("createDialogSubtitle")}
-                        confirmLabel={t("createConfirm")}
-                        width="xlarge"
-                        pending={pending}
-                        confirmDisabled={
-                            !version.trim() ||
-                            !Number.isInteger(Number(versionCode)) ||
-                            Number(versionCode) <= 0
-                        }
-                        onCancel={() => {
-                            if (!pending) {
-                                setCreateOpen(false);
-                                setVersion("");
-                                setVersionCode("");
-                                setNotes("");
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void createRelease();
-                        }}
-                    >
-                        <div className="gh-dialog-stack">
-                            {error
-                                ? <Banner variant="critical" title={error}/>
-                                : null}
-                            <div className="dialog-grid-2">
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("versionLabel")}</FormControl.Label>
-                                    <TextInput
-                                        block
-                                        value={version}
-                                        placeholder="1.8.0"
-                                        onChange={(event) => setVersion(event.target.value)}
-                                    />
-                                    <FormControl.Caption>
-                                        {t.rich("versionCaption", {
-                                            code1: (chunks) => (
-                                                <code className="gh-code">{chunks}</code>
-                                            ),
-                                            code2: (chunks) => (
-                                                <code className="gh-code">{chunks}</code>
-                                            ),
-                                        })}
-                                    </FormControl.Caption>
-                                </FormControl>
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("versionCodeLabel")}</FormControl.Label>
-                                    <TextInput
-                                        block
-                                        inputMode="numeric"
-                                        value={versionCode}
-                                        placeholder="524"
-                                        onChange={(event) => setVersionCode(event.target.value)}
-                                    />
-                                    <FormControl.Caption>
-                                        {t("versionCodeCaption")}
-                                    </FormControl.Caption>
-                                </FormControl>
-                            </div>
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>{t("notesOptionalLabel")}</FormControl.Label>
-                                <Textarea
-                                    block
-                                    value={notes}
-                                    rows={5}
-                                    resize="vertical"
-                                    placeholder={t("notesPlaceholder")}
-                                    onChange={(event) => setNotes(event.target.value)}
-                                />
-                                <FormControl.Caption>
-                                    {t("notesCaption")}
-                                </FormControl.Caption>
-                            </FormControl>
-                        </div>
-                    </FormDialog>
-                )
-                : null}
         </div>
     );
 }

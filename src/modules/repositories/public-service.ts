@@ -289,15 +289,16 @@ export async function getPublicAptByHash(input: {
     channel: string;
     component: string;
     arch: "amd64" | "arm64";
-    sha256: string;
+    algorithm: "SHA256" | "SHA512";
+    digest: string;
 }): Promise<{
     bytes: Uint8Array;
     sha256: string;
     contentType: string;
 }> {
-    const logicalPath = `dists/${input.channel}/${input.component}/binary-${input.arch}/by-hash/SHA256/${input.sha256}`;
+    const logicalPath = `dists/${input.channel}/${input.component}/binary-${input.arch}/by-hash/${input.algorithm}/${input.digest}`;
     const ns = await getNamespaceVersion(`pub:ns:repo:${input.org}:${input.project}`);
-    const cacheKey = `pub:repo:${input.org}:${input.project}:${input.channel}:${ns}:apt:by-hash:${input.component}:${input.arch}:${input.sha256}`;
+    const cacheKey = `pub:repo:${input.org}:${input.project}:${input.channel}:${ns}:apt:by-hash:${input.component}:${input.arch}:${input.algorithm}:${input.digest}`;
     const meta = await getOrLoadCached<CachedRepoFileMeta>({
         kind: "repo_apt_by_hash",
         cacheable: ns !== null,
@@ -330,6 +331,7 @@ export async function getPublicAptByHash(input: {
                         eq(channels.slug, input.channel),
                         eq(repoPublications.format, "apt"),
                         eq(repoPublicationFiles.logicalPath, logicalPath),
+                        sql`${repoPublications.publishedAt} IS NOT NULL`,
                         sql`(${repoPublications.state} = 'verified' OR (${repoPublications.state} = 'superseded' AND (${repoPublications.deleteAfterAt} IS NULL OR ${repoPublications.deleteAfterAt} > now())))`,
                     ),
                 )
@@ -438,6 +440,7 @@ export async function getPublicRpmRepodataFile(input: {
                         eq(repoPublications.format, "rpm"),
                         eq(repoPublications.repoArch, input.arch),
                         eq(repoPublicationFiles.logicalPath, logicalPath),
+                        sql`${repoPublications.publishedAt} IS NOT NULL`,
                         sql`(${repoPublications.state} = 'verified' OR (${repoPublications.state} = 'superseded' AND (${repoPublications.deleteAfterAt} IS NULL OR ${repoPublications.deleteAfterAt} > now())))`,
                     ),
                 )

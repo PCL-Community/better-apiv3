@@ -2,7 +2,7 @@ import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
-import { listLobbyServices } from "@/modules/lobby/service";
+import { getPublicLobbyStatus, listLobbyServices } from "@/modules/lobby/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
 import type { Metadata } from "next";
@@ -57,6 +57,7 @@ export default async function LobbyPage(
         notFound();
     }
 
+    const { status } = await getPublicLobbyStatus(organization.slug, project.slug);
     const canManageSensitive = role === "maintainer" || role === "owner";
 
     return (
@@ -79,6 +80,7 @@ export default async function LobbyPage(
                 organizationId={orgId}
                 projectId={projectId}
                 services={services}
+                health={status}
                 canManage={role !== "viewer"}
                 canManageCredentials={canManageSensitive}
             />

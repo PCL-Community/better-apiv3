@@ -40,7 +40,7 @@ export function CreateAnnouncementButton(
                 { method: "POST", body: JSON.stringify({}) },
             );
             router.push(
-                `/admin/organizations/${organizationId}/projects/${projectId}/announcements/${created.id}?created=1`,
+                `/admin/organizations/${organizationId}/projects/${projectId}/announcements/${created.id}`,
             );
             router.refresh();
         } catch (error) {

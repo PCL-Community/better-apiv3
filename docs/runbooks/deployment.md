@@ -13,12 +13,17 @@
     - `DATABASE_URL` (`apiv3_app` runtime role) and separate migrator credentials (`apiv3_migrator`)
     - `REDIS_URL` (with auth enabled and `maxmemory-policy noeviction`)
     - `S3_*` credentials with `S3_CONDITIONAL_WRITE=true`
+    - [GitHub App directories, storage space and signer setup](automated-publishing.md#server-setup)
 3. Apply PostgreSQL role hardening on new environments:
    ```bash
    psql "$MIGRATOR_DATABASE_URL" -f infra/postgres/prod-roles.sql
    ```
 
-## 2. Rolling Deployment Procedure
+## 2. Deployment Procedure
+
+Use a fresh database for the automated publishing schema. Keep the previous database and object
+storage intact until the new deployment passes its smoke checks. Stop the old workers before
+starting the new ones.
 
 1. **Run database migrations first** using the `apiv3_migrator` role:
    ```bash
@@ -37,14 +42,15 @@
       `200 {"status":"ready","time":"...","checks":{"postgres":"ok","redis":"ok","storage":"ok"}}`
     - `GET /api/internal/metrics` with `Authorization: Bearer $INTERNAL_METRICS_TOKEN` -> Prometheus
       exposition text
-    - Verify active channel manifest endpoint returns `200` with `ETag`, `Content-Digest`, and
-      `Link` headers.
+    - For a published channel, fetch `GET /v3/{org}/{project}/channels/{channel}/head`. Check for a
+      `200` response, an `ETag` and both signatures. Decode the Base64 payload and fetch
+      `GET /v3/{org}/{project}/indexes/{index.sha256}.json`. Confirm the response body matches the
+      signed index digest.
 
 ## 3. Rollback Procedure
 
-1. **Application rollback**: Re-deploy the previous known-good container image tag for `web` and
-   `worker`.
-2. **Schema compatibility**: Migrations follow expand-and-contract; avoid destructive column drops
-   in the same release as code changes so the previous image remains compatible.
-3. **Emergency read-path verification**: Confirm `/v3/ready` is healthy and monitor
+1. Stop publication and record any releases published since the switch. Check the current channel
+   sequences against the signing ledgers.
+2. Restore the previous `web` and `worker` images with their matching database and object storage.
+3. Confirm `/v3/ready` is healthy and monitor
    `PublicApiHigh5xxRate` and `PublicApiHighLatency` alerts in Grafana.

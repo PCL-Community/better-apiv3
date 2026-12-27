@@ -105,7 +105,6 @@ export const repoPackages = pgTable(
         releaseTag: text("release_tag"),
         repoArch: text("repo_arch").notNull(),
         fileName: text("file_name").notNull(),
-        stagingKey: text("staging_key"),
         objectKey: text("object_key"),
         declaredSha256: text("declared_sha256").notNull(),
         verifiedSha256: text("verified_sha256"),
@@ -117,7 +116,7 @@ export const repoPackages = pgTable(
             .default(sql`ARRAY
             []::text[]`)
             .notNull(),
-        state: text("state").default("pending_upload").notNull(),
+        state: text("state").default("verifying").notNull(),
         errorCode: text("error_code"),
         deleteAfterAt: timestampColumn("delete_after_at"),
         createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
@@ -158,7 +157,7 @@ export const repoPackages = pgTable(
         check(
             "repo_packages_state",
             sql`${table.state}
-            IN ('pending_upload', 'verifying', 'verified', 'rejected', 'retired')`,
+            IN ('verifying', 'verified', 'rejected', 'retired')`,
         ),
         check(
             "repo_packages_declared_sha256_format",

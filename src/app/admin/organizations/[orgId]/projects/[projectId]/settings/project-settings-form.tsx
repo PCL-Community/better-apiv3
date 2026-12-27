@@ -1,26 +1,18 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { ProjectLocaleEditor } from "@/components/admin/project-locale-editor";
+import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
-import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import type { projectTranslationUsage } from "@/modules/projects/queries";
 import type { ProjectDto } from "@/modules/projects/schemas";
-import { CopyIcon, GearIcon, GlobeIcon } from "@primer/octicons-react";
-import {
-    Banner,
-    Button,
-    Checkbox,
-    FormControl,
-    IconButton,
-    Label,
-    Select,
-    Text,
-    TextInput,
-} from "@primer/react";
+import { CopyIcon } from "@primer/octicons-react";
+import { Banner, Button, FormControl, IconButton, Label, TextInput } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 
 function sameStringSet(a: string[], b: string[]): boolean {
     if (a.length !== b.length) {
@@ -34,11 +26,13 @@ export function ProjectSettingsForm(
     {
         project,
         canManage,
-        canManageLocales,
+        locales,
+        usage,
     }: {
         project: ProjectDto;
         canManage: boolean;
-        canManageLocales: boolean;
+        locales: boolean;
+        usage?: Awaited<ReturnType<typeof projectTranslationUsage>>;
     },
 ) {
     const t = useTranslations("ProjectSettings");
@@ -47,238 +41,177 @@ export function ProjectSettingsForm(
     const router = useRouter();
     const { showFlash } = useFlash();
     const [name, setName] = useState(project.name);
-    const [defaultLocale, setDefaultLocale] = useState(project.defaultLocale);
-    const [supportedLocales, setSupportedLocales] = useState<string[]>(
-        project.supportedLocales,
-    );
-    const [pending, setPending] = useState(false);
+    const [languages, setLanguages] = useState({
+        defaultLocale: project.defaultLocale, supportedLocales: project.supportedLocales, input: "",
+    });
+    const { defaultLocale, supportedLocales } = languages;
+    const [saving, setSaving] = useState(false);
+    const [refreshing, startTransition] = useTransition();
+    const pending = saving || refreshing;
     const [error, setError] = useState<string | null>(null);
 
     const trimmedName = name.trim();
     const nameDirty = trimmedName !== project.name;
     const localesDirty =
-        canManageLocales &&
+        locales && canManage &&
         (
             defaultLocale !== project.defaultLocale ||
             !sameStringSet(supportedLocales, project.supportedLocales)
         );
     const isDirty = nameDirty || localesDirty;
+    const canSave = canManage && !pending && !!trimmedName && isDirty && !languages.input.trim();
 
-    function toggleLocale(locale: string) {
-        setSupportedLocales((current) => {
-            if (current.includes(locale)) {
-                return locale === defaultLocale
-                    ? current
-                    : current.filter((item) => item !== locale);
-            }
-            return [...current, locale];
+    const hasDraft = name !== project.name || localesDirty || !!languages.input;
+
+    function reset() {
+        setName(project.name);
+        setLanguages({
+            defaultLocale: project.defaultLocale,
+            supportedLocales: project.supportedLocales,
+            input: "",
         });
+        setError(null);
+    }
+
+    async function save() {
+        if (!canSave) {
+            return;
+        }
+        setSaving(true);
+        setError(null);
+        try {
+            const updated = await apiFetch<ProjectDto>(
+                `/api/v3/organizations/${project.organizationId}/projects/${project.id}`,
+                {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                        ...(
+                            nameDirty && { name: trimmedName }
+                        ),
+                        ...(
+                            localesDirty && { defaultLocale, supportedLocales }
+                        ),
+                    }),
+                },
+            );
+            setName(updated.name);
+            setLanguages({
+                defaultLocale: updated.defaultLocale,
+                supportedLocales: updated.supportedLocales,
+                input: "",
+            });
+            showFlash(t("updatedFlash"), "success");
+            startTransition(() => router.refresh());
+        } catch (submitError) {
+            setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    function identifier(label: string, value: string, copyLabel: string) {
+        return (
+            <FormControl>
+                <FormControl.Label>{label}</FormControl.Label>
+                <TextInput block value={value} readOnly trailingAction={
+                                                             <IconButton type="button"
+                                                                         aria-label={copyLabel}
+                                                                         icon={CopyIcon}
+                                                                         size="small"
+                                                                         variant="invisible"
+                                                                         onClick={async () => {
+                                                                             if (await copyText(
+                                                                                 value)) {
+                                                                                 showFlash(
+                                                                                     tCommon(
+                                                                                         "copiedToClipboard"),
+                                                                                     "success",
+                                                                                 );
+                                                                             } else {
+                                                                                 showFlash(
+                                                                                     tCommon(
+                                                                                         "copyFailed"),
+                                                                                     "danger",
+                                                                                 );
+                                                                             }
+                                                                         }}/>
+                                                        }/>
+            </FormControl>
+        );
     }
 
     return (
-        <form
-            className="gh-settings-stack"
-            onSubmit={async (event) => {
-                event.preventDefault();
-                if (!canManage || pending || !trimmedName || !isDirty) {
-                    return;
-                }
-
-                const body: Record<string, unknown> = { name: trimmedName };
-                if (canManageLocales) {
-                    body.defaultLocale = defaultLocale;
-                    body.supportedLocales = supportedLocales;
-                }
-
-                setPending(true);
-                setError(null);
-                try {
-                    await apiFetch<ProjectDto>(
-                        `/api/v3/organizations/${project.organizationId}/projects/${project.id}`,
-                        { method: "PATCH", body: JSON.stringify(body) },
-                    );
-                    showFlash(t("updatedFlash"), "success");
-                    router.refresh();
-                } catch (submitError) {
-                    setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
-                } finally {
-                    setPending(false);
-                }
-            }}
-        >
-            {error
-                ? <Banner variant="critical" title={error}/>
-                : null}
-            {!canManage
-                ? <Banner variant="info" title={t("readOnlyBanner")}/>
-                : null}
-
-            <section className="gh-box">
-                <div className="gh-box-header">
-                    <span className="gh-box-title">
-                        <GearIcon size={16}/>
-                        <span>{t("basicInfo")}</span>
-                    </span>
-                    {nameDirty
-                        ? <Label variant="attention">{t("modifiedBadge")}</Label>
-                        : null}
-                </div>
-                <div className="gh-box-body">
-                    <FormControl disabled={!canManage || pending}>
+        <form className="gh-page-sections" onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+        }}>
+            {!canManage && <Banner variant="info" title={t(locales
+                ? "localesPermissionHint"
+                : "readOnlyBanner")}/>}
+            {!locales
+                ? <section className="gh-section">
+                    <header className="gh-section-header">
+                        <h2 className="gh-section-title">{t("basicInfo")}</h2>
+                        {nameDirty && <Label variant="attention">{t("modifiedBadge")}</Label>}
+                    </header>
+                    <FormControl required disabled={!canManage || pending}>
                         <FormControl.Label>{t("nameLabel")}</FormControl.Label>
-                        <TextInput
-                            block
-                            value={name}
-                            maxLength={100}
-                            placeholder={t("namePlaceholder")}
-                            onChange={(event) => setName(event.target.value)}
-                        />
-                        <FormControl.Caption>
-                            {t("nameCaption")}
-                        </FormControl.Caption>
+                        <TextInput block value={name} maxLength={100}
+                                   placeholder={t("namePlaceholder")}
+                                   onChange={(event) => setName(event.target.value)}/>
+                        {!trimmedName && <FormControl.Validation
+                            variant="error">{t("nameRequired")}</FormControl.Validation>}
+                        <FormControl.Caption>{t("nameCaption")}</FormControl.Caption>
                     </FormControl>
-
-                    <div className="gh-dialog-summary">
-                        <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">{t("slugLabel")}</span>
-                            <span
-                                className="gh-dialog-kv-value"
-                                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                            >
-                                <code className="gh-code">{project.slug}</code>
-                                <IconButton
-                                    aria-label={t("copySlugAriaLabel")}
-                                    title={t("copySlugTitle")}
-                                    icon={CopyIcon}
-                                    size="small"
-                                    variant="invisible"
-                                    onClick={async () => {
-                                        if (await copyText(project.slug)) {
-                                            showFlash(t("slugCopiedFlash"), "success");
-                                        } else {
-                                            showFlash(tCommon("copyFailed"), "danger");
-                                        }
-                                    }}
-                                />
-                            </span>
-                        </div>
-                        <div className="gh-dialog-kv">
-                            <span className="gh-dialog-kv-label">{t("projectIdLabel")}</span>
-                            <span className="gh-dialog-kv-value">
-                                <code className="gh-code">{project.id}</code>
-                            </span>
-                        </div>
+                    <div className="gh-form-row">
+                        {identifier(t("slugLabel"), project.slug, t("copySlugAriaLabel"))}
+                        {identifier(t("projectIdLabel"), project.id, t("copyId"))}
                     </div>
-                    <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                        {t("slugImmutableHint")}
-                    </Text>
-                </div>
-            </section>
-
-            <section className="gh-box">
-                <div className="gh-box-header">
-                    <span className="gh-box-title">
-                        <GlobeIcon size={16}/>
-                        <span>{t("localesSectionTitle")}</span>
-                    </span>
-                    {localesDirty
-                        ? <Label variant="attention">{t("modifiedBadge")}</Label>
-                        : <Label variant="secondary">{t(
-                            "localeCount",
-                            { count: supportedLocales.length },
-                        )}</Label>}
-                </div>
-                <div className="gh-box-body">
-                    <FormControl disabled={!canManageLocales || pending}>
-                        <FormControl.Label>{t("defaultLocaleLabel")}</FormControl.Label>
-                        <Select
-                            block
-                            value={defaultLocale}
-                            onChange={(event) => {
-                                const next = event.target.value;
-                                setDefaultLocale(next);
-                                setSupportedLocales((current) =>
-                                    current.includes(next)
-                                        ? current
-                                        : [...current, next],
-                                );
-                            }}
-                        >
-                            {SUPPORTED_LOCALES.map((locale) => (
-                                <Select.Option key={locale.code} value={locale.code}>
-                                    {locale.label} ({locale.code})
-                                </Select.Option>
-                            ))}
-                        </Select>
-                        <FormControl.Caption>
-                            {t("defaultLocaleCaption")}
-                        </FormControl.Caption>
-                    </FormControl>
-
-                    <FormControl disabled={!canManageLocales || pending}>
-                        <FormControl.Label>{t("supportedLocalesLabel")}</FormControl.Label>
-                        <div className="gh-dialog-choice-grid">
-                            {SUPPORTED_LOCALES.map((locale) => {
-                                const checked = supportedLocales.includes(locale.code);
-                                const locked = locale.code === defaultLocale;
-                                const isDisabled = !canManageLocales || pending || locked;
-                                return (
-                                    <label
-                                        key={locale.code}
-                                        className="gh-dialog-choice-card"
-                                        data-checked={checked
-                                            ? "true"
-                                            : undefined}
-                                        data-disabled={isDisabled
-                                            ? "true"
-                                            : undefined}
-                                    >
-                                        <Checkbox
-                                            checked={checked}
-                                            disabled={isDisabled}
-                                            onChange={() => toggleLocale(locale.code)}
-                                        />
-                                        <span className="gh-dialog-choice-label">
-                                            {locale.label}
-                                            <span className="gh-dialog-choice-meta">
-                                                {locale.code}{locked
-                                                ? ` · ${t("defaultTag")}`
-                                                : ""}
-                                            </span>
-                                        </span>
-                                    </label>
-                                );
-                            })}
+                    <p className="gh-muted">{t("slugImmutableHint")}</p>
+                </section>
+                : <section className="gh-section">
+                    <header className="gh-section-header">
+                        <h2 className="gh-section-title">{t("localesSectionTitle")}</h2>
+                        <div className="gh-row-actions">
+                            {localesDirty && <Label
+                                variant="attention">{t("modifiedBadge")}</Label>}
+                            <Label variant="secondary">{t(
+                                "localeCount",
+                                { count: supportedLocales.length },
+                            )}</Label>
                         </div>
-                        <FormControl.Caption>
-                            {t("supportedLocalesCaption")}
-                        </FormControl.Caption>
-                    </FormControl>
-                </div>
+                    </header>
+                    <p className="gh-muted">{t("defaultLocaleCaption")}</p>
+                    <ProjectLocaleEditor
+                        value={languages}
+                        onChange={(next) => {
+                            setLanguages(next);
+                            setError(null);
+                        }}
+                        disabled={pending}
+                        readOnly={!canManage}
+                        savedLocales={project.supportedLocales}
+                        usage={usage}
+                        projectPath={`/admin/organizations/${project.organizationId}/projects/${project.id}`}
+                    />
+                </section>}
 
-                {canManage
-                    ? (
-                        <div className="gh-box-footer">
-                            <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                {canManageLocales
-                                    ? isDirty
-                                        ? t("unsavedFooterHint")
-                                        : t("upToDateFooterHint")
-                                    : t("localesPermissionHint")}
-                            </Text>
-                            <Button
-                                type="submit"
-                                variant="primary"
-                                size="small"
-                                disabled={pending || !trimmedName || !isDirty}
-                                loading={pending}
-                            >
-                                {t("saveButton")}
-                            </Button>
-                        </div>
-                    )
-                    : null}
-            </section>
+            {canManage && (
+                <div className="gh-section">
+                    {error && <Banner variant="critical" title={error}/>}
+                    <div className="gh-row-actions">
+                        <Button type="submit" variant="primary" disabled={!canSave}
+                                loading={pending}>
+                            {t("saveButton")}
+                        </Button>
+                        <SettingsNavigation dirty={hasDraft} pending={pending}/>
+                        {hasDraft && <Button type="button" disabled={pending} onClick={reset}>{t(
+                            "reset")}</Button>}
+                        {languages.input.trim() && <span
+                            className="gh-muted">{t("unfinishedLocale")}</span>}
+                    </div>
+                </div>
+            )}
         </form>
     );
 }

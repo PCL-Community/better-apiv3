@@ -77,7 +77,8 @@ async function compressXz(input: Buffer): Promise<Buffer> {
             if (code !== 0) {
                 reject(
                     new Error(
-                        `xz exited with code ${code}: ${Buffer.concat(stderrChunks).toString("utf8")}`,
+                        `xz exited with code ${code}: ${Buffer.concat(stderrChunks)
+                            .toString("utf8")}`,
                     ),
                 );
                 return;
@@ -240,6 +241,12 @@ export async function buildAptSnapshotMetadata(input: {
             });
             if (!seenByHash.has(built.sha256)) {
                 seenByHash.add(built.sha256);
+                addFile(
+                    `${distPrefix}/by-hash/SHA512/${built.sha512}`,
+                    variant.content,
+                    variant.contentType,
+                    true,
+                );
                 addFile(
                     `${distPrefix}/by-hash/SHA256/${built.sha256}`,
                     variant.content,

@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 import { getEnv } from "../env";
 import { getLogger } from "../http/logger";
@@ -28,8 +28,8 @@ export function createPool(connectionString: string): Pool {
     return pool;
 }
 
-export function createDatabase(pool: Pool): Database {
-    return drizzle({ client: pool, schema });
+export function createDatabase(client: Pool | PoolClient): Database {
+    return drizzle({ client, schema });
 }
 
 export function getPool(): Pool {

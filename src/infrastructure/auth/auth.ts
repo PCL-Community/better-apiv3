@@ -2,6 +2,7 @@ import { getDb } from "@/infrastructure/db";
 import * as schema from "@/infrastructure/db/schema";
 import { getEnv } from "@/infrastructure/env";
 import { getLogger } from "@/infrastructure/http/logger";
+import { SESSION_COOKIE_PREFIX } from "@/lib/browser-settings";
 import { recordAuditSafe } from "@/modules/audit/service";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -53,6 +54,7 @@ function createAuth() {
             },
         },
         advanced: {
+            cookiePrefix: SESSION_COOKIE_PREFIX,
             useSecureCookies: env.NODE_ENV === "production",
             defaultCookieAttributes: {
                 httpOnly: true,

@@ -2,8 +2,13 @@ import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
+import { getBuildProfile } from "@/modules/automation/profile";
 import { getOrganization } from "@/modules/organizations/service";
-import { getOrganizationProject, listProjectTargets } from "@/modules/projects/service";
+import {
+    getOrganizationProject,
+    listProjectTargets,
+    targetChannels,
+} from "@/modules/projects/service";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -56,6 +61,10 @@ export default async function TargetsPage(
         notFound();
     }
 
+    const [profile, usage] = await Promise.all([
+        getBuildProfile(projectId),
+        targetChannels(projectId),
+    ]);
     return (
         <ProjectPage
             organizationId={orgId}
@@ -75,8 +84,9 @@ export default async function TargetsPage(
             <TargetManager
                 organizationId={orgId}
                 projectId={projectId}
-                targets={targets}
-                canManage={role !== "viewer"}
+                targets={targets.filter(target => profile?.targetIds.includes(target.id))}
+                usage={usage}
+                canManage={role === "owner"}
             />
         </ProjectPage>
     );

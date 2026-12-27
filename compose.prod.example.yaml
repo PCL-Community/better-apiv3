@@ -9,7 +9,10 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /tmp:size=64m,noexec,nosuid
+      - /tmp:size=64m,noexec,nosuid,nodev
+    volumes:
+      - webscratch:/var/tmp/apiv3
+      - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -20,6 +23,8 @@ services:
       - .env.prod
     environment:
       NODE_ENV: production
+      TMPDIR: /var/tmp/apiv3
+      AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       DB_POOL_MAX: "20"
@@ -59,7 +64,11 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /tmp/worker:size=512m,nosuid,nodev
+      - /tmp:size=64m,noexec,nosuid,nodev
+    volumes:
+      - workerscratch:/var/tmp/apiv3
+      - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
+      - ${APIV3_RELEASE_DIR:?Set APIV3_RELEASE_DIR}:/run/credentials/release:ro,Z
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -70,10 +79,11 @@ services:
       - .env.prod
     environment:
       NODE_ENV: production
+      TMPDIR: /var/tmp/apiv3
+      AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
       DB_POOL_MAX: "10"
       DB_STATEMENT_TIMEOUT_MS: "30000"
       WORKER_METRICS_PORT: "9101"
-      DELTA_MAX_FILE_BYTES: "268435456"
       S3_CONDITIONAL_WRITE: "true"
     depends_on:
       postgres:
@@ -147,6 +157,8 @@ services:
       - seaweeddata:/data
 
 volumes:
+  webscratch:
+  workerscratch:
   pgdata:
   redisdata:
   seaweeddata:

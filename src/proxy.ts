@@ -1,25 +1,10 @@
 import { isE2EAuthEnabled } from "@/infrastructure/auth/e2e";
+import { SESSION_COOKIE_PREFIX, UPGRADE_INSECURE_REQUESTS } from "@/lib/browser-settings";
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
-function collectS3Origins(): string[] {
-    const origins = new Set<string>();
-    for (const raw of [process.env.S3_PUBLIC_ENDPOINT, process.env.S3_ENDPOINT]) {
-        if (!raw) {
-            continue;
-        }
-        try {
-            origins.add(new URL(raw).origin);
-        } catch {
-            // ignore invalid URL
-        }
-    }
-    return Array.from(origins);
-}
-
 function buildContentSecurityPolicy(nonce: string): string {
     const isDev = process.env.NODE_ENV !== "production";
-    const connectSources = ["'self'", ...collectS3Origins()].join(" ");
     const directives = [
         "default-src 'self'",
         `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev
@@ -28,15 +13,15 @@ function buildContentSecurityPolicy(nonce: string): string {
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' blob: data: https://avatars.githubusercontent.com",
         "font-src 'self' data:",
-        `connect-src ${connectSources}`,
+        "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
         "frame-ancestors 'none'",
         ...(
-            isDev
-                ? []
-                : ["upgrade-insecure-requests"]
+            UPGRADE_INSECURE_REQUESTS
+                ? ["upgrade-insecure-requests"]
+                : []
         ),
     ];
     return directives.join("; ");
@@ -53,7 +38,7 @@ export function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
     if (pathname.startsWith("/admin") && !isE2EAuthEnabled()) {
-        const sessionCookie = getSessionCookie(request);
+        const sessionCookie = getSessionCookie(request, { cookiePrefix: SESSION_COOKIE_PREFIX });
         if (!sessionCookie) {
             return NextResponse.redirect(new URL("/login", request.url));
         }
@@ -89,5 +74,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/admin/:path*", "/login", "/api/v3/:path*", "/api/auth/:path*"],
+    matcher: ["/admin/:path*", "/login", "/api/v3/((?!automation/plans/).*)", "/api/auth/:path*"],
 };

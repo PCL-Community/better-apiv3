@@ -1,19 +1,13 @@
 import {check, sleep} from "k6";
+import crypto from "k6/crypto";
+import encoding from "k6/encoding";
 import http from "k6/http";
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:3000";
 const ORG_SLUG = __ENV.ORG_SLUG || "demo-org";
 const PROJECT_SLUG = __ENV.PROJECT_SLUG || "demo-project";
 const CHANNEL_SLUG = __ENV.CHANNEL_SLUG || "stable";
-const PLATFORM = __ENV.PLATFORM || "windows";
-const ARCH = __ENV.ARCH || "x64";
-const PACKAGE_FORMAT = __ENV.PACKAGE_FORMAT || "portable";
-const MANIFEST_SHA = __ENV.MANIFEST_SHA || "";
 const spike = __ENV.K6_PROFILE === "spike";
-
-if (spike && !/^[0-9a-f]{64}$/.test(MANIFEST_SHA)) {
-    throw new Error("K6_PROFILE=spike requires MANIFEST_SHA with 64 lowercase hexadecimal digits");
-}
 
 export const options = {
     scenarios: {
@@ -41,7 +35,8 @@ export const options = {
     thresholds: {
         checks: ["rate==1"],
         http_req_failed: ["rate<0.005"],
-        "http_req_duration{endpoint:manifest}": ["p(95)<150", "p(99)<300"],
+        "http_req_duration{endpoint:head}": ["p(95)<150", "p(99)<300"],
+        "http_req_duration{endpoint:index}": ["p(95)<150", "p(99)<300"],
         "http_req_duration{endpoint:announcements}": ["p(95)<150", "p(99)<300"],
         "http_req_duration{endpoint:ready}": ["p(95)<100"],
     },
@@ -59,30 +54,40 @@ export default function publicReads() {
         "ready is 200": (r) => r.status === 200,
     });
 
-    const manifestUrl = `${BASE_URL}/v3/${ORG_SLUG}/${PROJECT_SLUG}/updates/${CHANNEL_SLUG}?platform=${PLATFORM}&arch=${ARCH}&package_format=${PACKAGE_FORMAT}`;
-    const manifestRes = http.get(manifestUrl, {
-        headers: {"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
-        tags: {endpoint: "manifest"},
+    const project = `${BASE_URL}/v3/${ORG_SLUG}/${PROJECT_SLUG}`;
+    const headUrl = `${project}/channels/${CHANNEL_SLUG}/head`;
+    const head = http.get(headUrl, {
+        tags: {endpoint: "head"},
     });
-    check(manifestRes, {
-        "manifest is 200": (r) => r.status === 200,
-        "manifest has ETag when 200": (r) =>
-            r.status !== 200 || Boolean(getEtag(r)),
+    check(head, {
+        "channel head is signed and cacheable": (r) =>
+            r.status === 200 && Boolean(getEtag(r)) && r.json("signatures").length === 2,
     });
 
-    const etag = getEtag(manifestRes);
-    if (manifestRes.status === 200 && etag) {
-        const condRes = http.get(manifestUrl, {
+    const etag = getEtag(head);
+    if (head.status === 200 && etag) {
+        const condRes = http.get(headUrl, {
             headers: {"If-None-Match": etag},
-            tags: {endpoint: "manifest"},
+            tags: {endpoint: "head"},
         });
         check(condRes, {
-            "conditional manifest returns 304": (r) => r.status === 304,
+            "conditional head returns 304": (r) => r.status === 304,
+        });
+        const payload = JSON.parse(encoding.b64decode(head.json("payload"), "std", "s"));
+        const hash = payload.index.sha256;
+        const index = http.get(`${project}/indexes/${hash}.json`, {
+            tags: {endpoint: "index"},
+        });
+        check(index, {
+            "index matches the signed digest": (r) => r.status === 200 && crypto.sha256(
+                r.body,
+                "hex",
+            ) === hash,
         });
     }
 
     const annRes = http.get(
-        `${BASE_URL}/v3/${ORG_SLUG}/${PROJECT_SLUG}/announcements?channel=${CHANNEL_SLUG}&locale=zh-CN`,
+        `${project}/announcements?channel=${CHANNEL_SLUG}&locale=zh-CN`,
         {
             tags: {endpoint: "announcements"},
         },
@@ -91,18 +96,6 @@ export default function publicReads() {
         "announcements list is accessible": (r) =>
             r.status === 200 && Array.isArray(r.json("items")) && Boolean(getEtag(r)),
     });
-
-    if (MANIFEST_SHA) {
-        const sigRes = http.get(
-            `${BASE_URL}/v3/${ORG_SLUG}/${PROJECT_SLUG}/manifests/${MANIFEST_SHA}.json.mldsa`,
-            {
-                tags: {endpoint: "manifest_sig"},
-            },
-        );
-        check(sigRes, {
-            "signature object is 200": (r) => r.status === 200,
-        });
-    }
 
     sleep(0.2);
 }

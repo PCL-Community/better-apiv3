@@ -5,7 +5,8 @@ const PROJECT_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 const SERVICE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CHANNEL_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ANNOUNCEMENT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const RELEASE_ID = "99999999-9999-4999-8999-999999999999";
+const DRAFT_ID = "99999999-9999-4999-8999-999999999999";
+const PROJECT = `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
 
 const routes = [
     { name: "organizations", path: "/admin", scope: "global" },
@@ -35,15 +36,40 @@ const routes = [
         scope: "project",
     },
     {
-        name: "release-detail",
-        path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases/${RELEASE_ID}`,
+        name: "release-draft",
+        path: `${PROJECT}/releases/new?draft=${DRAFT_ID}`,
         scope: "project",
     },
     {
-        name: "channel-deployments",
+        name: "channel-overview",
         path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels/${CHANNEL_ID}`,
         scope: "project",
     },
+    ...(
+        [
+            ["release-new", "releases/new"],
+            ["project-locales", "settings/locales"],
+            ["build-source", "settings/repository"],
+            ["channel-settings", "channels/" + CHANNEL_ID + "?tab=settings"],
+            ["channel-history", "channels/" + CHANNEL_ID + "?tab=history"],
+            ["sparkle", "sparkle"],
+            ["sparkle-publications", "sparkle?tab=publications"],
+            ["sparkle-settings", "sparkle?tab=settings"],
+            ["repositories", "repositories"],
+            ...["apt", "rpm"].flatMap(format => [
+                [format, `repositories/${format}`],
+                [format + "-settings", `repositories/${format}/settings`],
+                [format + "-packages", `repositories/${format}?tab=packages`],
+                [format + "-snapshots", `repositories/${format}?tab=snapshots`],
+            ] as const),
+        ] as const
+    ).map(([name, page]) => (
+        {
+            name,
+            path: `${PROJECT}/${page}`,
+            scope: "project",
+        }
+    )),
     {
         name: "signing-keys",
         path: `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings/signing-keys`,
@@ -85,7 +111,6 @@ const listRoutes = new Set([
     "projects",
     "members",
     "access-rules",
-    "targets",
     "channels",
     "announcements",
     "releases",
@@ -100,12 +125,11 @@ const shortRoutes = new Set([
     "members",
     "access-rules",
     "org-settings",
-    "project",
     "targets",
     "channels",
     "announcements",
     "releases",
-    "channel-deployments",
+    "channel-overview",
     "signing-keys",
     "lobby",
     "mirrors",
@@ -119,7 +143,7 @@ const viewports = [
 ];
 
 test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
-    test.setTimeout(300_000);
+    test.setTimeout(480_000);
     const errors: string[] = [];
     const warnings: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -136,18 +160,16 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
             await page.emulateMedia({ colorScheme: theme });
 
             for (const route of routes) {
-                await page.goto(route.path);
-                await expect(page.getByText("页面加载失败")).toHaveCount(0);
+                const response = await page.goto(route.path);
+                expect(response?.ok(), route.path).toBe(true);
                 await expect(page.locator("main")).toBeVisible();
 
                 const headings = page.locator("h1");
                 await expect(headings).toHaveCount(1);
                 await expect(headings.first()).toBeVisible();
+                await expect(page.getByText("页面加载失败")).toHaveCount(0);
 
-                const titleSize = await headings.first().evaluate((element) => {
-                    return getComputedStyle(element).fontSize;
-                });
-                expect(titleSize).toBe("20px");
+                await expect(headings.first()).toHaveCSS("font-size", "24px");
 
                 const crumbs = page.locator("nav[aria-label=\"Breadcrumbs\"]").first();
                 if ((
@@ -191,7 +213,8 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
 
                 if (route.scope === "org") {
                     if (viewport.width > 768) {
-                        await expect(page.locator("nav[aria-label=\"组织导航\"]").first()).toBeVisible();
+                        await expect(page.locator("nav[aria-label=\"组织导航\"]").first())
+                            .toBeVisible();
                     } else {
                         await expect(page.locator(".admin-mobile-menu")).toBeVisible();
                     }
@@ -205,19 +228,25 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
                         await expect(page.locator(".project-mobile-nav")).toBeVisible();
                     }
                     await expect(page.locator("nav[aria-label=\"组织导航\"]")).toHaveCount(0);
+                    const format = route.path.match(/\/repositories\/(apt|rpm)/)?.[1];
+                    if (format) {
+                        await expect(headings.first()).toContainText(format.toUpperCase());
+                        if (!route.path.endsWith("/settings")) {
+                            const tab = route.path.endsWith("=packages")
+                                ? "安装包"
+                                : route.path.endsWith("=snapshots")
+                                    ? "快照"
+                                    : "概览";
+                            const tabs = page.getByRole("navigation", { name: "软件源视图" });
+                            await expect(tabs.getByRole("link", { name: tab }))
+                                .toHaveAttribute("aria-current", "page");
+                        }
+                    }
                 }
 
                 if (route.scope === "global") {
                     await expect(page.locator(".project-sidebar")).toHaveCount(0);
                     await expect(page.locator("nav[aria-label=\"组织导航\"]")).toHaveCount(0);
-                }
-
-                if (viewport.width <= 768 && route.scope === "org") {
-                    await expect(page.locator(".admin-mobile-menu")).toBeVisible();
-                }
-
-                if (viewport.width <= 1024 && route.scope === "project") {
-                    await expect(page.locator(".project-mobile-nav")).toBeVisible();
                 }
 
                 if (viewport.width === 1440) {
@@ -228,8 +257,9 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
                         }
                     ));
                     if (shortRoutes.has(route.name)) {
-                        expect(documentSize.scrollHeight).toBeLessThanOrEqual(documentSize.innerHeight
-                                                                              + 1);
+                        expect(documentSize.scrollHeight)
+                            .toBeLessThanOrEqual(documentSize.innerHeight
+                                                 + 1);
                     }
 
                     if (route.scope !== "global") {
@@ -261,28 +291,47 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
                     const titleBox = await headings.first().boundingBox();
                     if (route.name === "project" && titleBox) {
                         const firstCard = await page.locator(".stat-card").first().boundingBox();
-                        const metaStrip = await page.locator(".gh-meta-strip").first().boundingBox();
+                        const metaStrip = await page.locator(".gh-meta-strip")
+                            .first()
+                            .boundingBox();
+                        const setup = await page.locator("section.gh-box.gh-list-row")
+                            .first()
+                            .boundingBox();
                         const contentTop = metaStrip
                             ? metaStrip.y + metaStrip.height
                             : titleBox.y + titleBox.height;
+                        if (setup) {
+                            expect(setup.y - contentTop).toBeLessThanOrEqual(40);
+                        }
                         expect(firstCard).not.toBeNull();
                         if (firstCard) {
-                            expect(firstCard.y - contentTop).toBeLessThanOrEqual(40);
+                            const previousBottom = setup
+                                ? setup.y + setup.height
+                                : contentTop;
+                            expect(firstCard.y - previousBottom).toBeLessThanOrEqual(40);
                         }
                     }
 
                     if (listRoutes.has(route.name) && titleBox) {
-                        const toolbar = await page.locator(".admin-list-toolbar").first().boundingBox();
+                        const toolbar = await page.locator(".admin-list-toolbar")
+                            .first()
+                            .boundingBox();
                         expect(toolbar).not.toBeNull();
                         if (toolbar) {
                             expect(toolbar.y - (
                                 titleBox.y + titleBox.height
                             )).toBeLessThanOrEqual(40);
                         }
-                        const ctas = page
-                            .locator("button:visible")
-                            .filter({ hasText: /新建|添加|创建/ });
-                        await expect(ctas).toHaveCount(1);
+                        if (route.name === "releases") {
+                            const publish = page.getByRole("link", { name: "发布新版本" });
+                            await expect(publish).toBeVisible();
+                            await expect(publish)
+                                .toHaveAttribute("href", PROJECT + "/releases/new");
+                        } else {
+                            const ctas = page.locator("button:visible")
+                                .filter({ hasText: /新建|添加|创建/ });
+                            await expect(ctas).toHaveCount(1);
+                        }
                     }
                 }
 
@@ -310,6 +359,7 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
                 }
 
                 await page.screenshot({
+                    caret: "initial",
                     path: testInfo.outputPath(
                         "audit",
                         `${route.name}-${viewport.label}-${theme}.png`,
@@ -322,6 +372,67 @@ test("audit all admin routes in light and dark", async ({ page }, testInfo) => {
 
     expect(errors).toEqual([]);
     expect(warnings).toEqual([]);
+});
+
+test("keeps the release list filters when returning from a draft", async ({ page }) => {
+    await page.goto(PROJECT + "/releases?state=draft&q=1.0");
+    const channel = page.getByRole("combobox", { name: "发布频道" });
+    await channel.selectOption(CHANNEL_ID);
+    const draft = page.getByRole("link", { name: "1.0.0", exact: true });
+    await expect(page.getByRole("row").filter({ has: draft })).toContainText("稳定版");
+    await draft.click();
+    await expect(page.getByLabel("版本号")).toHaveValue("1.0.0");
+    await page.getByText("取消", { exact: true }).click();
+    await expect(channel).toHaveValue(CHANNEL_ID);
+    await expect(page.getByRole("combobox", { name: "状态" })).toHaveValue("draft");
+    await expect(page.getByPlaceholder("搜索版本号或提交")).toHaveValue("1.0");
+});
+
+test(
+    "preserves unsaved translations when the publisher chooses to keep editing",
+    async ({ page }) => {
+        await page.goto(`${PROJECT}/releases/new?draft=${DRAFT_ID}`);
+        const version = page.getByLabel("版本号");
+        const notes = page.getByRole("textbox", { name: "更新日志", exact: true });
+        const language = page.getByLabel("更新日志语言");
+        await version.fill("1.2.3");
+        await notes.fill("本次更新");
+        await language.selectOption("en-US");
+        await notes.fill("What's new");
+        await expect(page.getByRole("link", { name: "配置发布频道" }))
+            .toHaveAttribute("target", "_blank");
+        await page.getByRole("link", { name: "取消", exact: true }).click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "继续编辑" }).click();
+        await expect(version).toHaveValue("1.2.3");
+        await expect(notes).toHaveValue("What's new");
+        await language.selectOption("zh-CN");
+        await expect(notes).toHaveValue("本次更新");
+    },
+);
+
+test("long version names fit on a mobile release card", async ({ page, baseURL }) => {
+    const api = `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/automation/drafts`;
+    const headers = { origin: new URL(baseURL!).origin, "sec-fetch-site": "same-origin" };
+    const version = "2.1.0-" + "a".repeat(58);
+    const created = await page.request.post(api, {
+        headers,
+        data: { version, channelId: CHANNEL_ID, translations: {} },
+    });
+    expect(created.ok()).toBe(true);
+    const { id, revision } = await created.json();
+    try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(PROJECT + "/releases");
+        const card = page.locator(".admin-table-card").filter({ hasText: version });
+        await expect(card).toBeVisible();
+        expect(await card.evaluate(element => element.scrollWidth - element.clientWidth))
+            .toBeLessThanOrEqual(1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth))
+            .toBeLessThanOrEqual(390);
+    } finally {
+        const removed = await page.request.delete(`${api}/${id}?revision=${revision}`, { headers });
+        expect(removed.ok()).toBe(true);
+    }
 });
 
 test("topbar fits narrow viewports", async ({ page }) => {

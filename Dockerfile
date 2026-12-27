@@ -27,11 +27,13 @@ FROM docker.io/library/node:24-trixie-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV TMPDIR=/var/tmp/apiv3
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates sqv \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o node -g node /var/tmp/apiv3
 COPY --from=prod-deps --chown=node:node /prod/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --chown=node:node package.json next.config.ts ./

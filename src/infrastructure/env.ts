@@ -46,37 +46,27 @@ const envSchema = z.object({
     REDIS_URL: optionalString(),
 
     S3_ENDPOINT: optionalString(),
-    S3_PUBLIC_ENDPOINT: optionalString(),
     S3_PUBLIC_BASE_URL: optionalString(),
     S3_REGION: optionalString(),
     S3_BUCKET: optionalString(),
-    S3_STAGING_BUCKET: optionalString(),
     S3_ACCESS_KEY_ID: optionalString(),
     S3_SECRET_ACCESS_KEY: optionalString(),
     S3_FORCE_PATH_STYLE: optionalBoolean(),
     S3_CONDITIONAL_WRITE: optionalBoolean().transform((value) => value ?? false),
 
-    UPLOAD_MODE: z.enum(["presigned", "server"]).default("presigned"),
-    UPLOAD_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
-    UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(7_200),
     UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(2 * 1024 * 1024 * 1024),
-    UPLOAD_PART_SIZE_BYTES: z.coerce.number().int().min(5 * 1024 * 1024).default(32 * 1024 * 1024),
-    UPLOAD_MAX_ACTIVE_SESSIONS_PER_PROJECT: z.coerce.number().int().positive().default(20),
     PROJECT_MAX_STORAGE_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024 * 1024),
 
     WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
     WORKER_METRICS_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
     JOB_LEASE_SECONDS: z.coerce.number().int().positive().default(60),
     JOB_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
-    BSDIFF_PATH: z.string().min(1).default("bsdiff"),
-    BSPATCH_PATH: z.string().min(1).default("bspatch"),
     SQV_PATH: z.string().min(1).default("sqv"),
     DPKG_DEB_PATH: z.string().min(1).default("dpkg-deb"),
     RPM_PATH: z.string().min(1).default("rpm"),
     RPMKEYS_PATH: z.string().min(1).default("rpmkeys"),
     CREATEREPO_C_PATH: z.string().min(1).default("createrepo_c"),
     XZ_PATH: z.string().min(1).default("xz"),
-    DELTA_MAX_FILE_BYTES: z.coerce.number().int().positive().default(256 * 1024 * 1024),
     MANIFEST_EXPIRY_DAYS: z.coerce.number().int().positive().max(365).default(30),
 
     MIRROR_CREDENTIAL_KEY: z.preprocess(
@@ -94,7 +84,6 @@ const envSchema = z.object({
     RATE_LIMIT_ENABLED: optionalBoolean(),
     RATE_LIMIT_PUBLIC_RPM: z.coerce.number().int().positive().default(300),
     RATE_LIMIT_ADMIN_WRITE_RPM: z.coerce.number().int().positive().default(120),
-    RATE_LIMIT_UPLOAD_SESSION_RPM: z.coerce.number().int().positive().default(30),
     SSE_MAX_GLOBAL_CONNECTIONS: z.coerce.number().int().positive().default(200),
     SSE_MAX_USER_CONNECTIONS: z.coerce.number().int().positive().default(5),
     PUBLIC_CACHE_STALE_GRACE_SECONDS: z.coerce.number().int().min(0).max(3_600).default(300),
@@ -107,6 +96,7 @@ const envSchema = z.object({
         z.string().min(16).optional(),
     ),
 
+    AUTOMATION_GITHUB_APPS_FILE: optionalString(),
     GITHUB_CLIENT_ID: z.string().min(1),
     GITHUB_CLIENT_SECRET: z.string().min(1),
     BOOTSTRAP_OWNER_GITHUB_ID: z.preprocess(

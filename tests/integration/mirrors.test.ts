@@ -1,17 +1,32 @@
 import { getDb } from "@/infrastructure/db";
-import { jobs } from "@/infrastructure/db/schema";
-import { enqueueMirrorSync } from "@/modules/mirrors/sync";
-import { beforeEach, describe, expect, it } from "vitest";
+import { automationPlans, jobs, objectMirrorStates, releases } from "@/infrastructure/db/schema";
+import {
+    activateDistribution,
+    prepareMirrorsForIndex,
+} from "@/modules/automation/distribution-worker";
+import { sha256 } from "@/modules/automation/protocol";
+import { updateStorageMirror } from "@/modules/mirrors/service";
+import {
+    enqueueMirrorSync,
+    retryDueMirrorStates,
+    syncObjectToMirror,
+} from "@/modules/mirrors/sync";
+import { eq } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
 import {
+    addChannel,
     addMember,
     addMirror,
+    addTarget,
     createOrganization,
     createProject,
     createUser,
     truncateAll,
 } from "../helpers/db";
+import { seedDistribution } from "../helpers/distribution";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EDITOR = "user_editor";
@@ -47,13 +62,158 @@ describe("storage mirrors API", () => {
         const scope = { organizationId: ORG_ID, projectId: project.id };
         const first = await addMirror({ ...scope, name: "first" });
         await addMirror({ ...scope, name: "disabled", enabled: false });
-        const object = { ...scope, objectKey: "test.bin", objectSize: 8, objectSha256: "a".repeat(64) };
+        const object = {
+            ...scope,
+            objectKey: "test.bin",
+            objectSize: 8,
+            objectSha256: "a".repeat(64),
+        };
         const db = getDb();
         await enqueueMirrorSync(db, object);
         const second = await addMirror({ ...scope, name: "second" });
         await enqueueMirrorSync(db, object);
         const rows = await db.select({ payload: jobs.payload }).from(jobs);
-        expect(rows.map((row) => row.payload.mirrorId).sort()).toEqual([first.id, second.id].sort());
+        expect(rows.map((row) => row.payload.mirrorId).sort())
+            .toEqual([first.id, second.id].sort());
+    });
+
+    it("cancels queued transfers on disable and schedules a fresh check on enable", async () => {
+        const project = await createProject({ organizationId: ORG_ID, slug: "paused-mirror" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const mirror = await addMirror({
+            ...scope,
+            name: "edge",
+            publicBaseUrl: "https://1.1.1.1",
+        });
+        const db = getDb();
+        const objectKey = "app.bin";
+        await enqueueMirrorSync(
+            db,
+            { ...scope, objectKey, objectSize: 4, objectSha256: sha256("data") },
+        );
+        const setEnabled = (enabled: boolean) => updateStorageMirror(
+            EDITOR,
+            ORG_ID,
+            project.id,
+            mirror.id,
+            { enabled },
+            null,
+        );
+        const get = async () => (
+            await db.select().from(objectMirrorStates)
+        )[0];
+        await setEnabled(false);
+        await syncObjectToMirror({ objectKey, mirrorId: mirror.id });
+        expect(await get()).toMatchObject({ state: "cancelled", nextRetryAt: null });
+        expect(await retryDueMirrorStates()).toBe(0);
+        await setEnabled(true);
+        expect(await retryDueMirrorStates()).toBe(1);
+        expect(await get()).toMatchObject({ state: "pending", attempts: 0, verifiedAt: null });
+    });
+
+    it("checks bytes on required mirrors and rechecks after changing the root URL", async () => {
+        const project = await createProject({ organizationId: ORG_ID, slug: "checked-mirror" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const mirror = await addMirror({
+            ...scope,
+            name: "edge",
+            publicBaseUrl: "https://1.1.1.1",
+            required: true,
+        });
+        const objectKey = "test.bin";
+        const objectSha256 = createHash("sha256").update("good").digest("hex");
+        await enqueueMirrorSync(getDb(), { ...scope, objectKey, objectSize: 4, objectSha256 });
+        const sync = () => syncObjectToMirror({ objectKey, mirrorId: mirror.id });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("oops"))
+            .mockResolvedValueOnce(new Response("good")));
+        const status = async () => (
+            await getDb().select().from(objectMirrorStates)
+        )[0]!;
+        try {
+            await expect(sync()).rejects.toThrow("MIRROR_HTTP_HASH_MISMATCH");
+            await sync();
+            expect(await status()).toMatchObject({ state: "ready", remoteSha256: objectSha256 });
+            await updateStorageMirror(
+                EDITOR, ORG_ID, project.id, mirror.id,
+                { publicBaseUrl: "https://new.example.org" }, null,
+            );
+            expect(await status())
+                .toMatchObject({ state: "failed", remoteSha256: null, attempts: 0 });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("waits for checked mirrors and revalidates the signed URLs before activating", async () => {
+        const db = getDb();
+        const project = await createProject({ organizationId: ORG_ID, slug: "mirror-index" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const target = await addTarget({
+            ...scope, platform: "windows", arch: "x64", packageFormat: "portable",
+        });
+        const channel = await addChannel({ ...scope, slug: "stable" });
+        const first = await addMirror({
+            ...scope,
+            name: "main",
+            publicBaseUrl: "https://1.1.1.1/public",
+            required: true,
+            priority: 50,
+        });
+        const second = await addMirror({
+            ...scope, name: "edge", publicBaseUrl: "https://1.1.1.1/edge", priority: 10,
+        });
+        const releaseId = randomUUID();
+        await db.insert(releases)
+            .values({ ...scope, id: releaseId, version: "1.2.3", versionCode: 123 });
+        const digest = sha256("data");
+        const objectKey = `automation/${project.id}/${digest}/app.exe`;
+        const { plan, settings } = await seedDistribution({
+            ...scope, releaseId, targetId: target.id, channelId: channel.id, objectKey,
+            file: {
+                name: "app.exe", bytes: 4, sha256: digest, publish: false,
+                target: {
+                    platform: "windows",
+                    arch: "x64",
+                    packageFormat: "portable",
+                    format: "single_file",
+                },
+            },
+        });
+        expect(await prepareMirrorsForIndex(plan, settings)).toBeNull();
+        vi.stubGlobal("fetch", vi.fn(async () => new Response("data")));
+        try {
+            await syncObjectToMirror({ objectKey, mirrorId: second.id });
+            expect(await prepareMirrorsForIndex(plan, settings)).toBeNull();
+            await syncObjectToMirror({ objectKey, mirrorId: first.id });
+            const mirrors = await prepareMirrorsForIndex(plan, settings);
+            expect(mirrors).toEqual({
+                "app.exe": [
+                    second.publicBaseUrl + "/" + objectKey,
+                    first.publicBaseUrl + "/" + objectKey,
+                ],
+            });
+            const indexBytes = JSON.stringify({
+                targets: [
+                    {
+                        name: "app.exe",
+                        mirrors: mirrors!["app.exe"],
+                    },
+                ],
+            });
+            const [prepared] = await db.update(automationPlans)
+                .set({ indexBytes, indexSha: sha256(indexBytes) })
+                .where(eq(automationPlans.id, plan.id))
+                .returning();
+            await updateStorageMirror(
+                EDITOR, ORG_ID, project.id, first.id,
+                { publicBaseUrl: "https://new.example.org" }, null,
+            );
+            await expect(getDb().transaction(tx => activateDistribution(tx, prepared!, settings)))
+                .rejects
+                .toThrow("镜像");
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it("rejects a non-HTTPS public base URL", async () => {

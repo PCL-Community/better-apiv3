@@ -6,7 +6,6 @@ import {
     announcements,
     announcementTranslations,
     channels,
-    channelSignatureRequirements,
     lobbyServices,
     organizationMembers,
     organizationRoleGrants,
@@ -37,24 +36,14 @@ export async function truncateAll(): Promise<void> {
                 channel_repo_memberships,
                 repo_packages,
                 project_repo_configs,
-                channel_manifest_pointers,
-                withdrawals,
-                object_signatures,
-                manifest_publications,
-                deployments,
-                release_preparations,
                 signing_keys,
                 release_notes,
-                idempotency_records,
                 job_attempts,
                 job_dispatches,
                 jobs,
-                upload_sessions,
-                delta_patches,
                 artifacts,
                 releases,
                 object_mirror_states,
-                channel_signature_requirements,
                 service_credentials,
                 lobby_services,
                 announcement_translations,
@@ -195,7 +184,6 @@ export async function addTarget(input: {
     arch: "x64" | "arm64" | "universal";
     packageFormat: string;
     delivery?: "direct" | "package_repo";
-    patchSupported?: boolean;
     label?: string | null;
 }) {
     const [row] = await getDb()
@@ -207,7 +195,6 @@ export async function addTarget(input: {
             arch: input.arch,
             packageFormat: input.packageFormat,
             delivery: input.delivery ?? "direct",
-            patchSupported: input.patchSupported ?? true,
             label: input.label ?? null,
         })
         .returning();
@@ -218,6 +205,7 @@ export async function addTarget(input: {
 }
 
 export async function addChannel(input: {
+    id?: string;
     organizationId: string;
     projectId: string;
     slug: string;
@@ -226,6 +214,7 @@ export async function addChannel(input: {
     const [row] = await getDb()
         .insert(channels)
         .values({
+            id: input.id,
             organizationId: input.organizationId,
             projectId: input.projectId,
             slug: input.slug,
@@ -235,13 +224,6 @@ export async function addChannel(input: {
     if (!row) {
         throw new Error("Failed to create channel");
     }
-    await getDb()
-        .insert(channelSignatureRequirements)
-        .values([
-            { channelId: row.id, scheme: "ml-dsa-87", required: true, minKeyCount: 1 },
-            { channelId: row.id, scheme: "rsa-4096", required: true, minKeyCount: 1 },
-        ])
-        .onConflictDoNothing();
     return row;
 }
 

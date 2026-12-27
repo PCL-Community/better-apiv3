@@ -400,11 +400,15 @@ function parseArgs(argv: string[]): {
     basePath?: string;
     gitRef?: string;
     currentPath: string;
+    replacements: Map<string, string>;
+    removedFields: Set<string>;
     strict: boolean;
 } {
     let basePath: string | undefined;
     let gitRef: string | undefined;
     let currentPath = "openapi/public.json";
+    const replacements = new Map<string, string>();
+    const removedFields = new Set<string>();
     let strict = false;
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -417,11 +421,25 @@ function parseArgs(argv: string[]): {
         } else if (arg === "--current" && argv[i + 1]) {
             currentPath = argv[i + 1]!;
             i += 1;
+        } else if (arg === "--replace-get") {
+            const from = argv[++i];
+            const to = argv[++i];
+            if (!from?.startsWith("/") || !to?.startsWith("/") || replacements.has(from)) {
+                throw new Error("--replace-get requires a distinct old GET path and its new path");
+            }
+            replacements.set(from, to);
+        } else if (arg === "--remove-response-field") {
+            const field = argv[++i];
+            if (!field || !/^GET \/\S+ 2\d\d\.\S+$/.test(field)) {
+                throw new Error(
+                    "--remove-response-field requires a GET path, response code and field path");
+            }
+            removedFields.add(field);
         } else if (arg === "--strict") {
             strict = true;
         }
     }
-    return { basePath, gitRef, currentPath, strict };
+    return { basePath, gitRef, currentPath, strict, replacements, removedFields };
 }
 
 async function loadBaseline(
@@ -455,7 +473,26 @@ async function main(): Promise<void> {
         console.log("No baseline openapi/public.json found; skipping compatibility diff.");
         return;
     }
-    const breaking = diffPublicOpenApi(baseDoc, currentDoc);
+    for (const [from, to] of args.replacements) {
+        const oldPath = baseDoc.paths?.[from];
+        if (!oldPath || currentDoc.paths?.[from]) {
+            continue;
+        }
+        if (Object.keys(oldPath).length !== 1 || !oldPath.get ||
+            baseDoc.paths?.[to] || !currentDoc.paths?.[to]?.get) {
+            throw new Error(`Expected a new GET ${to} replacing only GET ${from}`);
+        }
+        console.warn(`Declared breaking change: GET ${from} replaced by GET ${to}`);
+        delete baseDoc.paths![from];
+    }
+    const breaking = diffPublicOpenApi(baseDoc, currentDoc).filter((change) => {
+        const suffix = ": required response field removed";
+        if (change.endsWith(suffix) && args.removedFields.has(change.slice(0, -suffix.length))) {
+            console.warn(`Declared breaking change: ${change}`);
+            return false;
+        }
+        return true;
+    });
     if (breaking.length > 0) {
         console.error("Breaking changes detected in public OpenAPI contract:");
         for (const item of breaking) {
@@ -463,7 +500,7 @@ async function main(): Promise<void> {
         }
         process.exit(1);
     }
-    console.log("Public OpenAPI compatibility check passed (no breaking changes).");
+    console.log("Public OpenAPI check passed (no undeclared breaking changes).");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

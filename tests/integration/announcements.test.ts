@@ -144,6 +144,195 @@ describe("announcements API", () => {
         expect(afterPublish.rowVersion).toBeGreaterThan(afterDefault.rowVersion);
     });
 
+    it("uses custom project languages for authoring, negotiation and fallback", async () => {
+        const app = createTestAdminApp(maintainerSession);
+        const url = "/api/v3/organizations/" + ORG_ID + "/projects";
+        const created = await app.request(url, {
+            method: "POST", headers: jsonHeaders,
+            body: JSON.stringify({
+                name: "Test", slug: PROJECT_SLUG, defaultLocale: "pt_br",
+                supportedLocales: ["pt-BR", "pt-PT", "zh-Hant-HK", "ko", "de", "cs", "pl", "it"],
+            }),
+        });
+        expect(created.status).toBe(201);
+        const project = await created.json() as { id: string; defaultLocale: string };
+        expect(project.defaultLocale).toBe("pt-BR");
+        const item = await addAnnouncement({
+            organizationId: ORG_ID, projectId: project.id,
+            publishedAt: new Date(), state: "published",
+        });
+        const api = url + "/" + project.id;
+        for (const locale of ["pt-BR", "pt-PT", "zh-Hant-HK"]) {
+            const put = await app.request(api + "/announcements/" + item.id + "/translations/"
+                                          + locale, {
+                method: "PUT", headers: jsonHeaders,
+                body: JSON.stringify({ title: locale, bodyMarkdown: "Test", actions: [] }),
+            });
+            expect(put.status).toBe(200);
+        }
+        const client = (
+            await import("@/server/public-app")
+        ).createPublicApp();
+        const path = "/v3/" + ORG_SLUG + "/" + PROJECT_SLUG + "/announcements/" + item.id;
+        const requested = await client.request(path, { headers: { "Accept-Language": "pt-PT" } });
+        expect(await requested.json()).toMatchObject({
+            locale: "pt-PT", title: "pt-PT", availableLocales: ["pt-BR", "pt-PT", "zh-Hant-HK"],
+        });
+        expect(await (
+            await client.request(path + "?locale=zh-Hant-HK")
+        ).json())
+            .toMatchObject({ title: "zh-Hant-HK" });
+        expect(await (
+            await client.request(path + "?locale=cs")
+        ).json())
+            .toMatchObject({ locale: "pt-BR", fallbackUsed: true });
+        const change = (supportedLocales: string[]) => app.request(api, {
+            method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ supportedLocales }),
+        });
+        expect((
+            await change(["pt-BR", "pt_br"])
+        ).ok).toBe(false);
+        expect((
+            await change(["pt-BR", "pt-PT"])
+        ).status).toBe(409);
+        expect((
+            await change(["pt-BR", "pt-PT", "zh-Hant-HK"])
+        ).status).toBe(200);
+        expect(await (
+            await client.request(path + "?locale=cs")
+        ).json())
+            .toMatchObject({ requestedLocale: "pt-BR" });
+    });
+
+    it(
+        "retains a published translation when editors delete both old languages after a default change",
+        async () => {
+            const app = createTestAdminApp(maintainerSession);
+            const project = await createProjectFixture();
+            const item = await addAnnouncement({
+                organizationId: ORG_ID,
+                projectId: project.id,
+                state: "published",
+                publishedAt: new Date(),
+            });
+            const locales = ["zh-CN", "en-US"];
+            for (const locale of locales) {
+                await addTranslation({ announcementId: item.id, locale });
+            }
+            const api = `/api/v3/organizations/${ORG_ID}/projects/${project.id}`;
+            const change = await app.request(api, {
+                method: "PATCH", headers: jsonHeaders,
+                body: JSON.stringify({
+                    defaultLocale: "fr-CA",
+                    supportedLocales: [...locales, "fr-CA"],
+                }),
+            });
+            expect(change.status).toBe(200);
+            const deletes = await Promise.all(locales.map(locale => app.request(
+                `${api}/announcements/${item.id}/translations/${locale}`,
+                { method: "DELETE", headers: jsonHeaders },
+            )));
+            expect(deletes.map(result => result.status).sort()).toEqual([204, 409]);
+            const client = (
+                await import("@/server/public-app")
+            ).createPublicApp();
+            const detail = await client.request(`/v3/${ORG_SLUG}/${PROJECT_SLUG}/announcements/${item.id}`);
+            expect(detail.status).toBe(200);
+            expect(await detail.json()).toMatchObject({
+                availableLocales: [locales[deletes.findIndex(result => result.status === 409)]],
+            });
+        },
+    );
+
+    it("never saves a translation and removes its project language concurrently", async () => {
+        const app = createTestAdminApp(maintainerSession);
+        const project = await createProjectFixture();
+        const item = await addAnnouncement({ organizationId: ORG_ID, projectId: project.id });
+        const api = `/api/v3/organizations/${ORG_ID}/projects/${project.id}`;
+        const [edit, remove] = await Promise.all([
+            app.request(`${api}/announcements/${item.id}/translations/en-US`, {
+                method: "PUT", headers: jsonHeaders,
+                body: JSON.stringify({ title: "English", bodyMarkdown: "Text", actions: [] }),
+            }),
+            app.request(api, {
+                method: "PATCH", headers: jsonHeaders,
+                body: JSON.stringify({ supportedLocales: ["zh-CN"] }),
+            }),
+        ]);
+        expect([[200, 409], [400, 200]]).toContainEqual([edit.status, remove.status]);
+    });
+
+    it("commits announcement content and settings under a single revision", async () => {
+        const app = createTestAdminApp(editorSession);
+        const project = await createProjectFixture();
+        const item = await addAnnouncement({
+            organizationId: ORG_ID,
+            projectId: project.id,
+            state: "published",
+            publishedAt: new Date(),
+        });
+        await addTranslation({ announcementId: item.id, locale: "zh-CN", title: "原文" });
+        const api = `/api/v3/organizations/${ORG_ID}/projects/${project.id}/announcements/${item.id}`;
+        const patch = (bodyMarkdown: string) => app.request(api, {
+            method: "PATCH", headers: jsonHeaders,
+            body: JSON.stringify({
+                rowVersion: item.rowVersion,
+                pinned: true,
+                translation: { locale: "zh-CN", title: "更新", bodyMarkdown },
+            }),
+        });
+        expect((
+            await patch(" ")
+        ).status).toBe(400);
+        expect(await (
+            await app.request(api)
+        ).json()).toMatchObject({
+            rowVersion: item.rowVersion, pinned: false, translations: [{ title: "原文" }],
+        });
+        expect(await (
+            await patch("新正文")
+        ).json()).toMatchObject({
+            rowVersion: item.rowVersion + 1, sourceVersion: item.sourceVersion + 1,
+            pinned: true, translations: [{ title: "更新", bodyMarkdown: "新正文" }],
+        });
+        expect((
+            await patch("过期提交")
+        ).status).toBe(409);
+    });
+
+    it("guards removal of archived translations against concurrent edits", async () => {
+        const app = createTestAdminApp(editorSession);
+        const project = await createProjectFixture();
+        const item = await addAnnouncement({
+            organizationId: ORG_ID, projectId: project.id, state: "archived",
+        });
+        await addTranslation({ announcementId: item.id, locale: "en-US" });
+        const api = `/api/v3/organizations/${ORG_ID}/projects/${project.id}/announcements/${item.id}`;
+        const edit = await app.request(api, {
+            method: "PATCH", headers: jsonHeaders,
+            body: JSON.stringify({
+                rowVersion: item.rowVersion,
+                translation: { locale: "en-US", title: "Edit", bodyMarkdown: "New" },
+            }),
+        });
+        const { rowVersion } = await edit.json() as { rowVersion: number };
+        const remove = (revision: number) => app.request(
+            api + "/translations/en-US?rowVersion=" + revision,
+            { method: "DELETE", headers: jsonHeaders },
+        );
+        expect((
+            await remove(item.rowVersion)
+        ).status).toBe(409);
+        expect((
+            await remove(rowVersion)
+        ).status).toBe(204);
+        expect(await (
+            await app.request(api)
+        ).json()).toMatchObject({
+            rowVersion: rowVersion + 1, translations: [],
+        });
+    });
+
     it("refuses to publish without a default translation", async () => {
         const project = await createProjectFixture();
         const editorApp = createTestAdminApp(editorSession);
@@ -157,7 +346,7 @@ describe("announcements API", () => {
             await created.json()
         ) as { id: string; rowVersion: number };
 
-        await editorApp.request(
+        const translated = await editorApp.request(
             `/api/v3/organizations/${ORG_ID}/projects/${project.id}/announcements/${announcement.id}/translations/en-US`,
             {
                 method: "PUT",
@@ -171,12 +360,13 @@ describe("announcements API", () => {
             },
         );
 
+        const { rowVersion } = await translated.json() as { rowVersion: number };
         const publish = await maintainerApp.request(
             `/api/v3/organizations/${ORG_ID}/projects/${project.id}/announcements/${announcement.id}/publish`,
             {
                 method: "POST",
                 headers: jsonHeaders,
-                body: JSON.stringify({ rowVersion: announcement.rowVersion }),
+                body: JSON.stringify({ rowVersion }),
             },
         );
         expect(publish.status).toBe(422);

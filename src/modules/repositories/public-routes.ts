@@ -23,7 +23,6 @@ const slugParam = z.string().min(1).max(63);
 const componentParam = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
 const debBinaryArchParam = z.enum(["binary-amd64", "binary-arm64"]);
 const rpmArchParam = z.enum(["x86_64", "aarch64"]);
-const sha256Param = z.string().regex(/^[0-9a-f]{64}$/);
 const safeFileParam = z.string().regex(/^[A-Za-z0-9._+-]{1,255}$/);
 
 const aptKeyBinaryRoute = createRoute({
@@ -108,7 +107,7 @@ const aptInReleaseRoute = createRoute({
 
 const aptByHashRoute = createRoute({
     method: "get",
-    path: "/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/SHA256/{sha256}",
+    path: "/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}",
     tags,
     operationId: "getPublicAptByHash",
     summary: "获取 APT 不可变 by-hash 索引文件",
@@ -117,7 +116,8 @@ const aptByHashRoute = createRoute({
             channel: slugParam,
             component: componentParam,
             binaryArch: debBinaryArchParam,
-            sha256: sha256Param,
+            algorithm: z.enum(["SHA256", "SHA512"]),
+            digest: z.string().regex(/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/),
         }),
     },
     responses: {
@@ -408,7 +408,15 @@ export function createRepositoryPublicRoutes() {
         aptByHashRoute,
         (
             async (c: Context<AppEnv>) => {
-                const { org, project, channel, component, binaryArch, sha256 } = c.req.param();
+                const {
+                    org,
+                    project,
+                    channel,
+                    component,
+                    binaryArch,
+                    algorithm,
+                    digest,
+                } = c.req.param();
                 const res = await getPublicAptByHash({
                     org: org!,
                     project: project!,
@@ -417,7 +425,10 @@ export function createRepositoryPublicRoutes() {
                     arch: binaryArch === "binary-amd64"
                         ? "amd64"
                         : "arm64",
-                    sha256: sha256!,
+                    algorithm: algorithm === "SHA512"
+                        ? "SHA512"
+                        : "SHA256",
+                    digest: digest!,
                 });
                 return new Response(new Uint8Array(res.bytes), {
                     status: 200,

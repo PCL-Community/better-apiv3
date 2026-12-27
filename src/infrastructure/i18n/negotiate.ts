@@ -1,10 +1,4 @@
-import {
-    DEFAULT_LOCALE,
-    getFallbackChain,
-    normalizeLocale,
-    SUPPORTED_LOCALE_CODES,
-    type SupportedLocale,
-} from "./locales";
+import { DEFAULT_LOCALE, normalizeProjectLocale } from "./locales";
 
 export type LanguageRange = {
     tag: string;
@@ -12,13 +6,13 @@ export type LanguageRange = {
 };
 
 export type LocaleNegotiation = {
-    requestedLocale: SupportedLocale;
-    locale: SupportedLocale;
+    requestedLocale: string;
+    locale: string;
     fallbackUsed: boolean;
 };
 
 export type TranslationSelection = {
-    locale: SupportedLocale;
+    locale: string;
     fallbackUsed: boolean;
 };
 
@@ -55,60 +49,57 @@ export function parseAcceptLanguage(header: string | null | undefined): Language
     return ranges.sort((a, b) => b.quality - a.quality);
 }
 
+function matchLocale(requested: string, supported: readonly string[]): string | undefined {
+    if (supported.includes(requested)) {
+        return requested;
+    }
+    const locale = new Intl.Locale(requested);
+    const variants = supported.filter(tag =>
+        tag === locale.language || tag.startsWith(locale.language + "-"),
+    );
+    const preferred = locale.maximize();
+    return variants.find(tag => tag === locale.baseName)
+           ?? variants.find(tag => tag === preferred.baseName)
+           ?? variants.find(tag => new Intl.Locale(tag).maximize().script === preferred.script)
+           ?? variants[0];
+}
+
 export function negotiateLocale(input: {
     query?: string | null;
     acceptLanguage?: string | null;
-    supported?: readonly string[];
+    supported: readonly string[];
     defaultLocale?: string | null;
 }): LocaleNegotiation {
-    const supported = new Set(
-        (
-            input.supported ?? SUPPORTED_LOCALE_CODES
-        )
-            .map((locale) => normalizeLocale(locale))
-            .filter((locale): locale is SupportedLocale => Boolean(locale)),
-    );
+    const { supported } = input;
+    const fallback = input.defaultLocale && supported.includes(input.defaultLocale)
+        ? input.defaultLocale
+        : supported[0] ?? DEFAULT_LOCALE;
 
-    const requestedDefault = normalizeLocale(input.defaultLocale) ?? DEFAULT_LOCALE;
-    const defaultSupported = supported.has(requestedDefault)
-        ? requestedDefault
-        : (
-            SUPPORTED_LOCALE_CODES.find((locale) => supported.has(locale)) ?? DEFAULT_LOCALE
-        );
-
-    const queryLocale = normalizeLocale(input.query);
-    if (queryLocale && supported.has(queryLocale)) {
-        return {
-            requestedLocale: queryLocale,
-            locale: queryLocale,
-            fallbackUsed: false,
-        };
+    function resolve(tag: string | null | undefined): LocaleNegotiation | null {
+        const requestedLocale = normalizeProjectLocale(tag);
+        if (!requestedLocale) {
+            return null;
+        }
+        const locale = matchLocale(requestedLocale, supported);
+        return locale
+            ? { requestedLocale, locale, fallbackUsed: locale !== requestedLocale }
+            : null;
     }
 
+    const query = resolve(input.query);
+    if (query) {
+        return query;
+    }
     for (const range of parseAcceptLanguage(input.acceptLanguage)) {
         if (range.tag === "*") {
-            return {
-                requestedLocale: defaultSupported,
-                locale: defaultSupported,
-                fallbackUsed: false,
-            };
+            break;
         }
-
-        const normalized = normalizeLocale(range.tag);
-        if (normalized && supported.has(normalized)) {
-            return {
-                requestedLocale: normalized,
-                locale: normalized,
-                fallbackUsed: false,
-            };
+        const match = resolve(range.tag);
+        if (match) {
+            return match;
         }
     }
-
-    return {
-        requestedLocale: defaultSupported,
-        locale: defaultSupported,
-        fallbackUsed: false,
-    };
+    return { requestedLocale: fallback, locale: fallback, fallbackUsed: false };
 }
 
 export function selectTranslationLocale(input: {
@@ -116,35 +107,11 @@ export function selectTranslationLocale(input: {
     availableLocales: readonly string[];
     projectDefaultLocale?: string | null;
 }): TranslationSelection | null {
-    const requested = normalizeLocale(input.requestedLocale) ?? DEFAULT_LOCALE;
-    const available = new Set(
-        input.availableLocales
-            .map((locale) => normalizeLocale(locale))
-            .filter((locale): locale is SupportedLocale => Boolean(locale)),
-    );
-
-    for (const candidate of getFallbackChain(requested)) {
-        if (available.has(candidate)) {
-            return {
-                locale: candidate,
-                fallbackUsed: candidate !== requested,
-            };
-        }
-    }
-
-    const projectDefault = normalizeLocale(input.projectDefaultLocale) ?? DEFAULT_LOCALE;
-    if (available.has(projectDefault)) {
-        return {
-            locale: projectDefault,
-            fallbackUsed: projectDefault !== requested,
-        };
-    }
-
-    const firstAvailable = SUPPORTED_LOCALE_CODES.find((locale) => available.has(locale));
-    return firstAvailable
-        ? {
-            locale: firstAvailable,
-            fallbackUsed: firstAvailable !== requested,
-        }
+    const { availableLocales, projectDefaultLocale, requestedLocale } = input;
+    const locale = matchLocale(requestedLocale, availableLocales)
+                   ?? availableLocales.find(tag => tag === projectDefaultLocale)
+                   ?? availableLocales[0];
+    return locale
+        ? { locale, fallbackUsed: locale !== requestedLocale }
         : null;
 }

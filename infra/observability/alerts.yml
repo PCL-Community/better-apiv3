@@ -2,25 +2,28 @@ groups:
   - name: better-apiv3-launch-slos
     interval: 30s
     rules:
-      - alert: ManifestExpiringSoon
-        expr: apiv3_manifest_seconds_until_expiry < 604800 and apiv3_manifest_seconds_until_expiry > 86400
+      - alert: ChannelHeadExpiringSoon
+        expr: |
+          apiv3_channel_head_seconds_until_expiry <= apiv3_channel_head_renewal_window_seconds / 2
+          and
+          apiv3_channel_head_seconds_until_expiry > apiv3_channel_head_renewal_window_seconds / 4
         for: 5m
         labels:
           severity: warning
           runbook: docs/runbooks/manifest-renewal.md
         annotations:
-          summary: "Active channel manifest expires within 7 days"
-          description: "Channel {{ $labels.channel }} / target {{ $labels.target }} manifest expires in {{ $value | humanizeDuration }}."
+          summary: "Signed channel head has used half its renewal window"
+          description: "The signed head for {{ $labels.organization }}/{{ $labels.project }}/{{ $labels.channel }} expires in {{ $value | humanizeDuration }}."
 
-      - alert: ManifestExpiringCritical
-        expr: apiv3_manifest_seconds_until_expiry <= 86400
+      - alert: ChannelHeadExpiringCritical
+        expr: apiv3_channel_head_seconds_until_expiry <= apiv3_channel_head_renewal_window_seconds / 4
         for: 1m
         labels:
           severity: critical
           runbook: docs/runbooks/manifest-renewal.md
         annotations:
-          summary: "Active channel manifest expires within 24 hours (or already expired)"
-          description: "Channel {{ $labels.channel }} / target {{ $labels.target }} has {{ $value | humanizeDuration }} until expiry. Renew and re-sign immediately."
+          summary: "Signed channel head has at most a quarter of its renewal window left"
+          description: "Check both signers immediately for {{ $labels.organization }}/{{ $labels.project }}/{{ $labels.channel }}. Time to expiry is {{ $value | humanizeDuration }}."
 
       - alert: PublicApiHigh5xxRate
         expr: |
@@ -51,13 +54,13 @@ groups:
           description: "Public API p95 response latency has been {{ $value }}s for 5 minutes."
 
       - alert: SignatureVerificationFailureSpike
-        expr: sum(increase(apiv3_signature_verifications_total{outcome!="ok"}[15m])) >= 5
+        expr: sum(increase(apiv3_signature_verifications_total{outcome=~"invalid|key_invalid|missing"}[15m])) >= 5
         for: 0m
         labels:
           severity: critical
           runbook: docs/runbooks/signing-and-key-rotation.md
         annotations:
-          summary: "Spike in manifest signature verification failures"
+          summary: "Spike in repository or Sparkle signature verification failures"
           description: "{{ $value }} signature verification failures occurred in the last 15 minutes."
 
       - alert: WorkerDispatchStalled

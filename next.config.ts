@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import http from "node:http";
+
+if (process.env.NODE_ENV === "development" && process.env.NODE_USE_ENV_PROXY === "1") {
+    http.setGlobalProxyFromEnv?.();
+}
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -29,7 +34,7 @@ const nextConfig: NextConfig = {
     cacheComponents: false,
     distDir: process.env.NEXT_DIST_DIR ?? ".next",
     poweredByHeader: false,
-    serverExternalPackages: ["pg", "pino", "pino-pretty"],
+    serverExternalPackages: ["ssh2-sftp-client", "pg", "pino", "pino-pretty"],
     async headers() {
         return [
             {

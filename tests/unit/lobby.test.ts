@@ -9,39 +9,49 @@ describe("aggregateLobbyStatus", () => {
     });
 
     it("returns operational when all services are operational", () => {
-        expect(aggregateLobbyStatus([{ status: "operational" }, { status: "operational" }])).toBe(
-            "operational",
-        );
+        expect(aggregateLobbyStatus([
+            { critical: false, status: "operational" },
+            { critical: false, status: "operational" },
+        ])).toBe("operational");
     });
 
     it("returns degraded when one service is degraded", () => {
-        expect(aggregateLobbyStatus([{ status: "operational" }, { status: "degraded" }])).toBe(
-            "degraded",
-        );
+        expect(aggregateLobbyStatus([
+            { critical: false, status: "operational" },
+            { critical: false, status: "degraded" },
+        ])).toBe("degraded");
     });
 
-    it("returns unavailable when every non-maintenance service is unavailable", () => {
-        expect(aggregateLobbyStatus([{ status: "unavailable" }, { status: "unavailable" }])).toBe(
-            "unavailable",
-        );
+    it("returns unavailable when a critical service fails despite healthy peers", () => {
+        expect(aggregateLobbyStatus([
+            { critical: true, status: "unavailable" },
+            { critical: false, status: "operational" },
+        ])).toBe("unavailable");
     });
 
-    it("returns maintenance when every service is in maintenance", () => {
-        expect(aggregateLobbyStatus([{ status: "maintenance" }, { status: "maintenance" }])).toBe(
-            "maintenance",
-        );
+    it("returns maintenance when a critical service is in maintenance", () => {
+        expect(aggregateLobbyStatus([
+            { critical: true, status: "maintenance" },
+            { critical: true, status: "unavailable" },
+        ])).toBe("maintenance");
     });
 
     it("treats mixed maintenance as degraded", () => {
-        expect(aggregateLobbyStatus([{ status: "maintenance" }, { status: "operational" }])).toBe(
-            "degraded",
-        );
+        expect(aggregateLobbyStatus([
+            { critical: false, status: "maintenance" },
+            { critical: false, status: "operational" },
+        ])).toBe("degraded");
+    });
+
+    it("allows new connections when only optional services fail", () => {
+        expect(aggregateLobbyStatus([{ critical: false, status: "unavailable" }])).toBe("degraded");
     });
 
     it("returns unknown when observations are missing", () => {
-        expect(aggregateLobbyStatus([{ status: "operational" }, { status: "unknown" }])).toBe(
-            "unknown",
-        );
+        expect(aggregateLobbyStatus([
+            { critical: false, status: "operational" },
+            { critical: false, status: "unknown" },
+        ])).toBe("unknown");
     });
 });
 

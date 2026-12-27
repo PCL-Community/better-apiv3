@@ -11,6 +11,7 @@ import {
 import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
 import { createAnnouncementRoutes } from "@/modules/announcements/routes";
 import { createAuditRoutes } from "@/modules/audit/routes";
+import { createAutomationAdminRoutes } from "@/modules/automation/routes";
 import { createJobRoutes } from "@/modules/jobs/routes";
 import { createLobbyRoutes } from "@/modules/lobby/routes";
 import { createMirrorRoutes } from "@/modules/mirrors/routes";
@@ -21,7 +22,6 @@ import { createReleaseRoutes } from "@/modules/releases/routes";
 import { createRepositoryRoutes } from "@/modules/repositories/routes";
 import { createSigningKeyRoutes } from "@/modules/signing/routes";
 import { createSparkleRoutes } from "@/modules/sparkle/routes";
-import { createUploadRoutes } from "@/modules/uploads/routes";
 import { OpenAPIHono } from "@hono/zod-openapi";
 
 import { adminDocConfig } from "./doc-config";
@@ -65,11 +65,11 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
     app.route("/organizations", createOrganizationRoutes());
     app.route("/organizations", createAuditRoutes());
     app.route("/organizations", createProjectRoutes());
+    app.route("/organizations", createAutomationAdminRoutes());
     app.route("/organizations", createAnnouncementRoutes());
     app.route("/organizations", createLobbyRoutes());
     app.route("/organizations", createMirrorRoutes());
     app.route("/organizations", createReleaseRoutes());
-    app.route("/organizations", createUploadRoutes());
     app.route("/organizations", createJobRoutes());
     app.route("/organizations", createSigningKeyRoutes());
     app.route("/organizations", createPublishingRoutes());

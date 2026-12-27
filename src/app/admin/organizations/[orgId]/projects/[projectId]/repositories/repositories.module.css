@@ -1,0 +1,136 @@
+.page {
+    container-type: inline-size;
+    min-width: 0;
+}
+
+.progress {
+    width: 100%;
+    accent-color: var(--fgColor-accent);
+}
+
+.stack, .pair {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+.pair {
+    gap: 2px;
+    overflow-wrap: anywhere;
+}
+
+.muted {
+    color: var(--fgColor-muted);
+    font-size: var(--text-body-size-medium, 14px);
+    font-weight: var(--base-text-weight-normal, 400);
+}
+
+.page :global(.admin-table-desktop) .muted,
+.page :global(.admin-table-cards) .muted {
+    font-size: var(--text-body-size-small, 12px);
+}
+
+.sourceInfo :global(.gh-meta-strip) {
+    font-size: var(--text-body-size-medium, 14px);
+    row-gap: 4px;
+}
+
+.page [data-component="FormControl.Caption"] {
+    font-size: 13px;
+}
+
+.row, .actions, .setting {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.setting {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+}
+
+.actions {
+    justify-content: flex-end;
+}
+
+.sourceRow {
+    flex-wrap: wrap;
+    padding-block: 14px;
+}
+
+.sourceInfo {
+    font-size: 14px;
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+
+.snippet {
+    background: var(--bgColor-muted);
+    border-radius: var(--borderRadius-medium);
+    font-size: 13px;
+    margin: 0;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    white-space: pre-wrap;
+}
+
+.select, .select select {
+    max-width: min(14rem, 65vw);
+}
+
+@media (max-width: 768px) {
+    .sourceRow .actions {
+        justify-content: flex-start;
+    }
+
+    .page :global(.admin-list-toolbar) > :global(.filter-bar) {
+        min-width: 0;
+    }
+
+    .page :global(.filter-bar-search) {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .page :global(.admin-table-card-actions):not(:has(button, a)) {
+        display: none;
+    }
+}
+
+.toolbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--borderColor-muted);
+}
+
+.toolbar :global(.gh-page-tabs) {
+    border-bottom: 0;
+}
+
+.toolbar .actions:empty {
+    display: none;
+}
+
+@container (max-width: 620px) {
+    .toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        border: none;
+    }
+
+    .toolbar :global(.gh-page-tabs) {
+        border-bottom: 1px solid var(--borderColor-muted);
+    }
+
+    .toolbar .actions {
+        justify-content: flex-start;
+    }
+}

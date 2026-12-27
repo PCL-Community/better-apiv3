@@ -300,6 +300,39 @@ export async function inspectDebPackage(input: {
     };
 }
 
+export function rpmSignatureFingerprints(output: string, trusted: string[]): string[] {
+    const signatures = output.split(/\r?\n/).map(line => line.trim())
+        .filter(line => /\bsignature\b.*: OK$/i.test(line));
+    if (!signatures.length) {
+        throw new PackageInspectionError(
+            "RPM_PACKAGE_SIGNATURE_MISSING",
+            "RPM 包体缺少有效的 OpenPGP 签名",
+        );
+    }
+    const found = new Set<string>();
+    for (const line of signatures) {
+        if (/\b(SHA-?1|MD5|DSA)\b/i.test(line)) {
+            throw new PackageInspectionError(
+                "RPM_PACKAGE_WEAK_SIGNATURE",
+                "RPM 包体使用了 SHA-1、MD5 或 DSA 弱签名算法",
+            );
+        }
+        const full = line.match(/\bkey fingerprint:\s*([0-9a-f]{40}|[0-9a-f]{64}): OK$/i)?.[1];
+        const short = line.match(/\bkey ID\s+([0-9a-f]{8}|[0-9a-f]{16}): OK$/i)?.[1];
+        const matches = trusted.filter(fingerprint => full
+            ? fingerprint.toLowerCase() === full.toLowerCase()
+            : short && fingerprint.toLowerCase().endsWith(short.toLowerCase()));
+        if (matches.length !== 1) {
+            throw new PackageInspectionError(
+                "RPM_PACKAGE_SIGNATURE_UNTRUSTED",
+                "RPM 包体签名密钥未能唯一匹配项目活跃的 rpm_package 指纹",
+            );
+        }
+        found.add(matches[0]!);
+    }
+    return [...found];
+}
+
 export async function inspectRpmPackage(input: {
     filePath: string;
     expectedRepoArch: "x86_64" | "aarch64";
@@ -438,52 +471,12 @@ export async function inspectRpmPackage(input: {
                 );
             }
 
-            const sigLines = checksigOut
-                .split(/\r?\n/)
-                .map((line) => line.trim())
-                .filter((line) => /signature|digest/i.test(line));
-            const hasWeakAlgo = sigLines.some((line) =>
-                /\b(SHA1|MD5|DSA)\b/i.test(line) && /: OK$/i.test(line),
+            matchedFingerprints.push(
+                ...rpmSignatureFingerprints(
+                    checksigOut,
+                    input.trustedKeys.map(key => key.fingerprint),
+                ),
             );
-            if (hasWeakAlgo) {
-                throw new PackageInspectionError(
-                    "RPM_PACKAGE_WEAK_SIGNATURE",
-                    "RPM 包体包含弱算法（SHA-1 / MD5 / DSA）签名，已拒绝",
-                );
-            }
-            const hasVerifiedSig = sigLines.some(
-                (line) => /signature/i.test(line) && /: OK$/i.test(line),
-            );
-            if (!hasVerifiedSig) {
-                throw new PackageInspectionError(
-                    "RPM_PACKAGE_SIGNATURE_MISSING",
-                    "RPM 包体缺少有效的 OpenPGP 签名",
-                );
-            }
-
-            // Record trusted key fingerprints whose 16-char short ID appears in rpmkeys output.
-            for (const line of sigLines) {
-                if (!/signature/i.test(line) || !/: OK$/i.test(line)) {
-                    continue;
-                }
-                const keyIdMatch = line.match(/key ID\s+([0-9a-f]{8,64})/i);
-                if (keyIdMatch) {
-                    const reportedId = keyIdMatch[1]!.toLowerCase();
-                    for (const key of input.trustedKeys) {
-                        if (key.fingerprint.toLowerCase().endsWith(reportedId)) {
-                            if (!matchedFingerprints.includes(key.fingerprint)) {
-                                matchedFingerprints.push(key.fingerprint);
-                            }
-                        }
-                    }
-                }
-            }
-            if (matchedFingerprints.length === 0) {
-                throw new PackageInspectionError(
-                    "RPM_PACKAGE_SIGNATURE_UNTRUSTED",
-                    "RPM 包体签名密钥未能匹配项目活跃的 rpm_package 指纹",
-                );
-            }
         } finally {
             await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
         }

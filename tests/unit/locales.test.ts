@@ -1,8 +1,4 @@
-import {
-    getFallbackChain,
-    normalizeLocale,
-    SUPPORTED_LOCALE_CODES,
-} from "@/infrastructure/i18n/locales";
+import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import {
     negotiateLocale,
     parseAcceptLanguage,
@@ -10,23 +6,21 @@ import {
 } from "@/infrastructure/i18n/negotiate";
 import { describe, expect, it } from "vitest";
 
-describe("locale normalization", () => {
-    it("maps aliases to canonical locales", () => {
-        expect(normalizeLocale("zh")).toBe("zh-CN");
-        expect(normalizeLocale("zh-Hans-CN")).toBe("zh-CN");
-        expect(normalizeLocale("zh-Hant-HK")).toBe("zh-TW");
-        expect(normalizeLocale("en")).toBe("en-US");
-        expect(normalizeLocale("en_GB")).toBe("en-GB");
-        expect(normalizeLocale("ja")).toBe("ja-JP");
-        expect(normalizeLocale("fr")).toBe("fr-FR");
-        expect(normalizeLocale("es")).toBe("es-ES");
-        expect(normalizeLocale("de")).toBeNull();
+describe("project language tags", () => {
+    it("keeps distinct region and script variants and canonicalizes input", () => {
+        expect(normalizeProjectLocale(" pt_br ")).toBe("pt-BR");
+        expect(normalizeProjectLocale("pt-PT")).toBe("pt-PT");
+        expect(normalizeProjectLocale("zh-hant-hk")).toBe("zh-Hant-HK");
+        expect(normalizeProjectLocale("de")).toBe("de");
+        expect(normalizeProjectLocale("en/US")).toBeNull();
     });
 
-    it("provides explicit fallback chains", () => {
-        expect(getFallbackChain("en-GB")).toEqual(["en-GB", "en-US", "zh-CN"]);
-        expect(getFallbackChain("zh-TW")).toEqual(["zh-TW", "zh-CN"]);
-        expect(getFallbackChain("de")).toEqual(["zh-CN"]);
+    it("prefers the matching script and the project default for missing translations", () => {
+        const supported = ["zh-CN", "de", "zh-TW", "en-US"];
+        expect(negotiateLocale({ query: "zh-Hant-HK", supported }).locale).toBe("zh-TW");
+        expect(selectTranslationLocale({
+            requestedLocale: "pt-BR", availableLocales: supported, projectDefaultLocale: "de",
+        })).toEqual({ locale: "de", fallbackUsed: true });
     });
 });
 
@@ -45,7 +39,7 @@ describe("locale negotiation", () => {
             negotiateLocale({
                 query: "en-GB",
                 acceptLanguage: "ja-JP",
-                supported: SUPPORTED_LOCALE_CODES,
+                supported: ["zh-CN", "en-US", "en-GB", "ja-JP"],
                 defaultLocale: "zh-CN",
             }),
         ).toEqual({
@@ -59,7 +53,7 @@ describe("locale negotiation", () => {
         expect(
             negotiateLocale({
                 acceptLanguage: "de-DE, ja-JP;q=0.9, en;q=0.8",
-                supported: SUPPORTED_LOCALE_CODES,
+                supported: ["zh-CN", "en-US", "en-GB", "ja-JP"],
                 defaultLocale: "zh-CN",
             }).locale,
         ).toBe("ja-JP");

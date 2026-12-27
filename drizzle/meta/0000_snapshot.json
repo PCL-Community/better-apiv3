@@ -1,5 +1,5 @@
 {
-    "id": "654494a7-2673-4339-8b87-ff141cabd262",
+    "id": "b2d0cf35-213c-4858-b7e4-43b4e0b4e562",
     "prevId": "00000000-0000-0000-0000-000000000000",
     "version": "7",
     "dialect": "postgresql",
@@ -317,197 +317,6 @@
                 "announcements_time_window": {
                     "name": "announcements_time_window",
                     "value": "\"announcements\".\"starts_at\"\n            IS NULL OR\n            \"announcements\".\"ends_at\"\n            IS\n            NULL\n            OR\n            \"announcements\".\"ends_at\"\n            >\n            \"announcements\".\"starts_at\""
-                }
-            },
-            "isRLSEnabled": false
-        },
-        "public.idempotency_records": {
-            "name": "idempotency_records",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "actor_user_id": {
-                    "name": "actor_user_id",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "method": {
-                    "name": "method",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "path": {
-                    "name": "path",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "key": {
-                    "name": "key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "request_hash": {
-                    "name": "request_hash",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "status": {
-                    "name": "status",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'processing'"
-                },
-                "resource_type": {
-                    "name": "resource_type",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "resource_id": {
-                    "name": "resource_id",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "response_status": {
-                    "name": "response_status",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "response_body": {
-                    "name": "response_body",
-                    "type": "jsonb",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                },
-                "expires_at": {
-                    "name": "expires_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true
-                }
-            },
-            "indexes": {
-                "idempotency_records_scope_key_idx": {
-                    "name": "idempotency_records_scope_key_idx",
-                    "columns": [
-                        {
-                            "expression": "organization_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "actor_user_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "method",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "path",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "key",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "idempotency_records_expires_idx": {
-                    "name": "idempotency_records_expires_idx",
-                    "columns": [
-                        {
-                            "expression": "expires_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "idempotency_records_organization_id_organizations_id_fk": {
-                    "name": "idempotency_records_organization_id_organizations_id_fk",
-                    "tableFrom": "idempotency_records",
-                    "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "idempotency_records_actor_user_id_user_id_fk": {
-                    "name": "idempotency_records_actor_user_id_user_id_fk",
-                    "tableFrom": "idempotency_records",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "actor_user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "idempotency_records_status": {
-                    "name": "idempotency_records_status",
-                    "value": "\"idempotency_records\".\"status\"\n            IN ('processing', 'completed')"
-                },
-                "idempotency_records_request_hash_format": {
-                    "name": "idempotency_records_request_hash_format",
-                    "value": "\"idempotency_records\".\"request_hash\"\n            ~ '^[0-9a-f]{64}$'"
                 }
             },
             "isRLSEnabled": false
@@ -1090,41 +899,23 @@
                     "primaryKey": false,
                     "notNull": true
                 },
-                "staging_key": {
-                    "name": "staging_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
                 "object_key": {
                     "name": "object_key",
                     "type": "text",
                     "primaryKey": false,
-                    "notNull": false
+                    "notNull": true
                 },
-                "declared_sha256": {
-                    "name": "declared_sha256",
+                "sha256": {
+                    "name": "sha256",
                     "type": "text",
                     "primaryKey": false,
                     "notNull": true
                 },
-                "verified_sha256": {
-                    "name": "verified_sha256",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "declared_size": {
-                    "name": "declared_size",
+                "size": {
+                    "name": "size",
                     "type": "bigint",
                     "primaryKey": false,
                     "notNull": true
-                },
-                "verified_size": {
-                    "name": "verified_size",
-                    "type": "bigint",
-                    "primaryKey": false,
-                    "notNull": false
                 },
                 "format": {
                     "name": "format",
@@ -1133,31 +924,12 @@
                     "primaryKey": false,
                     "notNull": true
                 },
-                "state": {
-                    "name": "state",
-                    "type": "artifact_state",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'pending_upload'"
-                },
-                "error_code": {
-                    "name": "error_code",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
                 "verified_at": {
                     "name": "verified_at",
                     "type": "timestamp with time zone",
                     "primaryKey": false,
-                    "notNull": false
+                    "notNull": true,
+                    "default": "now()"
                 },
                 "created_at": {
                     "name": "created_at",
@@ -1196,17 +968,11 @@
                     "method": "btree",
                     "with": {}
                 },
-                "artifacts_project_state_idx": {
-                    "name": "artifacts_project_state_idx",
+                "artifacts_project_idx": {
+                    "name": "artifacts_project_idx",
                     "columns": [
                         {
                             "expression": "project_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "state",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
@@ -1245,19 +1011,6 @@
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 },
-                "artifacts_created_by_user_id_fk": {
-                    "name": "artifacts_created_by_user_id_fk",
-                    "tableFrom": "artifacts",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
                 "artifacts_project_fk": {
                     "name": "artifacts_project_fk",
                     "tableFrom": "artifacts",
@@ -1278,312 +1031,13 @@
             "uniqueConstraints": {},
             "policies": {},
             "checkConstraints": {
-                "artifacts_declared_sha256_format": {
-                    "name": "artifacts_declared_sha256_format",
-                    "value": "\"artifacts\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
+                "artifacts_sha256_format": {
+                    "name": "artifacts_sha256_format",
+                    "value": "\"artifacts\".\"sha256\" ~ '^[0-9a-f]{64}$'"
                 },
-                "artifacts_verified_sha256_format": {
-                    "name": "artifacts_verified_sha256_format",
-                    "value": "\"artifacts\".\"verified_sha256\"\n            IS NULL OR\n            \"artifacts\".\"verified_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
-                },
-                "artifacts_declared_size_range": {
-                    "name": "artifacts_declared_size_range",
-                    "value": "\"artifacts\".\"declared_size\"\n            > 0 AND\n            \"artifacts\".\"declared_size\"\n            <=\n            2147483648"
-                },
-                "artifacts_verified_size_range": {
-                    "name": "artifacts_verified_size_range",
-                    "value": "\"artifacts\".\"verified_size\"\n            IS NULL OR (\n            \"artifacts\".\"verified_size\"\n            >\n            0\n            AND\n            \"artifacts\".\"verified_size\"\n            <=\n            2147483648\n            )"
-                }
-            },
-            "isRLSEnabled": false
-        },
-        "public.delta_patches": {
-            "name": "delta_patches",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "base_artifact_id": {
-                    "name": "base_artifact_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "target_artifact_id": {
-                    "name": "target_artifact_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "algorithm": {
-                    "name": "algorithm",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'bsdiff'"
-                },
-                "format_version": {
-                    "name": "format_version",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'BSDIFF40'"
-                },
-                "file_name": {
-                    "name": "file_name",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "staging_key": {
-                    "name": "staging_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "object_key": {
-                    "name": "object_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "declared_sha256": {
-                    "name": "declared_sha256",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "verified_sha256": {
-                    "name": "verified_sha256",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "size": {
-                    "name": "size",
-                    "type": "bigint",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "source": {
-                    "name": "source",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'upload'"
-                },
-                "state": {
-                    "name": "state",
-                    "type": "artifact_state",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'pending_upload'"
-                },
-                "error_code": {
-                    "name": "error_code",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "verified_at": {
-                    "name": "verified_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                },
-                "updated_at": {
-                    "name": "updated_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "delta_patches_pair_idx": {
-                    "name": "delta_patches_pair_idx",
-                    "columns": [
-                        {
-                            "expression": "base_artifact_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "target_artifact_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "algorithm",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "format_version",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "delta_patches_project_state_idx": {
-                    "name": "delta_patches_project_state_idx",
-                    "columns": [
-                        {
-                            "expression": "project_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "delta_patches_target_idx": {
-                    "name": "delta_patches_target_idx",
-                    "columns": [
-                        {
-                            "expression": "target_artifact_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "delta_patches_base_artifact_id_artifacts_id_fk": {
-                    "name": "delta_patches_base_artifact_id_artifacts_id_fk",
-                    "tableFrom": "delta_patches",
-                    "tableTo": "artifacts",
-                    "columnsFrom": [
-                        "base_artifact_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "delta_patches_target_artifact_id_artifacts_id_fk": {
-                    "name": "delta_patches_target_artifact_id_artifacts_id_fk",
-                    "tableFrom": "delta_patches",
-                    "tableTo": "artifacts",
-                    "columnsFrom": [
-                        "target_artifact_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "delta_patches_created_by_user_id_fk": {
-                    "name": "delta_patches_created_by_user_id_fk",
-                    "tableFrom": "delta_patches",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "delta_patches_project_fk": {
-                    "name": "delta_patches_project_fk",
-                    "tableFrom": "delta_patches",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "delta_patches_algorithm": {
-                    "name": "delta_patches_algorithm",
-                    "value": "\"delta_patches\".\"algorithm\"\n        = 'bsdiff'"
-                },
-                "delta_patches_format": {
-                    "name": "delta_patches_format",
-                    "value": "\"delta_patches\".\"format_version\"\n        = 'BSDIFF40'"
-                },
-                "delta_patches_file_name_format": {
-                    "name": "delta_patches_file_name_format",
-                    "value": "\"delta_patches\".\"file_name\"\n            ~ '^[0-9a-f]{64}_[0-9a-f]{64}\\.patch$'"
-                },
-                "delta_patches_declared_sha256_format": {
-                    "name": "delta_patches_declared_sha256_format",
-                    "value": "\"delta_patches\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
-                },
-                "delta_patches_verified_sha256_format": {
-                    "name": "delta_patches_verified_sha256_format",
-                    "value": "\"delta_patches\".\"verified_sha256\"\n            IS NULL OR\n            \"delta_patches\".\"verified_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
-                },
-                "delta_patches_size_range": {
-                    "name": "delta_patches_size_range",
-                    "value": "(\"delta_patches\".\"size\" > 0 AND \"delta_patches\".\"size\" <= 268435456)\n                OR (\n                \"delta_patches\".\"state\"\n                IN\n                (\n                'skipped'\n                ,\n                'rejected'\n                )\n                AND\n                \"delta_patches\".\"size\"\n                =\n                0\n                )"
+                "artifacts_size_range": {
+                    "name": "artifacts_size_range",
+                    "value": "\"artifacts\".\"size\" between 1 and 2147483648"
                 }
             },
             "isRLSEnabled": false
@@ -1617,11 +1071,24 @@
                     "primaryKey": false,
                     "notNull": true
                 },
+                "reserved": {
+                    "name": "reserved",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": true
+                },
                 "version_code": {
                     "name": "version_code",
                     "type": "integer",
                     "primaryKey": false,
                     "notNull": true
+                },
+                "version_commit": {
+                    "name": "version_commit",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
                 },
                 "notes": {
                     "name": "notes",
@@ -1636,7 +1103,7 @@
                     "typeSchema": "public",
                     "primaryKey": false,
                     "notNull": true,
-                    "default": "'draft'"
+                    "default": "'processing'"
                 },
                 "row_version": {
                     "name": "row_version",
@@ -1684,6 +1151,7 @@
                         }
                     ],
                     "isUnique": true,
+                    "where": "\"releases\".\"version_commit\"\n            is null and \"releases\".\"reserved\"",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -1705,6 +1173,7 @@
                         }
                     ],
                     "isUnique": true,
+                    "where": "\"releases\".\"version_commit\"\n            is null",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -1771,6 +1240,10 @@
             "uniqueConstraints": {},
             "policies": {},
             "checkConstraints": {
+                "releases_version_commit_format": {
+                    "name": "releases_version_commit_format",
+                    "value": "\"releases\".\"version_commit\"\n        ~ '^[a-f0-9]{40}$'"
+                },
                 "releases_version_format": {
                     "name": "releases_version_format",
                     "value": "\"releases\".\"version\"\n            ~ '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$'"
@@ -3038,80 +2511,6 @@
             "checkConstraints": {},
             "isRLSEnabled": false
         },
-        "public.channel_signature_requirements": {
-            "name": "channel_signature_requirements",
-            "schema": "",
-            "columns": {
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "scheme": {
-                    "name": "scheme",
-                    "type": "signature_scheme",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "required": {
-                    "name": "required",
-                    "type": "boolean",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": true
-                },
-                "min_key_count": {
-                    "name": "min_key_count",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": 1
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {},
-            "foreignKeys": {
-                "channel_signature_requirements_channel_id_channels_id_fk": {
-                    "name": "channel_signature_requirements_channel_id_channels_id_fk",
-                    "tableFrom": "channel_signature_requirements",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {
-                "channel_signature_requirements_channel_id_scheme_pk": {
-                    "name": "channel_signature_requirements_channel_id_scheme_pk",
-                    "columns": [
-                        "channel_id",
-                        "scheme"
-                    ]
-                }
-            },
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "channel_signature_requirements_min_keys": {
-                    "name": "channel_signature_requirements_min_keys",
-                    "value": "\"channel_signature_requirements\".\"min_key_count\"\n        > 0"
-                }
-            },
-            "isRLSEnabled": false
-        },
         "public.channels": {
             "name": "channels",
             "schema": "",
@@ -3147,25 +2546,12 @@
                     "primaryKey": false,
                     "notNull": true
                 },
-                "current_deployment_id": {
-                    "name": "current_deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
                 "revision": {
                     "name": "revision",
                     "type": "integer",
                     "primaryKey": false,
                     "notNull": true,
                     "default": 0
-                },
-                "signature_policy": {
-                    "name": "signature_policy",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'manifest'"
                 },
                 "created_at": {
                     "name": "created_at",
@@ -3221,19 +2607,6 @@
                 }
             },
             "foreignKeys": {
-                "channels_current_deployment_id_deployments_id_fk": {
-                    "name": "channels_current_deployment_id_deployments_id_fk",
-                    "tableFrom": "channels",
-                    "tableTo": "deployments",
-                    "columnsFrom": [
-                        "current_deployment_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
                 "channels_project_fk": {
                     "name": "channels_project_fk",
                     "tableFrom": "channels",
@@ -3324,13 +2697,6 @@
                     "primaryKey": false,
                     "notNull": true,
                     "default": "'direct'"
-                },
-                "patch_supported": {
-                    "name": "patch_supported",
-                    "type": "boolean",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": true
                 },
                 "label": {
                     "name": "label",
@@ -3587,917 +2953,6 @@
             },
             "isRLSEnabled": false
         },
-        "public.channel_manifest_pointers": {
-            "name": "channel_manifest_pointers",
-            "schema": "",
-            "columns": {
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "target_id": {
-                    "name": "target_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "publication_id": {
-                    "name": "publication_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "updated_at": {
-                    "name": "updated_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "channel_manifest_pointers_publication_idx": {
-                    "name": "channel_manifest_pointers_publication_idx",
-                    "columns": [
-                        {
-                            "expression": "publication_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "channel_manifest_pointers_channel_id_channels_id_fk": {
-                    "name": "channel_manifest_pointers_channel_id_channels_id_fk",
-                    "tableFrom": "channel_manifest_pointers",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "channel_manifest_pointers_target_id_project_targets_id_fk": {
-                    "name": "channel_manifest_pointers_target_id_project_targets_id_fk",
-                    "tableFrom": "channel_manifest_pointers",
-                    "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "channel_manifest_pointers_publication_id_manifest_publications_id_fk": {
-                    "name": "channel_manifest_pointers_publication_id_manifest_publications_id_fk",
-                    "tableFrom": "channel_manifest_pointers",
-                    "tableTo": "manifest_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "no action",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {
-                "channel_manifest_pointers_channel_id_target_id_pk": {
-                    "name": "channel_manifest_pointers_channel_id_target_id_pk",
-                    "columns": [
-                        "channel_id",
-                        "target_id"
-                    ]
-                }
-            },
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {},
-            "isRLSEnabled": false
-        },
-        "public.deployments": {
-            "name": "deployments",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "release_id": {
-                    "name": "release_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "preparation_id": {
-                    "name": "preparation_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "kind": {
-                    "name": "kind",
-                    "type": "deployment_kind",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'release'"
-                },
-                "sequence": {
-                    "name": "sequence",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "deployments_channel_sequence_idx": {
-                    "name": "deployments_channel_sequence_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "sequence",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "deployments_preparation_idx": {
-                    "name": "deployments_preparation_idx",
-                    "columns": [
-                        {
-                            "expression": "preparation_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "deployments_channel_release_idx": {
-                    "name": "deployments_channel_release_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "release_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "where": "\"deployments\".\"release_id\"\n            IS NOT NULL",
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "deployments_project_created_idx": {
-                    "name": "deployments_project_created_idx",
-                    "columns": [
-                        {
-                            "expression": "project_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "created_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "deployments_release_idx": {
-                    "name": "deployments_release_idx",
-                    "columns": [
-                        {
-                            "expression": "release_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "deployments_channel_id_channels_id_fk": {
-                    "name": "deployments_channel_id_channels_id_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "deployments_release_id_releases_id_fk": {
-                    "name": "deployments_release_id_releases_id_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "no action",
-                    "onUpdate": "no action"
-                },
-                "deployments_preparation_id_release_preparations_id_fk": {
-                    "name": "deployments_preparation_id_release_preparations_id_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "release_preparations",
-                    "columnsFrom": [
-                        "preparation_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "no action",
-                    "onUpdate": "no action"
-                },
-                "deployments_created_by_user_id_fk": {
-                    "name": "deployments_created_by_user_id_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "deployments_project_fk": {
-                    "name": "deployments_project_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "deployments_channel_fk": {
-                    "name": "deployments_channel_fk",
-                    "tableFrom": "deployments",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "deployments_sequence_positive": {
-                    "name": "deployments_sequence_positive",
-                    "value": "\"deployments\".\"sequence\"\n        > 0"
-                },
-                "deployments_release_shape": {
-                    "name": "deployments_release_shape",
-                    "value": "(\"deployments\".\"kind\" = 'pause' AND \"deployments\".\"release_id\" IS NULL)\n                OR (\n                \"deployments\".\"kind\"\n                =\n                'release'\n                AND\n                \"deployments\".\"release_id\"\n                IS\n                NOT\n                NULL\n                )"
-                }
-            },
-            "isRLSEnabled": false
-        },
-        "public.manifest_publications": {
-            "name": "manifest_publications",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "target_id": {
-                    "name": "target_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "release_id": {
-                    "name": "release_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "preparation_id": {
-                    "name": "preparation_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "deployment_id": {
-                    "name": "deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "kind": {
-                    "name": "kind",
-                    "type": "publication_kind",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'release'"
-                },
-                "schema_version": {
-                    "name": "schema_version",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": 1
-                },
-                "publication_sequence": {
-                    "name": "publication_sequence",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "object_key": {
-                    "name": "object_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "sha256": {
-                    "name": "sha256",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "signature_policy_snapshot": {
-                    "name": "signature_policy_snapshot",
-                    "type": "jsonb",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "expires_at": {
-                    "name": "expires_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "state": {
-                    "name": "state",
-                    "type": "publication_state",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'awaiting_signature'"
-                },
-                "source": {
-                    "name": "source",
-                    "type": "publication_source",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'prepared'"
-                },
-                "renewed_from_id": {
-                    "name": "renewed_from_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                },
-                "verified_at": {
-                    "name": "verified_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "published_at": {
-                    "name": "published_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": false
-                }
-            },
-            "indexes": {
-                "manifest_publications_sequence_idx": {
-                    "name": "manifest_publications_sequence_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "target_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "publication_sequence",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "manifest_publications_sha_idx": {
-                    "name": "manifest_publications_sha_idx",
-                    "columns": [
-                        {
-                            "expression": "sha256",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "manifest_publications_project_state_idx": {
-                    "name": "manifest_publications_project_state_idx",
-                    "columns": [
-                        {
-                            "expression": "project_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "manifest_publications_preparation_idx": {
-                    "name": "manifest_publications_preparation_idx",
-                    "columns": [
-                        {
-                            "expression": "preparation_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "manifest_publications_deployment_idx": {
-                    "name": "manifest_publications_deployment_idx",
-                    "columns": [
-                        {
-                            "expression": "deployment_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "manifest_publications_expires_idx": {
-                    "name": "manifest_publications_expires_idx",
-                    "columns": [
-                        {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "expires_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "manifest_publications_channel_id_channels_id_fk": {
-                    "name": "manifest_publications_channel_id_channels_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_target_id_project_targets_id_fk": {
-                    "name": "manifest_publications_target_id_project_targets_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "no action",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_release_id_releases_id_fk": {
-                    "name": "manifest_publications_release_id_releases_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_preparation_id_release_preparations_id_fk": {
-                    "name": "manifest_publications_preparation_id_release_preparations_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "release_preparations",
-                    "columnsFrom": [
-                        "preparation_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_deployment_id_deployments_id_fk": {
-                    "name": "manifest_publications_deployment_id_deployments_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "deployments",
-                    "columnsFrom": [
-                        "deployment_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_renewed_from_id_manifest_publications_id_fk": {
-                    "name": "manifest_publications_renewed_from_id_manifest_publications_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "manifest_publications",
-                    "columnsFrom": [
-                        "renewed_from_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_created_by_user_id_fk": {
-                    "name": "manifest_publications_created_by_user_id_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_project_fk": {
-                    "name": "manifest_publications_project_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "manifest_publications_channel_fk": {
-                    "name": "manifest_publications_channel_fk",
-                    "tableFrom": "manifest_publications",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "manifest_publications_sequence_positive": {
-                    "name": "manifest_publications_sequence_positive",
-                    "value": "\"manifest_publications\".\"publication_sequence\"\n        > 0"
-                },
-                "manifest_publications_schema_version": {
-                    "name": "manifest_publications_schema_version",
-                    "value": "\"manifest_publications\".\"schema_version\"\n        = 1"
-                },
-                "manifest_publications_sha256": {
-                    "name": "manifest_publications_sha256",
-                    "value": "\"manifest_publications\".\"sha256\"\n    ~ '^[0-9a-f]{64}$'"
-                }
-            },
-            "isRLSEnabled": false
-        },
-        "public.object_signatures": {
-            "name": "object_signatures",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "publication_id": {
-                    "name": "publication_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "scheme": {
-                    "name": "scheme",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "key_id": {
-                    "name": "key_id",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "signature_base64": {
-                    "name": "signature_base64",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "verified_at": {
-                    "name": "verified_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "object_signatures_publication_scheme_key_idx": {
-                    "name": "object_signatures_publication_scheme_key_idx",
-                    "columns": [
-                        {
-                            "expression": "publication_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "scheme",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "key_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "object_signatures_publication_id_manifest_publications_id_fk": {
-                    "name": "object_signatures_publication_id_manifest_publications_id_fk",
-                    "tableFrom": "object_signatures",
-                    "tableTo": "manifest_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "object_signatures_project_fk": {
-                    "name": "object_signatures_project_fk",
-                    "tableFrom": "object_signatures",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "object_signatures_scheme": {
-                    "name": "object_signatures_scheme",
-                    "value": "\"object_signatures\".\"scheme\"\n        IN ('ml-dsa-87', 'rsa-4096')"
-                },
-                "object_signatures_key_id_format": {
-                    "name": "object_signatures_key_id_format",
-                    "value": "\"object_signatures\".\"key_id\"\n    ~ '^[0-9a-f]{64}$'"
-                }
-            },
-            "isRLSEnabled": false
-        },
         "public.release_notes": {
             "name": "release_notes",
             "schema": "",
@@ -4584,309 +3039,6 @@
             "checkConstraints": {},
             "isRLSEnabled": false
         },
-        "public.release_preparations": {
-            "name": "release_preparations",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "release_id": {
-                    "name": "release_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "kind": {
-                    "name": "kind",
-                    "type": "preparation_kind",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'release'"
-                },
-                "deployment_id": {
-                    "name": "deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "deployment_sequence": {
-                    "name": "deployment_sequence",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "channel_revision": {
-                    "name": "channel_revision",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "pause_of_deployment_id": {
-                    "name": "pause_of_deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "state": {
-                    "name": "state",
-                    "type": "preparation_state",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'processing'"
-                },
-                "target_count": {
-                    "name": "target_count",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": 0
-                },
-                "ready_count": {
-                    "name": "ready_count",
-                    "type": "integer",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": 0
-                },
-                "error_code": {
-                    "name": "error_code",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "error_message": {
-                    "name": "error_message",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                },
-                "updated_at": {
-                    "name": "updated_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "release_preparations_channel_sequence_idx": {
-                    "name": "release_preparations_channel_sequence_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "deployment_sequence",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "release_preparations_release_channel_idx": {
-                    "name": "release_preparations_release_channel_idx",
-                    "columns": [
-                        {
-                            "expression": "release_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": true,
-                    "where": "\"release_preparations\".\"release_id\"\n            IS NOT NULL AND\n            \"release_preparations\".\"state\"\n            <>\n            'deployed'",
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "release_preparations_project_state_idx": {
-                    "name": "release_preparations_project_state_idx",
-                    "columns": [
-                        {
-                            "expression": "project_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "release_preparations_channel_created_idx": {
-                    "name": "release_preparations_channel_created_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "created_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "release_preparations_release_id_releases_id_fk": {
-                    "name": "release_preparations_release_id_releases_id_fk",
-                    "tableFrom": "release_preparations",
-                    "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "release_preparations_channel_id_channels_id_fk": {
-                    "name": "release_preparations_channel_id_channels_id_fk",
-                    "tableFrom": "release_preparations",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "release_preparations_created_by_user_id_fk": {
-                    "name": "release_preparations_created_by_user_id_fk",
-                    "tableFrom": "release_preparations",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "release_preparations_project_fk": {
-                    "name": "release_preparations_project_fk",
-                    "tableFrom": "release_preparations",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "release_preparations_channel_fk": {
-                    "name": "release_preparations_channel_fk",
-                    "tableFrom": "release_preparations",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "release_preparations_sequence_positive": {
-                    "name": "release_preparations_sequence_positive",
-                    "value": "\"release_preparations\".\"deployment_sequence\"\n        > 0"
-                },
-                "release_preparations_channel_revision_nonnegative": {
-                    "name": "release_preparations_channel_revision_nonnegative",
-                    "value": "\"release_preparations\".\"channel_revision\"\n        >= 0"
-                },
-                "release_preparations_target_count_nonnegative": {
-                    "name": "release_preparations_target_count_nonnegative",
-                    "value": "\"release_preparations\".\"target_count\"\n        >= 0"
-                },
-                "release_preparations_ready_count_nonnegative": {
-                    "name": "release_preparations_ready_count_nonnegative",
-                    "value": "\"release_preparations\".\"ready_count\"\n        >= 0"
-                }
-            },
-            "isRLSEnabled": false
-        },
         "public.signing_keys": {
             "name": "signing_keys",
             "schema": "",
@@ -4915,8 +3067,7 @@
                     "type": "signing_key_usage",
                     "typeSchema": "public",
                     "primaryKey": false,
-                    "notNull": true,
-                    "default": "'manifest'"
+                    "notNull": true
                 },
                 "scheme": {
                     "name": "scheme",
@@ -5094,209 +3245,11 @@
             "checkConstraints": {
                 "signing_keys_usage_scheme_shape": {
                     "name": "signing_keys_usage_scheme_shape",
-                    "value": "(\n                \"signing_keys\".\"usage\" IN ('manifest', 'sparkle_feed')\n                AND \"signing_keys\".\"scheme\" IN ('ml-dsa-87', 'rsa-4096')\n                AND \"signing_keys\".\"key_id\" ~ '^[0-9a-f]{64}$'\n                AND \"signing_keys\".\"fingerprint\" ~ '^[0-9a-f]{64}$'\n                AND \"signing_keys\".\"public_key_armor\" IS NULL\n            ) OR (\n                \"signing_keys\".\"usage\" IN ('apt_repo', 'rpm_repo', 'rpm_package')\n                AND \"signing_keys\".\"scheme\" IN ('openpgp-rsa4096', 'openpgp-pqc-mldsa87')\n                AND \"signing_keys\".\"key_id\" ~ '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'\n                AND \"signing_keys\".\"fingerprint\" = \"signing_keys\".\"key_id\"\n                AND \"signing_keys\".\"public_key_armor\" IS NOT NULL\n            )"
+                    "value": "(\n                    \"signing_keys\".\"usage\" = 'sparkle_feed'\n                    AND \"signing_keys\".\"scheme\" IN ('ml-dsa-87', 'rsa-4096')\n                    AND \"signing_keys\".\"key_id\" ~ '^[0-9a-f]{64}$'\n                    AND \"signing_keys\".\"fingerprint\" ~ '^[0-9a-f]{64}$'\n                    AND \"signing_keys\".\"public_key_armor\" IS NULL)\n                OR (\n                \"signing_keys\".\"usage\"\n                IN\n                (\n                'apt_repo'\n                ,\n                'rpm_repo'\n                ,\n                'rpm_package'\n                )\n                AND\n                \"signing_keys\".\"scheme\"\n                IN\n                (\n                'openpgp-rsa4096'\n                ,\n                'openpgp-pqc-mldsa87'\n                )\n                AND\n                \"signing_keys\".\"key_id\"\n                ~\n                '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'\n                AND\n                \"signing_keys\".\"fingerprint\"\n                =\n                \"signing_keys\".\"key_id\"\n                AND\n                \"signing_keys\".\"public_key_armor\"\n                IS\n                NOT\n                NULL\n                )"
                 },
                 "signing_keys_state": {
                     "name": "signing_keys_state",
-                    "value": "\"signing_keys\".\"state\" IN ('active', 'retired', 'revoked')"
-                }
-            },
-            "isRLSEnabled": false
-        },
-        "public.withdrawals": {
-            "name": "withdrawals",
-            "schema": "",
-            "columns": {
-                "id": {
-                    "name": "id",
-                    "type": "uuid",
-                    "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
-                },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "channel_id": {
-                    "name": "channel_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "deployment_id": {
-                    "name": "deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "replacement_deployment_id": {
-                    "name": "replacement_deployment_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "pause_preparation_id": {
-                    "name": "pause_preparation_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "reason": {
-                    "name": "reason",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "created_by": {
-                    "name": "created_by",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "created_at": {
-                    "name": "created_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
-                }
-            },
-            "indexes": {
-                "withdrawals_channel_created_idx": {
-                    "name": "withdrawals_channel_created_idx",
-                    "columns": [
-                        {
-                            "expression": "channel_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "created_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                }
-            },
-            "foreignKeys": {
-                "withdrawals_channel_id_channels_id_fk": {
-                    "name": "withdrawals_channel_id_channels_id_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_deployment_id_deployments_id_fk": {
-                    "name": "withdrawals_deployment_id_deployments_id_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "deployments",
-                    "columnsFrom": [
-                        "deployment_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_replacement_deployment_id_deployments_id_fk": {
-                    "name": "withdrawals_replacement_deployment_id_deployments_id_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "deployments",
-                    "columnsFrom": [
-                        "replacement_deployment_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_pause_preparation_id_release_preparations_id_fk": {
-                    "name": "withdrawals_pause_preparation_id_release_preparations_id_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "release_preparations",
-                    "columnsFrom": [
-                        "pause_preparation_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_created_by_user_id_fk": {
-                    "name": "withdrawals_created_by_user_id_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_project_fk": {
-                    "name": "withdrawals_project_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "withdrawals_channel_fk": {
-                    "name": "withdrawals_channel_fk",
-                    "tableFrom": "withdrawals",
-                    "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                }
-            },
-            "compositePrimaryKeys": {},
-            "uniqueConstraints": {},
-            "policies": {},
-            "checkConstraints": {
-                "withdrawals_target": {
-                    "name": "withdrawals_target",
-                    "value": "\"withdrawals\".\"replacement_deployment_id\"\n            IS NOT NULL OR\n            \"withdrawals\".\"pause_preparation_id\"\n            IS\n            NOT\n            NULL"
+                    "value": "\"signing_keys\".\"state\"\n            IN ('active', 'retired', 'revoked')"
                 }
             },
             "isRLSEnabled": false
@@ -5387,7 +3340,7 @@
                         }
                     ],
                     "isUnique": true,
-                    "where": "\"channel_repo_memberships\".\"removed_at\" IS NULL",
+                    "where": "\"channel_repo_memberships\".\"removed_at\"\n            IS NULL",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -5610,11 +3563,11 @@
             "checkConstraints": {
                 "channel_repo_pointers_arch_key": {
                     "name": "channel_repo_pointers_arch_key",
-                    "value": "(\"channel_repo_pointers\".\"format\" = 'apt' AND \"channel_repo_pointers\".\"repo_arch_key\" = '__all__') OR (\"channel_repo_pointers\".\"format\" = 'rpm' AND \"channel_repo_pointers\".\"repo_arch_key\" IN ('x86_64', 'aarch64'))"
+                    "value": "(\"channel_repo_pointers\".\"format\" = 'apt' AND \"channel_repo_pointers\".\"repo_arch_key\" = '__all__')\n                OR (\n                \"channel_repo_pointers\".\"format\"\n                =\n                'rpm'\n                AND\n                \"channel_repo_pointers\".\"repo_arch_key\"\n                IN\n                (\n                'x86_64'\n                ,\n                'aarch64'\n                )\n                )"
                 },
                 "channel_repo_pointers_revision_positive": {
                     "name": "channel_repo_pointers_revision_positive",
-                    "value": "\"channel_repo_pointers\".\"revision\" > 0"
+                    "value": "\"channel_repo_pointers\".\"revision\"\n        > 0"
                 }
             },
             "isRLSEnabled": false
@@ -5772,23 +3725,23 @@
             "checkConstraints": {
                 "project_repo_configs_allowed_packages_nonempty": {
                     "name": "project_repo_configs_allowed_packages_nonempty",
-                    "value": "cardinality(\"project_repo_configs\".\"allowed_package_names\") > 0"
+                    "value": "cardinality\n            (\n            \"project_repo_configs\".\"allowed_package_names\"\n            )\n            >\n            0"
                 },
                 "project_repo_configs_apt_component_format": {
                     "name": "project_repo_configs_apt_component_format",
-                    "value": "\"project_repo_configs\".\"apt_component\" ~ '^[a-z0-9][a-z0-9-]{0,31}$'"
+                    "value": "\"project_repo_configs\".\"apt_component\"\n            ~ '^[a-z0-9][a-z0-9-]{0,31}$'"
                 },
                 "project_repo_configs_apt_valid_days_range": {
                     "name": "project_repo_configs_apt_valid_days_range",
-                    "value": "\"project_repo_configs\".\"apt_valid_until_days\" BETWEEN 1 AND 90"
+                    "value": "\"project_repo_configs\".\"apt_valid_until_days\"\n            BETWEEN 1 AND 90"
                 },
                 "project_repo_configs_retention_days_range": {
                     "name": "project_repo_configs_retention_days_range",
-                    "value": "\"project_repo_configs\".\"retention_days\" BETWEEN 1 AND 365"
+                    "value": "\"project_repo_configs\".\"retention_days\"\n            BETWEEN 1 AND 365"
                 },
                 "project_repo_configs_max_versions_range": {
                     "name": "project_repo_configs_max_versions_range",
-                    "value": "\"project_repo_configs\".\"max_versions_per_channel\" BETWEEN 1 AND 50"
+                    "value": "\"project_repo_configs\".\"max_versions_per_channel\"\n            BETWEEN 1 AND 50"
                 }
             },
             "isRLSEnabled": false
@@ -5871,12 +3824,6 @@
                     "primaryKey": false,
                     "notNull": true
                 },
-                "staging_key": {
-                    "name": "staging_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
                 "object_key": {
                     "name": "object_key",
                     "type": "text",
@@ -5918,14 +3865,14 @@
                     "type": "text[]",
                     "primaryKey": false,
                     "notNull": true,
-                    "default": "ARRAY[]::text[]"
+                    "default": "ARRAY\n            []::text[]"
                 },
                 "state": {
                     "name": "state",
                     "type": "text",
                     "primaryKey": false,
                     "notNull": true,
-                    "default": "'pending_upload'"
+                    "default": "'verifying'"
                 },
                 "error_code": {
                     "name": "error_code",
@@ -6023,7 +3970,7 @@
                         }
                     ],
                     "isUnique": true,
-                    "where": "\"repo_packages\".\"state\" IN ('verified', 'retired')",
+                    "where": "\"repo_packages\".\"state\"\n            IN ('verified', 'retired')",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -6072,7 +4019,7 @@
                         }
                     ],
                     "isUnique": false,
-                    "where": "\"repo_packages\".\"delete_after_at\" IS NOT NULL",
+                    "where": "\"repo_packages\".\"delete_after_at\"\n            IS NOT NULL",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -6140,27 +4087,27 @@
             "checkConstraints": {
                 "repo_packages_repo_arch": {
                     "name": "repo_packages_repo_arch",
-                    "value": "\"repo_packages\".\"repo_arch\" IN ('amd64', 'arm64', 'x86_64', 'aarch64')"
+                    "value": "\"repo_packages\".\"repo_arch\"\n            IN ('amd64', 'arm64', 'x86_64', 'aarch64')"
                 },
                 "repo_packages_state": {
                     "name": "repo_packages_state",
-                    "value": "\"repo_packages\".\"state\" IN ('pending_upload', 'verifying', 'verified', 'rejected', 'retired')"
+                    "value": "\"repo_packages\".\"state\"\n            IN ('verifying', 'verified', 'rejected', 'retired')"
                 },
                 "repo_packages_declared_sha256_format": {
                     "name": "repo_packages_declared_sha256_format",
-                    "value": "\"repo_packages\".\"declared_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"repo_packages\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
                 },
                 "repo_packages_verified_sha256_format": {
                     "name": "repo_packages_verified_sha256_format",
-                    "value": "\"repo_packages\".\"verified_sha256\" IS NULL OR \"repo_packages\".\"verified_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"repo_packages\".\"verified_sha256\"\n            IS NULL OR\n            \"repo_packages\".\"verified_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
                 },
                 "repo_packages_declared_size_range": {
                     "name": "repo_packages_declared_size_range",
-                    "value": "\"repo_packages\".\"declared_size\" > 0 AND \"repo_packages\".\"declared_size\" <= 2147483648"
+                    "value": "\"repo_packages\".\"declared_size\"\n            > 0 AND\n            \"repo_packages\".\"declared_size\"\n            <=\n            2147483648"
                 },
                 "repo_packages_verified_size_range": {
                     "name": "repo_packages_verified_size_range",
-                    "value": "\"repo_packages\".\"verified_size\" IS NULL OR (\"repo_packages\".\"verified_size\" > 0 AND \"repo_packages\".\"verified_size\" <= 2147483648)"
+                    "value": "\"repo_packages\".\"verified_size\"\n            IS NULL OR (\n            \"repo_packages\".\"verified_size\"\n            >\n            0\n            AND\n            \"repo_packages\".\"verified_size\"\n            <=\n            2147483648\n            )"
                 }
             },
             "isRLSEnabled": false
@@ -6265,11 +4212,11 @@
             "checkConstraints": {
                 "repo_publication_files_sha256": {
                     "name": "repo_publication_files_sha256",
-                    "value": "\"repo_publication_files\".\"sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"repo_publication_files\".\"sha256\"\n        ~ '^[0-9a-f]{64}$'"
                 },
                 "repo_publication_files_size_nonnegative": {
                     "name": "repo_publication_files_size_nonnegative",
-                    "value": "\"repo_publication_files\".\"size\" >= 0"
+                    "value": "\"repo_publication_files\".\"size\"\n        >= 0"
                 }
             },
             "isRLSEnabled": false
@@ -6439,7 +4386,7 @@
                             "nulls": "last"
                         },
                         {
-                            "expression": "COALESCE(\"repo_arch\", '__all__')",
+                            "expression": "COALESCE(\n            \"repo_arch\",\n            '__all__'\n            )",
                             "asc": true,
                             "isExpression": true,
                             "nulls": "last"
@@ -6500,7 +4447,7 @@
                         }
                     ],
                     "isUnique": false,
-                    "where": "\"repo_publications\".\"valid_until\" IS NOT NULL",
+                    "where": "\"repo_publications\".\"valid_until\"\n            IS NOT NULL",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -6522,7 +4469,7 @@
                         }
                     ],
                     "isUnique": false,
-                    "where": "\"repo_publications\".\"delete_after_at\" IS NOT NULL",
+                    "where": "\"repo_publications\".\"delete_after_at\"\n            IS NOT NULL",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
@@ -6592,27 +4539,27 @@
             "checkConstraints": {
                 "repo_publications_sequence_positive": {
                     "name": "repo_publications_sequence_positive",
-                    "value": "\"repo_publications\".\"publication_sequence\" > 0"
+                    "value": "\"repo_publications\".\"publication_sequence\"\n        > 0"
                 },
                 "repo_publications_source": {
                     "name": "repo_publications_source",
-                    "value": "\"repo_publications\".\"source\" IN ('release', 'withdrawal', 'renewal', 'rebuild')"
+                    "value": "\"repo_publications\".\"source\"\n            IN ('release', 'withdrawal', 'renewal', 'rebuild')"
                 },
                 "repo_publications_state": {
                     "name": "repo_publications_state",
-                    "value": "\"repo_publications\".\"state\" IN ('building', 'awaiting_signature', 'verified', 'rejected', 'superseded')"
+                    "value": "\"repo_publications\".\"state\"\n            IN ('building', 'awaiting_signature', 'verified', 'rejected', 'superseded')"
                 },
                 "repo_publications_arch_shape": {
                     "name": "repo_publications_arch_shape",
-                    "value": "(\"repo_publications\".\"format\" = 'apt' AND \"repo_publications\".\"repo_arch\" IS NULL) OR (\"repo_publications\".\"format\" = 'rpm' AND \"repo_publications\".\"repo_arch\" IN ('x86_64', 'aarch64'))"
+                    "value": "(\"repo_publications\".\"format\" = 'apt' AND \"repo_publications\".\"repo_arch\" IS NULL)\n                OR (\n                \"repo_publications\".\"format\"\n                =\n                'rpm'\n                AND\n                \"repo_publications\".\"repo_arch\"\n                IN\n                (\n                'x86_64'\n                ,\n                'aarch64'\n                )\n                )"
                 },
                 "repo_publications_unsigned_sha256": {
                     "name": "repo_publications_unsigned_sha256",
-                    "value": "\"repo_publications\".\"unsigned_entry_sha256\" IS NULL OR \"repo_publications\".\"unsigned_entry_sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"repo_publications\".\"unsigned_entry_sha256\"\n            IS NULL OR\n            \"repo_publications\".\"unsigned_entry_sha256\"\n            ~\n            '^[0-9a-f]{64}$'"
                 },
                 "repo_publications_package_count_nonnegative": {
                     "name": "repo_publications_package_count_nonnegative",
-                    "value": "\"repo_publications\".\"package_count\" >= 0"
+                    "value": "\"repo_publications\".\"package_count\"\n        >= 0"
                 }
             },
             "isRLSEnabled": false
@@ -6827,19 +4774,19 @@
             "checkConstraints": {
                 "project_sparkle_configs_bundle_id_format": {
                     "name": "project_sparkle_configs_bundle_id_format",
-                    "value": "\"project_sparkle_configs\".\"bundle_identifier\" ~ '^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$'"
+                    "value": "\"project_sparkle_configs\".\"bundle_identifier\"\n            ~ '^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$'"
                 },
                 "project_sparkle_configs_min_macos_format": {
                     "name": "project_sparkle_configs_min_macos_format",
-                    "value": "\"project_sparkle_configs\".\"default_min_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                    "value": "\"project_sparkle_configs\".\"default_min_macos_version\"\n            ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
                 },
                 "project_sparkle_configs_notes_mode": {
                     "name": "project_sparkle_configs_notes_mode",
-                    "value": "\"project_sparkle_configs\".\"notes_mode\" IN ('inline_markdown', 'external_html')"
+                    "value": "\"project_sparkle_configs\".\"notes_mode\"\n            IN ('inline_markdown', 'external_html')"
                 },
                 "project_sparkle_configs_enclosure_url_https": {
                     "name": "project_sparkle_configs_enclosure_url_https",
-                    "value": "\"project_sparkle_configs\".\"enclosure_base_url\" IS NULL OR \"project_sparkle_configs\".\"enclosure_base_url\" ~ '^https://[^/\\s]+(?:/[^\\s]*)?$'"
+                    "value": "\"project_sparkle_configs\".\"enclosure_base_url\"\n            IS NULL OR\n            \"project_sparkle_configs\".\"enclosure_base_url\"\n            ~\n            '^https://[^/\\s]+(?:/[^\\s]*)?$'"
                 }
             },
             "isRLSEnabled": false
@@ -6984,23 +4931,23 @@
             "checkConstraints": {
                 "sparkle_artifact_metadata_min_macos_format": {
                     "name": "sparkle_artifact_metadata_min_macos_format",
-                    "value": "\"sparkle_artifact_metadata\".\"min_macos_version\" IS NULL OR \"sparkle_artifact_metadata\".\"min_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                    "value": "\"sparkle_artifact_metadata\".\"min_macos_version\"\n            IS NULL OR\n            \"sparkle_artifact_metadata\".\"min_macos_version\"\n            ~\n            '^\\d+\\.\\d+(?:\\.\\d+)?$'"
                 },
                 "sparkle_artifact_metadata_max_macos_format": {
                     "name": "sparkle_artifact_metadata_max_macos_format",
-                    "value": "\"sparkle_artifact_metadata\".\"max_macos_version\" IS NULL OR \"sparkle_artifact_metadata\".\"max_macos_version\" ~ '^\\d+\\.\\d+(?:\\.\\d+)?$'"
+                    "value": "\"sparkle_artifact_metadata\".\"max_macos_version\"\n            IS NULL OR\n            \"sparkle_artifact_metadata\".\"max_macos_version\"\n            ~\n            '^\\d+\\.\\d+(?:\\.\\d+)?$'"
                 },
                 "sparkle_artifact_metadata_installation_type": {
                     "name": "sparkle_artifact_metadata_installation_type",
-                    "value": "\"sparkle_artifact_metadata\".\"installation_type\" IN ('application', 'package')"
+                    "value": "\"sparkle_artifact_metadata\".\"installation_type\"\n            IN ('application', 'package')"
                 },
                 "sparkle_artifact_metadata_phased_rollout_positive": {
                     "name": "sparkle_artifact_metadata_phased_rollout_positive",
-                    "value": "\"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\" IS NULL OR \"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\" > 0"
+                    "value": "\"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\"\n            IS NULL OR\n            \"sparkle_artifact_metadata\".\"phased_rollout_interval_seconds\"\n            >\n            0"
                 },
                 "sparkle_artifact_metadata_team_id_format": {
                     "name": "sparkle_artifact_metadata_team_id_format",
-                    "value": "\"sparkle_artifact_metadata\".\"apple_team_id\" IS NULL OR \"sparkle_artifact_metadata\".\"apple_team_id\" ~ '^[A-Z0-9]{10}$'"
+                    "value": "\"sparkle_artifact_metadata\".\"apple_team_id\"\n            IS NULL OR\n            \"sparkle_artifact_metadata\".\"apple_team_id\"\n            ~\n            '^[A-Z0-9]{10}$'"
                 }
             },
             "isRLSEnabled": false
@@ -7042,12 +4989,6 @@
                 },
                 "release_id": {
                     "name": "release_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "deployment_id": {
-                    "name": "deployment_id",
                     "type": "uuid",
                     "primaryKey": false,
                     "notNull": false
@@ -7249,25 +5190,12 @@
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 },
-                "sparkle_publications_release_id_releases_id_fk": {
-                    "name": "sparkle_publications_release_id_releases_id_fk",
+                "sparkle_publications_release_id_automation_plans_id_fk": {
+                    "name": "sparkle_publications_release_id_automation_plans_id_fk",
                     "tableFrom": "sparkle_publications",
-                    "tableTo": "releases",
+                    "tableTo": "automation_plans",
                     "columnsFrom": [
                         "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "sparkle_publications_deployment_id_deployments_id_fk": {
-                    "name": "sparkle_publications_deployment_id_deployments_id_fk",
-                    "tableFrom": "sparkle_publications",
-                    "tableTo": "deployments",
-                    "columnsFrom": [
-                        "deployment_id"
                     ],
                     "columnsTo": [
                         "id"
@@ -7338,15 +5266,15 @@
             "checkConstraints": {
                 "sparkle_publications_deployment_sequence_positive": {
                     "name": "sparkle_publications_deployment_sequence_positive",
-                    "value": "\"sparkle_publications\".\"deployment_sequence\" > 0"
+                    "value": "\"sparkle_publications\".\"deployment_sequence\"\n            > 0"
                 },
                 "sparkle_publications_sequence_positive": {
                     "name": "sparkle_publications_sequence_positive",
-                    "value": "\"sparkle_publications\".\"publication_sequence\" > 0"
+                    "value": "\"sparkle_publications\".\"publication_sequence\"\n            > 0"
                 },
                 "sparkle_publications_sha256": {
                     "name": "sparkle_publications_sha256",
-                    "value": "\"sparkle_publications\".\"sha256\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"sparkle_publications\".\"sha256\"\n        ~ '^[0-9a-f]{64}$'"
                 }
             },
             "isRLSEnabled": false
@@ -7478,11 +5406,112 @@
             "checkConstraints": {
                 "sparkle_signatures_scheme": {
                     "name": "sparkle_signatures_scheme",
-                    "value": "\"sparkle_signatures\".\"scheme\" IN ('ml-dsa-87', 'rsa-4096')"
+                    "value": "\"sparkle_signatures\".\"scheme\"\n        IN ('ml-dsa-87', 'rsa-4096')"
                 },
                 "sparkle_signatures_key_id_format": {
                     "name": "sparkle_signatures_key_id_format",
-                    "value": "\"sparkle_signatures\".\"key_id\" ~ '^[0-9a-f]{64}$'"
+                    "value": "\"sparkle_signatures\".\"key_id\"\n        ~ '^[0-9a-f]{64}$'"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.automation_pending_objects": {
+            "name": "automation_pending_objects",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "object_key": {
+                    "name": "object_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "size": {
+                    "name": "size",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "check_at": {
+                    "name": "check_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "automation_pending_objects_check_idx": {
+                    "name": "automation_pending_objects_check_idx",
+                    "columns": [
+                        {
+                            "expression": "check_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "automation_pending_objects_project_key_idx": {
+                    "name": "automation_pending_objects_project_key_idx",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "object_key",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "automation_pending_objects_project_id_projects_id_fk": {
+                    "name": "automation_pending_objects_project_id_projects_id_fk",
+                    "tableFrom": "automation_pending_objects",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "automation_pending_objects_positive_size": {
+                    "name": "automation_pending_objects_positive_size",
+                    "value": "\"automation_pending_objects\".\"size\" > 0"
                 }
             },
             "isRLSEnabled": false
@@ -7897,153 +5926,90 @@
             },
             "isRLSEnabled": false
         },
-        "public.upload_sessions": {
-            "name": "upload_sessions",
+        "public.automation_channels": {
+            "name": "automation_channels",
             "schema": "",
             "columns": {
-                "id": {
-                    "name": "id",
+                "channel_id": {
+                    "name": "channel_id",
                     "type": "uuid",
                     "primaryKey": true,
-                    "notNull": true,
-                    "default": "gen_random_uuid()"
+                    "notNull": true
                 },
-                "organization_id": {
-                    "name": "organization_id",
-                    "type": "uuid",
+                "settings": {
+                    "name": "settings",
+                    "type": "jsonb",
                     "primaryKey": false,
                     "notNull": true
                 },
-                "project_id": {
-                    "name": "project_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "purpose": {
-                    "name": "purpose",
-                    "type": "upload_purpose",
-                    "typeSchema": "public",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "artifact_id": {
-                    "name": "artifact_id",
-                    "type": "uuid",
+                "live_settings": {
+                    "name": "live_settings",
+                    "type": "jsonb",
                     "primaryKey": false,
                     "notNull": false
                 },
-                "patch_id": {
-                    "name": "patch_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "repo_package_id": {
-                    "name": "repo_package_id",
-                    "type": "uuid",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "file_name": {
-                    "name": "file_name",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "content_type": {
-                    "name": "content_type",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "default": "'application/octet-stream'"
-                },
-                "declared_size": {
-                    "name": "declared_size",
-                    "type": "bigint",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "declared_sha256": {
-                    "name": "declared_sha256",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "staging_bucket": {
-                    "name": "staging_bucket",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "staging_key": {
-                    "name": "staging_key",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "multipart_upload_id": {
-                    "name": "multipart_upload_id",
-                    "type": "text",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "part_size": {
-                    "name": "part_size",
+                "revision": {
+                    "name": "revision",
                     "type": "integer",
                     "primaryKey": false,
-                    "notNull": true
+                    "notNull": true,
+                    "default": 1
                 },
-                "part_count": {
-                    "name": "part_count",
+                "sequence": {
+                    "name": "sequence",
                     "type": "integer",
                     "primaryKey": false,
-                    "notNull": true
-                },
-                "state": {
-                    "name": "state",
-                    "type": "upload_session_state",
-                    "typeSchema": "public",
-                    "primaryKey": false,
                     "notNull": true,
-                    "default": "'created'"
+                    "default": 0
                 },
-                "expires_at": {
-                    "name": "expires_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": true
-                },
-                "completed_at": {
-                    "name": "completed_at",
+                "next_check": {
+                    "name": "next_check",
                     "type": "timestamp with time zone",
                     "primaryKey": false,
                     "notNull": false
                 },
-                "aborted_at": {
-                    "name": "aborted_at",
-                    "type": "timestamp with time zone",
-                    "primaryKey": false,
-                    "notNull": false
-                },
-                "error_code": {
-                    "name": "error_code",
+                "last_error": {
+                    "name": "last_error",
                     "type": "text",
                     "primaryKey": false,
                     "notNull": false
                 },
-                "created_by": {
-                    "name": "created_by",
+                "paused": {
+                    "name": "paused",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "current_id": {
+                    "name": "current_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "last_commit": {
+                    "name": "last_commit",
                     "type": "text",
                     "primaryKey": false,
                     "notNull": false
                 },
-                "created_at": {
-                    "name": "created_at",
+                "delegation_sha": {
+                    "name": "delegation_sha",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "signed_head": {
+                    "name": "signed_head",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "renew_at": {
+                    "name": "renew_at",
                     "type": "timestamp with time zone",
                     "primaryKey": false,
-                    "notNull": true,
-                    "default": "now()"
+                    "notNull": false
                 },
                 "updated_at": {
                     "name": "updated_at",
@@ -8053,93 +6019,245 @@
                     "default": "now()"
                 }
             },
+            "indexes": {},
+            "foreignKeys": {
+                "automation_channels_channel_id_channels_id_fk": {
+                    "name": "automation_channels_channel_id_channels_id_fk",
+                    "tableFrom": "automation_channels",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "automation_channels_current_plan_fk": {
+                    "name": "automation_channels_current_plan_fk",
+                    "tableFrom": "automation_channels",
+                    "tableTo": "automation_plans",
+                    "columnsFrom": [
+                        "channel_id",
+                        "current_id"
+                    ],
+                    "columnsTo": [
+                        "channel_id",
+                        "id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "automation_channel_counters": {
+                    "name": "automation_channel_counters",
+                    "value": "\"automation_channels\".\"revision\" > 0 and \"automation_channels\".\"sequence\" >= 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.automation_files": {
+            "name": "automation_files",
+            "schema": "",
+            "columns": {
+                "plan_id": {
+                    "name": "plan_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "name": {
+                    "name": "name",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "size": {
+                    "name": "size",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "metadata": {
+                    "name": "metadata",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "token": {
+                    "name": "token",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "derived": {
+                    "name": "derived",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "object_key": {
+                    "name": "object_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "target_id": {
+                    "name": "target_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                }
+            },
             "indexes": {
-                "upload_sessions_artifact_active_idx": {
-                    "name": "upload_sessions_artifact_active_idx",
+                "automation_files_target": {
+                    "name": "automation_files_target",
                     "columns": [
                         {
-                            "expression": "artifact_id",
+                            "expression": "plan_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "target_id",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
                         }
                     ],
                     "isUnique": true,
-                    "where": "state IN ('created', 'uploading', 'completing')",
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
-                },
-                "upload_sessions_patch_active_idx": {
-                    "name": "upload_sessions_patch_active_idx",
-                    "columns": [
-                        {
-                            "expression": "patch_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
+                }
+            },
+            "foreignKeys": {
+                "automation_files_plan_id_automation_plans_id_fk": {
+                    "name": "automation_files_plan_id_automation_plans_id_fk",
+                    "tableFrom": "automation_files",
+                    "tableTo": "automation_plans",
+                    "columnsFrom": [
+                        "plan_id"
                     ],
-                    "isUnique": true,
-                    "where": "state IN ('created', 'uploading', 'completing')",
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "upload_sessions_repo_package_active_idx": {
-                    "name": "upload_sessions_repo_package_active_idx",
-                    "columns": [
-                        {
-                            "expression": "repo_package_id",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
+                    "columnsTo": [
+                        "id"
                     ],
-                    "isUnique": true,
-                    "where": "state IN ('created', 'uploading', 'completing')",
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
                 },
-                "upload_sessions_project_state_idx": {
-                    "name": "upload_sessions_project_state_idx",
+                "automation_files_target_id_project_targets_id_fk": {
+                    "name": "automation_files_target_id_project_targets_id_fk",
+                    "tableFrom": "automation_files",
+                    "tableTo": "project_targets",
+                    "columnsFrom": [
+                        "target_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "automation_files_plan_id_name_pk": {
+                    "name": "automation_files_plan_id_name_pk",
+                    "columns": [
+                        "plan_id",
+                        "name"
+                    ]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "automation_file_positive_size": {
+                    "name": "automation_file_positive_size",
+                    "value": "\"automation_files\".\"size\" > 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.automation_history": {
+            "name": "automation_history",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "plan_id": {
+                    "name": "plan_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "state": {
+                    "name": "state",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "build_number": {
+                    "name": "build_number",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "run_id": {
+                    "name": "run_id",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "head": {
+                    "name": "head",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "signatures": {
+                    "name": "signatures",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "error": {
+                    "name": "error",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "recorded_at": {
+                    "name": "recorded_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "automation_history_plan_idx": {
+                    "name": "automation_history_plan_idx",
                     "columns": [
                         {
-                            "expression": "project_id",
+                            "expression": "plan_id",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
                         },
                         {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "expires_at",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        }
-                    ],
-                    "isUnique": false,
-                    "concurrently": false,
-                    "method": "btree",
-                    "with": {}
-                },
-                "upload_sessions_state_expires_idx": {
-                    "name": "upload_sessions_state_expires_idx",
-                    "columns": [
-                        {
-                            "expression": "state",
-                            "isExpression": false,
-                            "asc": true,
-                            "nulls": "last"
-                        },
-                        {
-                            "expression": "expires_at",
+                            "expression": "recorded_at",
                             "isExpression": false,
                             "asc": true,
                             "nulls": "last"
@@ -8152,68 +6270,14 @@
                 }
             },
             "foreignKeys": {
-                "upload_sessions_artifact_id_artifacts_id_fk": {
-                    "name": "upload_sessions_artifact_id_artifacts_id_fk",
-                    "tableFrom": "upload_sessions",
-                    "tableTo": "artifacts",
+                "automation_history_plan_id_automation_plans_id_fk": {
+                    "name": "automation_history_plan_id_automation_plans_id_fk",
+                    "tableFrom": "automation_history",
+                    "tableTo": "automation_plans",
                     "columnsFrom": [
-                        "artifact_id"
+                        "plan_id"
                     ],
                     "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "upload_sessions_patch_id_delta_patches_id_fk": {
-                    "name": "upload_sessions_patch_id_delta_patches_id_fk",
-                    "tableFrom": "upload_sessions",
-                    "tableTo": "delta_patches",
-                    "columnsFrom": [
-                        "patch_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "upload_sessions_repo_package_id_repo_packages_id_fk": {
-                    "name": "upload_sessions_repo_package_id_repo_packages_id_fk",
-                    "tableFrom": "upload_sessions",
-                    "tableTo": "repo_packages",
-                    "columnsFrom": [
-                        "repo_package_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "cascade",
-                    "onUpdate": "no action"
-                },
-                "upload_sessions_created_by_user_id_fk": {
-                    "name": "upload_sessions_created_by_user_id_fk",
-                    "tableFrom": "upload_sessions",
-                    "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
-                    "onDelete": "set null",
-                    "onUpdate": "no action"
-                },
-                "upload_sessions_project_fk": {
-                    "name": "upload_sessions_project_fk",
-                    "tableFrom": "upload_sessions",
-                    "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
                         "id"
                     ],
                     "onDelete": "cascade",
@@ -8223,28 +6287,687 @@
             "compositePrimaryKeys": {},
             "uniqueConstraints": {},
             "policies": {},
-            "checkConstraints": {
-                "upload_sessions_one_target": {
-                    "name": "upload_sessions_one_target",
-                    "value": "num_nonnulls(\"upload_sessions\".\"artifact_id\", \"upload_sessions\".\"patch_id\", \"upload_sessions\".\"repo_package_id\") = 1"
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.automation_plans": {
+            "name": "automation_plans",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
                 },
-                "upload_sessions_purpose_matches_target": {
-                    "name": "upload_sessions_purpose_matches_target",
-                    "value": "(\"upload_sessions\".\"purpose\" = 'artifact' AND \"upload_sessions\".\"artifact_id\" IS NOT NULL)\n                OR (\"upload_sessions\".\"purpose\" = 'patch' AND \"upload_sessions\".\"patch_id\" IS NOT NULL)\n                OR (\"upload_sessions\".\"purpose\" = 'repo_package' AND \"upload_sessions\".\"repo_package_id\" IS NOT NULL)"
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
                 },
-                "upload_sessions_declared_sha256_format": {
-                    "name": "upload_sessions_declared_sha256_format",
-                    "value": "\"upload_sessions\".\"declared_sha256\"\n            ~ '^[0-9a-f]{64}$'"
+                "revision": {
+                    "name": "revision",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
                 },
-                "upload_sessions_size_range": {
-                    "name": "upload_sessions_size_range",
-                    "value": "\"upload_sessions\".\"declared_size\"\n            > 0 AND\n            \"upload_sessions\".\"declared_size\"\n            <=\n            2147483648"
+                "state": {
+                    "name": "state",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
                 },
-                "upload_sessions_part_range": {
-                    "name": "upload_sessions_part_range",
-                    "value": "\"upload_sessions\".\"part_size\"\n            >= 5242880 AND\n            \"upload_sessions\".\"part_count\"\n            >\n            0\n            AND\n            \"upload_sessions\".\"part_count\"\n            <=\n            64"
+                "approved_by": {
+                    "name": "approved_by",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "approval": {
+                    "name": "approval",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "approval_key": {
+                    "name": "approval_key",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "approval_sig": {
+                    "name": "approval_sig",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "scheduled_commit": {
+                    "name": "scheduled_commit",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "build_number": {
+                    "name": "build_number",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 1
+                },
+                "past_runs": {
+                    "name": "past_runs",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'[]'::jsonb"
+                },
+                "github_published_at": {
+                    "name": "github_published_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "run_id": {
+                    "name": "run_id",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "run_attempt": {
+                    "name": "run_attempt",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 1
+                },
+                "preparation": {
+                    "name": "preparation",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "index_bytes": {
+                    "name": "index_bytes",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "index_sha": {
+                    "name": "index_sha",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "head": {
+                    "name": "head",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "signatures": {
+                    "name": "signatures",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'[]'::jsonb"
+                },
+                "published_at": {
+                    "name": "published_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "external_id": {
+                    "name": "external_id",
+                    "type": "bigint",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "follow_ups": {
+                    "name": "follow_ups",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'[]'::jsonb"
+                },
+                "follow_up_at": {
+                    "name": "follow_up_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "next_tick": {
+                    "name": "next_tick",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "attempts": {
+                    "name": "attempts",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 0
+                },
+                "error": {
+                    "name": "error",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
                 }
             },
+            "indexes": {
+                "automation_open_plan": {
+                    "name": "automation_open_plan",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "where": "\"automation_plans\".\"state\"\n        not in ('published','failed','cancelled')",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "automation_scheduled_commit": {
+                    "name": "automation_scheduled_commit",
+                    "columns": [
+                        {
+                            "expression": "channel_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "scheduled_commit",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "automation_plans_tick": {
+                    "name": "automation_plans_tick",
+                    "columns": [
+                        {
+                            "expression": "next_tick",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "state",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "automation_follow_up_tick": {
+                    "name": "automation_follow_up_tick",
+                    "columns": [
+                        {
+                            "expression": "follow_up_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "where": "\"automation_plans\".\"follow_up_at\" is not null",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                },
+                "automation_plans_index": {
+                    "name": "automation_plans_index",
+                    "columns": [
+                        {
+                            "expression": "index_sha",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "automation_plans_id_releases_id_fk": {
+                    "name": "automation_plans_id_releases_id_fk",
+                    "tableFrom": "automation_plans",
+                    "tableTo": "releases",
+                    "columnsFrom": [
+                        "id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "automation_plans_channel_id_automation_channels_channel_id_fk": {
+                    "name": "automation_plans_channel_id_automation_channels_channel_id_fk",
+                    "tableFrom": "automation_plans",
+                    "tableTo": "automation_channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "channel_id"
+                    ],
+                    "onDelete": "no action",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {
+                "automation_channel_plan": {
+                    "name": "automation_channel_plan",
+                    "nullsNotDistinct": false,
+                    "columns": [
+                        "channel_id",
+                        "id"
+                    ]
+                }
+            },
+            "policies": {},
+            "checkConstraints": {
+                "automation_plan_counters": {
+                    "name": "automation_plan_counters",
+                    "value": "\"automation_plans\".\"revision\" > 0 and \"automation_plans\".\"build_number\" > 0 and \"automation_plans\".\"run_attempt\" > 0 and \"automation_plans\".\"attempts\" >= 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.build_profiles": {
+            "name": "build_profiles",
+            "schema": "",
+            "columns": {
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
+                },
+                "profile": {
+                    "name": "profile",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "build_profiles_project_id_projects_id_fk": {
+                    "name": "build_profiles_project_id_projects_id_fk",
+                    "tableFrom": "build_profiles",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.platform_counters": {
+            "name": "platform_counters",
+            "schema": "",
+            "columns": {
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
+                },
+                "mac_build": {
+                    "name": "mac_build",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "platform_counters_project_id_projects_id_fk": {
+                    "name": "platform_counters_project_id_projects_id_fk",
+                    "tableFrom": "platform_counters",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.project_delegations": {
+            "name": "project_delegations",
+            "schema": "",
+            "columns": {
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "revision": {
+                    "name": "revision",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "digest": {
+                    "name": "digest",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "bundle": {
+                    "name": "bundle",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "expires_at": {
+                    "name": "expires_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "project_delegations_project_id_projects_id_fk": {
+                    "name": "project_delegations_project_id_projects_id_fk",
+                    "tableFrom": "project_delegations",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "project_delegations_project_id_revision_pk": {
+                    "name": "project_delegations_project_id_revision_pk",
+                    "columns": [
+                        "project_id",
+                        "revision"
+                    ]
+                }
+            },
+            "uniqueConstraints": {
+                "delegation_digest": {
+                    "name": "delegation_digest",
+                    "nullsNotDistinct": false,
+                    "columns": [
+                        "project_id",
+                        "digest"
+                    ]
+                }
+            },
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.release_drafts": {
+            "name": "release_drafts",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "version": {
+                    "name": "version",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "translations": {
+                    "name": "translations",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "revision": {
+                    "name": "revision",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": 1
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "release_drafts_project": {
+                    "name": "release_drafts_project",
+                    "columns": [
+                        {
+                            "expression": "project_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        },
+                        {
+                            "expression": "updated_at",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {
+                "release_drafts_project_id_projects_id_fk": {
+                    "name": "release_drafts_project_id_projects_id_fk",
+                    "tableFrom": "release_drafts",
+                    "tableTo": "projects",
+                    "columnsFrom": [
+                        "project_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "release_drafts_channel_id_channels_id_fk": {
+                    "name": "release_drafts_channel_id_channels_id_fk",
+                    "tableFrom": "release_drafts",
+                    "tableTo": "channels",
+                    "columnsFrom": [
+                        "channel_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "restrict",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.distribution_jobs": {
+            "name": "distribution_jobs",
+            "schema": "",
+            "columns": {
+                "plan_id": {
+                    "name": "plan_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "destination": {
+                    "name": "destination",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "arch": {
+                    "name": "arch",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'all'"
+                },
+                "state": {
+                    "name": "state",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'pending'"
+                },
+                "withdrawn": {
+                    "name": "withdrawn",
+                    "type": "boolean",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": false
+                },
+                "error": {
+                    "name": "error",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "publication_id": {
+                    "name": "publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "previous_id": {
+                    "name": "previous_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "package_ids": {
+                    "name": "package_ids",
+                    "type": "jsonb",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "'[]'::jsonb"
+                },
+                "config_hash": {
+                    "name": "config_hash",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "distribution_jobs_plan_id_automation_plans_id_fk": {
+                    "name": "distribution_jobs_plan_id_automation_plans_id_fk",
+                    "tableFrom": "distribution_jobs",
+                    "tableTo": "automation_plans",
+                    "columnsFrom": [
+                        "plan_id"
+                    ],
+                    "columnsTo": [
+                        "id"
+                    ],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "distribution_jobs_plan_id_destination_arch_pk": {
+                    "name": "distribution_jobs_plan_id_destination_arch_pk",
+                    "columns": [
+                        "plan_id",
+                        "destination",
+                        "arch"
+                    ]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
             "isRLSEnabled": false
         }
     },
@@ -8262,14 +6985,7 @@
             "name": "job_kind",
             "schema": "public",
             "values": [
-                "verify_artifact",
-                "verify_delta",
-                "mirror_object",
-                "cleanup_upload_sessions",
-                "prepare_manifest",
-                "prepare_sparkle",
-                "verify_repo_package",
-                "build_repo_snapshot"
+                "mirror_object"
             ]
         },
         "public.job_state": {
@@ -8292,22 +7008,10 @@
                 "tar_gz"
             ]
         },
-        "public.artifact_state": {
-            "name": "artifact_state",
-            "schema": "public",
-            "values": [
-                "pending_upload",
-                "verifying",
-                "verified",
-                "rejected",
-                "skipped"
-            ]
-        },
         "public.release_state": {
             "name": "release_state",
             "schema": "public",
             "values": [
-                "draft",
                 "processing",
                 "ready",
                 "failed"
@@ -8358,58 +7062,11 @@
                 "macos"
             ]
         },
-        "public.signature_scheme": {
-            "name": "signature_scheme",
-            "schema": "public",
-            "values": [
-                "ml-dsa-87",
-                "rsa-4096",
-                "openpgp-rsa4096",
-                "openpgp-pqc-mldsa87"
-            ]
-        },
-        "public.deployment_kind": {
-            "name": "deployment_kind",
-            "schema": "public",
-            "values": [
-                "release",
-                "pause"
-            ]
-        },
-        "public.preparation_kind": {
-            "name": "preparation_kind",
-            "schema": "public",
-            "values": [
-                "release",
-                "pause"
-            ]
-        },
-        "public.preparation_state": {
-            "name": "preparation_state",
-            "schema": "public",
-            "values": [
-                "processing",
-                "awaiting_signature",
-                "ready",
-                "failed",
-                "stale",
-                "deployed"
-            ]
-        },
         "public.publication_kind": {
             "name": "publication_kind",
             "schema": "public",
             "values": [
                 "release",
-                "pause",
-                "renewal"
-            ]
-        },
-        "public.publication_source": {
-            "name": "publication_source",
-            "schema": "public",
-            "values": [
-                "prepared",
                 "pause",
                 "renewal"
             ]
@@ -8438,7 +7095,6 @@
             "name": "signing_key_usage",
             "schema": "public",
             "values": [
-                "manifest",
                 "sparkle_feed",
                 "apt_repo",
                 "rpm_repo",
@@ -8468,29 +7124,8 @@
                 "pending",
                 "syncing",
                 "ready",
-                "failed"
-            ]
-        },
-        "public.upload_purpose": {
-            "name": "upload_purpose",
-            "schema": "public",
-            "values": [
-                "artifact",
-                "patch",
-                "repo_package"
-            ]
-        },
-        "public.upload_session_state": {
-            "name": "upload_session_state",
-            "schema": "public",
-            "values": [
-                "created",
-                "uploading",
-                "completing",
-                "completed",
-                "aborted",
-                "expired",
-                "failed"
+                "failed",
+                "cancelled"
             ]
         }
     },

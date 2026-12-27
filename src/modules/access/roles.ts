@@ -12,8 +12,8 @@ export const ORG_ROLE_LABELS: Record<OrgRole, string> = {
 
 export const ORG_ROLE_DESCRIPTIONS: Record<OrgRole, string> = {
     viewer: "仅可浏览项目、版本、公告与运行状态，不能执行修改操作。",
-    editor: "可编辑公告与版本草稿，不能发布或修改组织设置。",
-    maintainer: "可上传产物、执行发布与管理镜像、频道及大厅服务。",
+    editor: "可编辑公告草稿，不能发布版本或修改组织设置。",
+    maintainer: "可编辑版本草稿、在已获授权的设备上发布版本，并管理镜像、频道和大厅服务。",
     owner: "拥有组织与项目的全部权限，包括成员、登录规则与签名密钥管理。",
 };
 

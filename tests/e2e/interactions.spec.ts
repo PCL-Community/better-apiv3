@@ -85,7 +85,7 @@ test("opens the mobile project navigation", async ({ page }) => {
 
     await page.getByRole("button", { name: "项目导航" }).click();
     await expect(page.getByRole("dialog", { name: "项目导航" })).toBeVisible();
-    await page.getByRole("dialog").getByRole("link", { name: "目标", exact: true }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "构建目标", exact: true }).click();
     await expect(page).toHaveURL(
         new RegExp(`/projects/${PROJECT_ID}/targets$`),
     );

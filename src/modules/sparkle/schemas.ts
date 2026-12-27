@@ -70,32 +70,12 @@ export const SparkleArtifactMetadataSchema = z
     })
     .openapi("SparkleArtifactMetadata");
 
-export const UpsertSparkleArtifactMetadataSchema = z
-    .object({
-        sparkleVersion: z.string().trim().min(1).max(64),
-        shortVersionString: z.string().trim().min(1).max(64),
-        minMacosVersion: macosVersionSchema.nullable().optional(),
-        maxMacosVersion: macosVersionSchema.nullable().optional(),
-        installationType: SparkleInstallationTypeSchema.default("application"),
-        criticalUpdate: z.boolean().default(false),
-        phasedRolloutIntervalSeconds: z.number().int().positive().max(30 * 24
-                                                                      * 3600).nullable().optional(),
-        appleTeamId: z
-            .string()
-            .trim()
-            .regex(/^[A-Z0-9]{10}$/, "Apple Team ID 必须是 10 位大写字母或数字")
-            .nullable()
-            .optional(),
-    })
-    .openapi("UpsertSparkleArtifactMetadata");
-
 export const SparklePublicationSchema = z
     .object({
         id: z.uuid(),
         channelId: z.uuid(),
         targetId: z.uuid(),
         releaseId: z.uuid().nullable(),
-        deploymentId: z.uuid().nullable(),
         kind: z.enum(publicationKindValues),
         deploymentSequence: z.number().int(),
         publicationSequence: z.number().int(),
@@ -128,35 +108,6 @@ export const SparklePointerSchema = z
 export const SparklePointerListSchema = z
     .object({ items: z.array(SparklePointerSchema) })
     .openapi("SparklePointerList");
-
-export const PrepareSparkleSchema = z
-    .object({
-        channelId: z.uuid(),
-        releaseId: z.uuid(),
-        targetId: z.uuid().optional(),
-    })
-    .openapi("PrepareSparkle");
-
-export const PrepareSparklePauseSchema = z
-    .object({
-        targetId: z.uuid().optional(),
-    })
-    .openapi("PrepareSparklePause");
-
-export const SubmitSparkleSignaturesSchema = z
-    .object({
-        signatures: z
-            .array(
-                z.object({
-                    scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
-                    keyId: z.string().regex(/^[0-9a-f]{64}$/),
-                    signature: z.string().min(1).max(16_384),
-                }),
-            )
-            .min(1)
-            .max(4),
-    })
-    .openapi("SubmitSparkleSignatures");
 
 export const SparklePublicationParamsSchema = z.object({
     orgId: z.uuid(),

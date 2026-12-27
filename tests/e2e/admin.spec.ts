@@ -36,15 +36,12 @@ test("creates and publishes an announcement", async ({ page }) => {
     await expect(page.getByText("公告已发布")).toBeVisible();
 });
 
-test("adds a project target", async ({ page }) => {
-    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/targets`);
-
-    await expect(page.getByRole("heading", { name: "目标" }).first()).toBeVisible();
-    await page.getByRole("button", { name: "添加目标" }).first().click();
-
-    await page.getByLabel("安装包").fill("e2e-deb");
-    await page.getByRole("dialog").getByRole("button", { name: "添加目标" }).click();
-
-    await expect(page.getByText("目标已添加")).toBeVisible();
-    await expect(page.getByRole("cell", { name: "e2e-deb" })).toBeVisible();
+test("opens the imported build targets from the repository settings", async ({ page }) => {
+    const base = `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
+    await page.goto(base + "/settings/repository");
+    await expect(page.getByText("example/app", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "查看目标" }).click();
+    await expect(page).toHaveURL(base + "/targets");
+    await expect(page.getByRole("heading", { name: "构建目标" })).toBeVisible();
+    await expect(page.getByText("portable", { exact: true })).toBeVisible();
 });

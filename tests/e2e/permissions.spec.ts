@@ -40,7 +40,13 @@ test("viewer is read-only", async ({ page }) => {
     await expect(page.getByRole("button", { name: "新建项目" })).toHaveCount(0);
 
     await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/targets`);
-    await expect(page.getByRole("button", { name: "添加目标" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "构建目标" })).toBeVisible();
+
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings`);
+    await expect(page.getByLabel("项目名称")).toBeDisabled();
+    await page.getByRole("link", { name: "多语言", exact: true }).click();
+    await expect(page.getByRole("list", { name: "支持的语言" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "保存设置" })).toHaveCount(0);
 
     await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements`);
     await expect(page.getByRole("button", { name: "新建公告" })).toHaveCount(0);
@@ -72,7 +78,14 @@ test("editor can edit drafts but cannot publish or manage credentials", async ({
     await expect(page.getByRole("button", { name: "删除草稿" })).toBeVisible();
 
     await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings`);
-    await expect(page.locator("input[type=\"checkbox\"]").first()).toBeDisabled();
+    await expect(page.getByLabel("项目名称")).toBeEnabled();
+    await page.getByRole("link", { name: "多语言", exact: true }).click();
+    await expect(page.getByRole("button", { name: /设为默认语言/ })).toHaveCount(0);
+    await expect(page.getByLabel("语言代码")).toHaveCount(0);
+    await expect(page.getByText("仅维护者和所有者可以修改内容语言。")).toBeVisible();
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels`);
+    await expect(page.getByRole("button", { name: "本机授权" })).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "自动发布" })).toHaveCount(0);
 
     await page.goto(
         `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
@@ -93,8 +106,13 @@ test(
         await expect(page.getByRole("button", { name: "归档公告" })).toBeVisible();
         await expect(page.getByRole("button", { name: "删除草稿" })).toBeVisible();
 
-        await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings`);
-        await expect(page.locator("input[type=\"checkbox\"]").nth(1)).toBeEnabled();
+        await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings/locales`);
+        await expect(page.getByRole("button", { name: /设为默认语言/ }).first()).toBeEnabled();
+        await expect(page.getByLabel("语言代码")).toBeEnabled();
+        await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels`);
+        await expect(page.getByRole("button", { name: "本机授权" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "导出策略" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "自动发布设置" })).toHaveCount(0);
 
         await page.goto(
             `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,

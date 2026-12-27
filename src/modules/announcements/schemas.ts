@@ -107,9 +107,21 @@ export const CreateAnnouncementSchema = z
     })
     .openapi("CreateAnnouncement");
 
+export const UpsertTranslationSchema = z
+    .object({
+        title: z.string().trim().min(1).max(120),
+        bodyMarkdown: z.string().trim().min(1).max(20_000),
+        actions: z.array(AnnouncementActionSchema).max(3).optional(),
+        reviewed: z.boolean().optional(),
+    })
+    .openapi("UpsertAnnouncementTranslation");
+
 export const UpdateAnnouncementSchema = z
     .object({
         rowVersion: z.number().int().positive(),
+        translation: UpsertTranslationSchema.extend({
+            locale: z.string().trim().min(2).max(35),
+        }).optional(),
         pinned: z.boolean().optional(),
         startsAt: z.iso.datetime().nullable().optional(),
         endsAt: z.iso.datetime().nullable().optional(),
@@ -137,15 +149,6 @@ export const ArchiveAnnouncementSchema = z
         rowVersion: z.number().int().positive(),
     })
     .openapi("ArchiveAnnouncement");
-
-export const UpsertTranslationSchema = z
-    .object({
-        title: z.string().trim().min(1).max(120),
-        bodyMarkdown: z.string().trim().min(1).max(20_000),
-        actions: z.array(AnnouncementActionSchema).max(3).optional(),
-        reviewed: z.boolean().optional(),
-    })
-    .openapi("UpsertAnnouncementTranslation");
 
 export const PreviewMarkdownSchema = z
     .object({

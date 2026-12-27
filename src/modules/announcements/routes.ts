@@ -3,7 +3,7 @@ import { errorResponses } from "@/infrastructure/http/schemas";
 import { renderMarkdown } from "@/lib/markdown";
 import { ProjectParamsSchema } from "@/modules/projects/schemas";
 import { requireProjectRole } from "@/modules/projects/service";
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 
 import {
     AnnouncementDetailSchema,
@@ -197,7 +197,10 @@ const deleteTranslationRoute = createRoute({
     tags,
     operationId: "deleteAnnouncementTranslation",
     summary: "删除公告翻译",
-    request: { params: TranslationParamsSchema },
+    request: {
+        params: TranslationParamsSchema,
+        query: z.object({ rowVersion: z.coerce.number().int().positive().optional() }),
+    },
     responses: {
         204: { description: "已删除" },
         ...errorResponses,
@@ -377,6 +380,7 @@ export function createAnnouncementRoutes() {
             announcementId,
             locale,
             c.get("requestId") ?? null,
+            c.req.valid("query").rowVersion,
         );
         return c.body(null, 204);
     });

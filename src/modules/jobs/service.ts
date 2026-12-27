@@ -366,39 +366,6 @@ export async function isCancellationRequested(input: {
     return Boolean(row?.cancelRequestedAt);
 }
 
-export async function updateJobProgress(input: {
-    jobId: string;
-    generation: number;
-    stage?: string | null;
-    progress?: number | null;
-}): Promise<boolean> {
-    const patch: Partial<typeof jobs.$inferInsert> = {
-        revision: sql`${jobs.revision}
-        + 1` as unknown as number,
-    };
-    if (input.stage !== undefined) {
-        patch.stage = input.stage;
-    }
-    if (input.progress !== undefined) {
-        patch.progress = input.progress;
-    }
-    const result = await getDb()
-        .update(jobs)
-        .set(patch)
-        .where(
-            and(
-                eq(jobs.id, input.jobId),
-                eq(jobs.state, "running"),
-                eq(jobs.executionGeneration, input.generation),
-            ),
-        )
-        .returning({ id: jobs.id });
-    if (result.length > 0) {
-        publishJobUpdate(input.jobId);
-    }
-    return result.length > 0;
-}
-
 async function finishJob(
     input: { jobId: string; generation: number; result?: Record<string, unknown> },
     state: "succeeded" | "cancelled",

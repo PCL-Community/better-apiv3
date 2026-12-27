@@ -1,13 +1,15 @@
 import { redactEndpointUrl, splitMirrorEndpoint } from "@/infrastructure/crypto/secrets";
 import { getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
-import { storageMirrors } from "@/infrastructure/db/schema";
+import { objectMirrorStates, storageMirrors } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
 
-import { assertSafeHostnameSyntax } from "@/infrastructure/http/ssrf";
+import { assertSafeHostnameSyntax, isBlockedIpAddress } from "@/infrastructure/http/ssrf";
 import { recordAudit } from "@/modules/audit/service";
 import { requireProjectRole } from "@/modules/projects/service";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { lookup } from "node:dns/promises";
+import { request } from "node:https";
 
 import type {
     CreateStorageMirrorInput,
@@ -45,6 +47,16 @@ function validateMirror(kind: string, endpoint: string | null, publicBaseUrl: st
         throw ApiError.badRequest("MIRROR_URL_INVALID", "public_base_url 格式不合法");
     }
     assertSafeHostnameSyntax(parsedPublic.hostname);
+    if (parsedPublic.username || parsedPublic.password || parsedPublic.search
+        || parsedPublic.hash) {
+        throw ApiError.badRequest("MIRROR_URL_INVALID", "公开地址不可包含凭据、查询参数或片段");
+    }
+    if (kind === "http" && endpoint) {
+        throw ApiError.badRequest(
+            "MIRROR_HTTP_ENDPOINT",
+            "HTTP 镜像由外部系统同步，请只填写公开地址",
+        );
+    }
 
     if (kind === "ftp") {
         if (!endpoint) {
@@ -60,6 +72,42 @@ function validateMirror(kind: string, endpoint: string | null, publicBaseUrl: st
             throw ApiError.badRequest("MIRROR_ENDPOINT_INVALID", "镜像 endpoint 格式不合法");
         }
         assertSafeHostnameSyntax(parsedEndpoint.hostname);
+    }
+}
+
+export async function probeHttpMirror(
+    userId: string,
+    organizationId: string,
+    projectId: string,
+    url: string,
+) {
+    await requireProjectRole(userId, organizationId, projectId, "editor");
+    validateMirror("http", null, url);
+    const target = new URL(url);
+    try {
+        const addresses = await lookup(target.hostname.replace(/^\[|\]$/g, ""), { all: true });
+        if (!addresses.length || addresses.some(row => isBlockedIpAddress(row.address))) {
+            throw ApiError.badRequest("MIRROR_HOST_BLOCKED", "只支持公网地址");
+        }
+        return await new Promise<number>((resolve, reject) => {
+            const req = request(target, {
+                method: "HEAD", agent: false, signal: AbortSignal.timeout(5000),
+                family: addresses[0]!.family,
+                lookup: (_host, _options, callback) =>
+                    callback(null, addresses[0]!.address, addresses[0]!.family),
+            }, response => {
+                response.resume();
+                resolve(response.statusCode!);
+            });
+            req.on("error", reject);
+            req.end();
+        });
+    } catch (error) {
+        if (error instanceof ApiError) {throw error;}
+        throw ApiError.unavailable(
+            "MIRROR_PROBE_FAILED",
+            "无法连接镜像，请核对公开地址和 HTTPS 证书",
+        );
     }
 }
 
@@ -91,7 +139,31 @@ export async function listStorageMirrors(
         .from(storageMirrors)
         .where(eq(storageMirrors.projectId, projectId))
         .orderBy(storageMirrors.priority, storageMirrors.createdAt);
-    return rows.map(toMirrorDto);
+    const summaries = await getDb().select({
+        id: objectMirrorStates.mirrorId,
+        state: objectMirrorStates.state,
+        scheduled: sql<boolean>`${objectMirrorStates.nextRetryAt} is not null`,
+    }).from(objectMirrorStates).where(eq(objectMirrorStates.projectId, projectId))
+        .groupBy(
+            objectMirrorStates.mirrorId,
+            objectMirrorStates.state,
+            sql`${objectMirrorStates.nextRetryAt} is not null`,
+        );
+    const states = new Map<string, Set<string>>();
+    for (const { id, state, scheduled } of summaries) {
+        const seen = states.get(id) ?? new Set<string>();
+        seen.add(state === "failed" && scheduled
+            ? "retrying"
+            : state);
+        states.set(id, seen);
+    }
+    const priority = ["failed", "retrying", "syncing", "pending", "cancelled", "ready"] as const;
+    return rows.map(row => (
+        {
+            ...toMirrorDto(row),
+            syncStatus: priority.find(status => states.get(row.id)?.has(status)) ?? "idle",
+        }
+    ));
 }
 
 export async function createStorageMirror(
@@ -192,6 +264,10 @@ export async function updateStorageMirror(
 
     try {
         const updated = await db.transaction(async (tx) => {
+            const [locked] = await tx.select().from(storageMirrors).where(and(
+                eq(storageMirrors.id, mirrorId), eq(storageMirrors.projectId, projectId),
+            )).for("update");
+            if (!locked) {throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");}
             const patch: Partial<typeof storageMirrors.$inferInsert> = { updatedAt: new Date() };
             if (input.name !== undefined) {
                 patch.name = input.name;
@@ -205,7 +281,7 @@ export async function updateStorageMirror(
                     patch.endpoint = split.sanitizedEndpoint;
                     if (split.hasCredentials) {
                         patch.endpointCredentialsEncrypted = split.credentialsEncrypted;
-                    } else if (endpointTargetChanged(current.endpoint, split.sanitizedEndpoint)) {
+                    } else if (endpointTargetChanged(locked.endpoint, split.sanitizedEndpoint)) {
                         // Never reuse old credentials when host, port, or protocol changes.
                         patch.endpointCredentialsEncrypted = null;
                     }
@@ -238,6 +314,21 @@ export async function updateStorageMirror(
 
             if (!mirror) {
                 throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");
+            }
+
+            if (!mirror.enabled) {
+                await tx.update(objectMirrorStates).set({
+                    state: "cancelled", nextRetryAt: null, errorCode: "MIRROR_DISABLED",
+                    verifiedAt: null, updatedAt: new Date(),
+                }).where(eq(objectMirrorStates.mirrorId, mirrorId));
+            } else if (locked.endpoint !== mirror.endpoint || locked.publicBaseUrl
+                       !== mirror.publicBaseUrl ||
+                       !locked.enabled) {
+                await tx.update(objectMirrorStates).set({
+                    state: "failed", attempts: 0, errorCode: "MIRROR_RECHECK_REQUIRED",
+                    verifiedAt: null, nextRetryAt: new Date(), remoteSha256: null,
+                    remoteSize: null, remotePath: null,
+                }).where(eq(objectMirrorStates.mirrorId, mirrorId));
             }
 
             await recordAudit(tx, {

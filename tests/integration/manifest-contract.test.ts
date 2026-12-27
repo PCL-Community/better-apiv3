@@ -48,47 +48,16 @@ describe("manifest contract", () => {
         await truncateAll();
     });
 
-    it("returns NO_DEPLOYMENT for a valid target without a deployment", async () => {
+    it("does not expose an unactivated channel or index", async () => {
         await seedProject();
         const app = createPublicApp();
-        const response = await app.request(
-            `/v3/${ORG_SLUG}/${PROJECT_SLUG}/updates/stable?platform=windows&arch=x64&package_format=portable`,
-        );
-        expect(response.status).toBe(404);
-        expect(response.headers.get("content-type")).toContain("application/problem+json");
-        const body = (
-            await response.json()
-        ) as { code: string };
-        expect(body.code).toBe("NO_DEPLOYMENT");
+        const prefix = "/v3/" + ORG_SLUG + "/" + PROJECT_SLUG;
+        for (const path of ["/channels/stable/head", "/indexes/" + "a".repeat(64) + ".json"]) {
+            const response = await app.request(prefix + path);
+            expect(response.status).toBe(404);
+            expect(response.headers.get("content-type")).toContain("application/problem+json");
+        }
     });
-
-    it("validates the target query and rejects removed legacy package alias", async () => {
-        await seedProject();
-        const app = createPublicApp();
-        const missingFormat = await app.request(
-            `/v3/${ORG_SLUG}/${PROJECT_SLUG}/updates/stable?platform=windows&arch=x64`,
-        );
-        expect(missingFormat.status).toBe(400);
-
-        const legacyAlias = await app.request(
-            `/v3/${ORG_SLUG}/${PROJECT_SLUG}/updates/stable?platform=windows&arch=x64&package=portable`,
-        );
-        expect(legacyAlias.status).toBe(400);
-    });
-
-    it("returns MANIFEST_NOT_FOUND for an unknown manifest object", async () => {
-        await seedProject();
-        const app = createPublicApp();
-        const response = await app.request(
-            `/v3/${ORG_SLUG}/${PROJECT_SLUG}/manifests/${"a".repeat(64)}.json`,
-        );
-        expect(response.status).toBe(404);
-        const body = (
-            await response.json()
-        ) as { code: string };
-        expect(body.code).toBe("MANIFEST_NOT_FOUND");
-    });
-
     it(
         "returns public project metadata with channels and targets and preserves CORS on 304",
         async () => {

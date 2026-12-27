@@ -33,7 +33,6 @@ const PublicProjectSchema = z
                 arch: z.enum(archValues),
                 packageFormat: z.string(),
                 delivery: z.enum(["direct", "package_repo"]),
-                patchSupported: z.boolean(),
                 label: z.string().nullable(),
             }),
         ),
@@ -100,7 +99,6 @@ export function createProjectPublicRoutes() {
                     arch: target.arch,
                     packageFormat: target.packageFormat,
                     delivery: target.delivery,
-                    patchSupported: target.patchSupported,
                     label: target.label,
                 }
             )),

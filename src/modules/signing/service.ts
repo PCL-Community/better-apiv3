@@ -1,13 +1,13 @@
-import { getDb } from "@/infrastructure/db";
+import { type Database, getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
-import { signingKeys } from "@/infrastructure/db/schema";
+import { channelRepoMemberships, repoPackages, signingKeys } from "@/infrastructure/db/schema";
 import type { SignatureScheme, SigningKeyUsage } from "@/infrastructure/db/schema/enums";
 import { ApiError } from "@/infrastructure/http/errors";
-import { type ManifestScheme, parseSigningPublicKey } from "@/infrastructure/signing/manifest";
-import { inspectOpenPgpPublicKey, type OpenPgpScheme } from "@/infrastructure/signing/openpgp";
+import { parseSigningPublicKey } from "@/infrastructure/signing/manifest";
+import { inspectOpenPgpPublicKey } from "@/infrastructure/signing/openpgp";
 import { recordAudit } from "@/modules/audit/service";
 import { requireProjectRole } from "@/modules/projects/service";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 
 import type { SigningKeyDto } from "./schemas";
 
@@ -27,6 +27,41 @@ function toDto(row: SigningKeyRow): SigningKeyDto {
         revokedAt: row.revokedAt?.toISOString() ?? null,
         createdAt: row.createdAt.toISOString(),
     };
+}
+
+async function rpmDependencies(db: Pick<Database, "select">, projectId: string) {
+    const active = await db.select({ fingerprint: signingKeys.fingerprint }).from(signingKeys)
+        .where(and(
+            eq(signingKeys.projectId, projectId), eq(signingKeys.usage, "rpm_package"),
+            eq(signingKeys.state, "active"),
+        ));
+    const keys = new Set(active.map(row => row.fingerprint.toUpperCase()));
+    const packages = await db.select({
+        name: repoPackages.fileName,
+        signatures: repoPackages.rpmSigFingerprints,
+    })
+        .from(repoPackages)
+        .innerJoin(
+            channelRepoMemberships,
+            eq(channelRepoMemberships.repoPackageId, repoPackages.id),
+        )
+        .where(and(
+            eq(repoPackages.projectId, projectId), eq(repoPackages.format, "rpm"),
+            eq(repoPackages.state, "verified"), isNull(channelRepoMemberships.removedAt),
+        ));
+    const result = new Map<string, Set<string>>();
+    for (const pkg of packages) {
+        const signatures = [
+            ...new Set(pkg.signatures.map(fp => fp.toUpperCase())
+                .filter(fp => keys.has(fp))),
+        ];
+        if (signatures.length !== 1) {continue;}
+        const id = signatures[0]!;
+        const names = result.get(id) ?? new Set<string>();
+        names.add(pkg.name);
+        result.set(id, names);
+    }
+    return result;
 }
 
 export async function listSigningKeys(
@@ -50,7 +85,20 @@ export async function listSigningKeys(
             ),
         )
         .orderBy(desc(signingKeys.createdAt));
-    return rows.map(toDto);
+    if (!rows.some(key => key.usage === "rpm_package" && key.state === "active")) {
+        return rows.map(toDto);
+    }
+    const dependencies = await rpmDependencies(getDb(), projectId);
+    return rows.map(key => key.usage === "rpm_package"
+        ? {
+            ...toDto(key),
+            dependentPackages: [
+                ...(
+                    dependencies.get(key.fingerprint.toUpperCase()) ?? []
+                ),
+            ].sort(),
+        }
+        : toDto(key));
 }
 
 export async function createSigningKey(
@@ -58,7 +106,7 @@ export async function createSigningKey(
     organizationId: string,
     projectId: string,
     input: {
-        usage?: SigningKeyUsage;
+        usage: SigningKeyUsage;
         scheme: SignatureScheme;
         publicKey: string;
     },
@@ -66,21 +114,21 @@ export async function createSigningKey(
 ): Promise<SigningKeyDto> {
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "owner", db);
-    const usage: SigningKeyUsage = input.usage ?? "manifest";
+    const { usage } = input;
 
     let keyId: string;
     let publicKeyDer: string;
     let publicKeyArmor: string | null = null;
 
-    if (usage === "manifest" || usage === "sparkle_feed") {
+    if (usage === "sparkle_feed") {
         if (input.scheme !== "ml-dsa-87" && input.scheme !== "rsa-4096") {
             throw ApiError.badRequest(
                 "SIGNING_KEY_INVALID",
-                "manifest 和 sparkle_feed 仅支持 ml-dsa-87 或 rsa-4096",
+                "Sparkle 仅支持 ml-dsa-87 或 rsa-4096",
             );
         }
         try {
-            const parsed = parseSigningPublicKey(input.publicKey, input.scheme as ManifestScheme);
+            const parsed = parseSigningPublicKey(input.publicKey, input.scheme);
             keyId = parsed.keyId;
             publicKeyDer = parsed.derBase64;
         } catch (error) {
@@ -99,10 +147,7 @@ export async function createSigningKey(
             );
         }
         try {
-            const inspected = inspectOpenPgpPublicKey(
-                input.publicKey,
-                input.scheme as OpenPgpScheme,
-            );
+            const inspected = inspectOpenPgpPublicKey(input.publicKey, input.scheme);
             keyId = inspected.fingerprint;
             publicKeyDer = inspected.binaryBase64;
             publicKeyArmor = inspected.armored;
@@ -167,6 +212,14 @@ export async function updateSigningKey(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "owner", db);
     const updated = await db.transaction(async (tx) => {
+        if (!usage || usage === "rpm_package") {
+            await tx.select({ id: signingKeys.id }).from(signingKeys)
+                .where(and(
+                    eq(signingKeys.projectId, projectId),
+                    eq(signingKeys.usage, "rpm_package"),
+                ))
+                .orderBy(signingKeys.id).for("update");
+        }
         const matches = await tx
             .select()
             .from(signingKeys)
@@ -192,6 +245,15 @@ export async function updateSigningKey(
             );
         }
         const current = matches[0]!;
+        if (state === "retired" && current.usage === "rpm_package" &&
+            (
+                await rpmDependencies(tx, projectId)
+            ).has(current.fingerprint.toUpperCase())) {
+            throw ApiError.conflict(
+                "RPM_PACKAGE_KEY_IN_USE",
+                "仍有正在分发的 RPM 软件包只由此公钥签名，请先替换或撤下软件包",
+            );
+        }
         if (current.state === "revoked" && state !== "revoked") {
             throw ApiError.conflict(
                 "SIGNING_KEY_STATE_INVALID",
@@ -239,28 +301,4 @@ export async function updateSigningKey(
         return row;
     });
     return toDto(updated);
-}
-
-export async function getActiveSigningKeys(
-    projectId: string,
-    usage: "manifest" | "sparkle_feed" = "manifest",
-): Promise<Array<{ scheme: ManifestScheme; keyId: string; publicKeyDer: string }>> {
-    const rows = await getDb()
-        .selectDistinctOn([signingKeys.scheme], {
-            scheme: signingKeys.scheme,
-            keyId: signingKeys.keyId,
-            publicKeyDer: signingKeys.publicKeyDer,
-        })
-        .from(signingKeys)
-        .where(
-            and(
-                eq(signingKeys.projectId, projectId),
-                eq(signingKeys.usage, usage),
-                eq(signingKeys.state, "active"),
-            ),
-        )
-        .orderBy(signingKeys.scheme, desc(signingKeys.createdAt), desc(signingKeys.id));
-    return rows.map((row) => (
-        { ...row, scheme: row.scheme as ManifestScheme }
-    ));
 }

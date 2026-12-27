@@ -1,5 +1,6 @@
 "use client";
 
+import { COLOR_MODE_COOKIE } from "@/lib/browser-settings";
 import { DeviceDesktopIcon, MoonIcon, SunIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import { useTheme } from "@primer/react/next";
@@ -36,7 +37,7 @@ export function ThemeToggle() {
                     ? "; secure"
                     : "";
                 document.cookie =
-                    `color-mode=${nextMode}; path=/; max-age=31536000; samesite=lax${secure}`;
+                    `${COLOR_MODE_COOKIE}=${nextMode}; path=/; max-age=31536000; samesite=lax${secure}`;
                 setColorMode(nextMode);
             }}
         />

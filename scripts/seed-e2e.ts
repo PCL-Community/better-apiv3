@@ -3,14 +3,14 @@ import { closeDatabase, getDb } from "@/infrastructure/db";
 import {
     announcements,
     announcementTranslations,
+    buildProfiles,
     channels,
-    channelSignatureRequirements,
     lobbyServices,
     organizationMembers,
     organizations,
     projects,
     projectTargets,
-    releases,
+    releaseDrafts,
     user,
 } from "@/infrastructure/db/schema";
 
@@ -78,34 +78,13 @@ async function main(): Promise<void> {
         .onConflictDoNothing();
 
     await db
-        .insert(channelSignatureRequirements)
-        .values([
-            {
-                channelId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-                scheme: "ml-dsa-87",
-                required: true,
-                minKeyCount: 1,
-            },
-            {
-                channelId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-                scheme: "rsa-4096",
-                required: true,
-                minKeyCount: 1,
-            },
-        ])
-        .onConflictDoNothing();
-
-    await db
-        .insert(releases)
+        .insert(releaseDrafts)
         .values({
             id: "99999999-9999-4999-8999-999999999999",
-            organizationId: E2E_ORGANIZATION_ID,
             projectId: E2E_PROJECT_ID,
             version: "1.0.0",
-            versionCode: 1,
-            notes: "E2E 版本草稿",
-            state: "draft",
-            createdBy: E2E_USER_ID,
+            translations: { "zh-CN": "E2E 版本草稿" },
+            channelId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         })
         .onConflictDoNothing();
 
@@ -163,10 +142,30 @@ async function main(): Promise<void> {
             arch: "x64",
             packageFormat: "portable",
             delivery: "direct",
-            patchSupported: true,
             label: "Windows x64 便携版",
         })
         .onConflictDoNothing();
+
+    await db.insert(buildProfiles).values({
+        projectId: E2E_PROJECT_ID,
+        profile: {
+            repository: "example/app",
+            repositoryId: 12345,
+            ref: "main",
+            workflow: "build.yml",
+            reusableWorkflows: [],
+            github: false,
+            sparkle: false,
+            repositories: [],
+            channels: { stable: "stable", nightly: "nightly" },
+            commit: "a".repeat(40),
+            versionFile: "metadata.json",
+            basePointer: "/version/base",
+            codePointer: "/version/code",
+            baseline: { base: "1.0.0", code: 1 },
+            targetIds: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"],
+        },
+    }).onConflictDoNothing();
 
     console.log("E2E seed complete");
     await closeDatabase();

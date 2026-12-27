@@ -1,3 +1,5 @@
+import { getDb } from "@/infrastructure/db";
+import { releaseDrafts } from "@/infrastructure/db/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
@@ -184,7 +186,6 @@ describe("projects API", () => {
             if (status === 201) {
                 expect(await response.json()).toMatchObject({
                     packageFormat,
-                    patchSupported: false,
                 });
             }
         },
@@ -206,6 +207,26 @@ describe("projects API", () => {
             },
         );
         expect(response.status).toBe(400);
+    });
+
+    it("protects a maintainer's release draft when an editor deletes its channel", async () => {
+        const { id: projectId } = await createProject({ organizationId: ORG_A, slug: "pcl-ce" });
+        await addChannel({ organizationId: ORG_A, projectId, slug: "stable" });
+        const { id: channelId } = await addChannel({
+            organizationId: ORG_A,
+            projectId,
+            slug: "beta",
+        });
+        await getDb().insert(releaseDrafts).values({
+            projectId, channelId, version: "1.0.0", translations: { "en-US": "Beta notes" },
+        });
+        const response = await createTestAdminApp(editorSession).request(
+            `/api/v3/organizations/${ORG_A}/projects/${projectId}/channels/${channelId}`,
+            { method: "DELETE", headers: jsonHeaders },
+        );
+        expect(response.status).toBe(409);
+        expect(await getDb().select().from(releaseDrafts))
+            .toMatchObject([{ channelId, version: "1.0.0" }]);
     });
 
     it("keeps at least one channel", async () => {

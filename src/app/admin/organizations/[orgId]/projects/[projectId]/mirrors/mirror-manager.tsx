@@ -17,6 +17,7 @@ import {
     Button,
     FormControl,
     IconButton,
+    Label,
     SegmentedControl,
     Text,
     TextInput,
@@ -86,10 +87,13 @@ export function MirrorManager({
     const [pending, setPending] = useState(false);
     const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
     const [toggleValues, setToggleValues] = useState<Record<string, boolean>>({});
+    const [probe, setProbe] = useState<{ url: string; result: string; ok: boolean } | null>(null);
+    const [probing, setProbing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     function openCreate() {
         setEditing(null);
+        setProbe(null);
         setForm(EMPTY_FORM);
         setError(null);
         setFormOpen(true);
@@ -97,9 +101,38 @@ export function MirrorManager({
 
     function openEdit(mirror: StorageMirrorDto) {
         setEditing(mirror);
+        setProbe(null);
         setForm(toForm(mirror));
         setError(null);
         setFormOpen(true);
+    }
+
+    async function checkUrl() {
+        const url = form.publicBaseUrl.trim();
+        setProbing(true);
+        setProbe(null);
+        try {
+            const { status } = await apiFetch<{ status: number }>(
+                `/api/v3/organizations/${organizationId}/projects/${projectId}/mirrors/probe`,
+                { method: "POST", body: JSON.stringify({ url }) },
+            );
+            const ok = status >= 200 && status < 300;
+            setProbe({
+                url,
+                ok,
+                result: t(ok
+                    ? "reachable"
+                    : "checkResponse", { status }),
+            });
+        } catch (error) {
+            setProbe({
+                url,
+                ok: false,
+                result: localizeApiError(error, tApiErrors, tApiErrors("MIRROR_PROBE_FAILED")),
+            });
+        } finally {
+            setProbing(false);
+        }
     }
 
     async function submitForm() {
@@ -112,7 +145,9 @@ export function MirrorManager({
             const body = {
                 name: form.name.trim(),
                 kind: form.kind,
-                endpoint: form.endpoint.trim() || null,
+                endpoint: form.kind === "ftp"
+                    ? form.endpoint.trim()
+                    : null,
                 publicBaseUrl: form.publicBaseUrl.trim(),
                 groupName: form.groupName.trim(),
                 priority: form.priority,
@@ -207,7 +242,22 @@ export function MirrorManager({
             id: "name",
             header: t("colName"),
             rowHeader: true,
-            renderCell: (mirror) => mirror.name,
+            renderCell: (mirror) => (
+                <div>
+                    <div>{mirror.name}</div>
+                    {mirror.syncStatus && mirror.syncStatus !== "idle" && (
+                        <Label variant={mirror.syncStatus === "failed"
+                            ? "danger"
+                            : mirror.syncStatus === "retrying"
+                                ? "attention"
+                                : mirror.syncStatus === "ready"
+                                    ? "success"
+                                    : "secondary"}>
+                            {t(`sync.${mirror.syncStatus}`)}
+                        </Label>
+                    )}
+                </div>
+            ),
         },
         {
             id: "kind",
@@ -230,7 +280,9 @@ export function MirrorManager({
                         whiteSpace: "nowrap",
                     }}
                 >
-                    {mirror.endpoint ?? "—"}
+                    {mirror.kind === "http"
+                        ? t("externalSync")
+                        : mirror.endpoint ?? "—"}
                 </Text>
             ),
         },
@@ -430,7 +482,7 @@ export function MirrorManager({
                                                 disabled={pending || Boolean(editing)}
                                                 onClick={() => setForm({ ...form, kind: "http" })}
                                             >
-                                                HTTP / HTTPS
+                                                HTTPS
                                             </SegmentedControl.Button>
                                         </SegmentedControl>
                                     </FormControl>
@@ -440,29 +492,19 @@ export function MirrorManager({
                             <div className="gh-dialog-section">
                                 <span
                                     className="gh-dialog-section-title">{t("sectionEndpoint")}</span>
-                                <FormControl disabled={pending} required={form.kind === "ftp"}>
-                                    <FormControl.Label>
-                                        {form.kind === "ftp"
-                                            ? t("uploadEndpointLabel")
-                                            : t("upstreamUrlOptionalLabel")}
-                                    </FormControl.Label>
+                                {form.kind === "ftp" && <FormControl disabled={pending} required>
+                                    <FormControl.Label>{t("uploadEndpointLabel")}</FormControl.Label>
                                     <TextInput
                                         block
                                         value={form.endpoint}
-                                        placeholder={form.kind === "ftp"
-                                            ? "sftp://mirror.example.com/releases"
-                                            : "https://origin.example.com/releases"}
+                                        placeholder="sftp://mirror.example.com/releases"
                                         onChange={(event) => setForm({
                                             ...form,
                                             endpoint: event.target.value,
                                         })}
                                     />
-                                    <FormControl.Caption>
-                                        {form.kind === "ftp"
-                                            ? t("ftpEndpointCaption")
-                                            : t("httpEndpointCaption")}
-                                    </FormControl.Caption>
-                                </FormControl>
+                                    <FormControl.Caption>{t("ftpEndpointCaption")}</FormControl.Caption>
+                                </FormControl>}
                                 <FormControl disabled={pending} required>
                                     <FormControl.Label>{t("publicDownloadUrlLabel")}</FormControl.Label>
                                     <TextInput
@@ -475,9 +517,37 @@ export function MirrorManager({
                                         })}
                                     />
                                     <FormControl.Caption>
-                                        {t("publicDownloadUrlCaption")}
+                                        {t(form.kind === "ftp"
+                                            ? "publicDownloadUrlCaption"
+                                            : "httpEndpointCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
+                                {form.kind === "http" && (
+                                    <div style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        flexWrap: "wrap",
+                                        gap: 8,
+                                    }}>
+                                        <Button size="small" disabled={pending || probing
+                                                                       || !form.publicBaseUrl.trim()
+                                                .startsWith("https://")}
+                                                onClick={() => void checkUrl()}>
+                                            {t(probing
+                                                ? "checking"
+                                                : "checkUrl")}
+                                        </Button>
+                                        <Text size="small" role="status" style={{
+                                            color: probe?.ok
+                                                ? "var(--fgColor-success)"
+                                                : "var(--fgColor-attention)",
+                                        }}>
+                                            {probe?.url === form.publicBaseUrl.trim()
+                                                ? probe.result
+                                                : ""}
+                                        </Text>
+                                    </div>
+                                )}
                                 <div className="dialog-grid-2">
                                     <FormControl disabled={pending} required>
                                         <FormControl.Label>{t("groupLabel")}</FormControl.Label>

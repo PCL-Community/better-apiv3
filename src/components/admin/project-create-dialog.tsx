@@ -2,12 +2,13 @@
 
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
+import { ProjectLocaleEditor } from "@/components/admin/project-locale-editor";
 import { localizeApiError } from "@/i18n/errors";
-import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
+import { DEFAULT_LOCALE } from "@/infrastructure/i18n/locales";
 import { apiFetch } from "@/lib/api";
 import type { ProjectDto } from "@/modules/projects/schemas";
 import { PlusIcon } from "@primer/octicons-react";
-import { Banner, Button, Checkbox, FormControl, Select, TextInput } from "@primer/react";
+import { Banner, Button, Checkbox, FormControl, TextInput } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -36,8 +37,10 @@ export function ProjectCreateDialog(
     const [open, setOpen] = useState(false);
     const [name, setName] = useState("");
     const [slug, setSlug] = useState("");
-    const [defaultLocale, setDefaultLocale] = useState("zh-CN");
-    const [supportedLocales, setSupportedLocales] = useState<string[]>(["zh-CN"]);
+    const [languages, setLanguages] = useState({
+        defaultLocale: DEFAULT_LOCALE, supportedLocales: [DEFAULT_LOCALE], input: "",
+    });
+    const { defaultLocale, supportedLocales } = languages;
     const [channels, setChannels] = useState<string[]>(["stable"]);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -49,21 +52,13 @@ export function ProjectCreateDialog(
     function reset() {
         setName("");
         setSlug("");
-        setDefaultLocale("zh-CN");
-        setSupportedLocales(["zh-CN"]);
+        setLanguages({
+            defaultLocale: DEFAULT_LOCALE,
+            supportedLocales: [DEFAULT_LOCALE],
+            input: "",
+        });
         setChannels(["stable"]);
         setError(null);
-    }
-
-    function toggleLocale(locale: string) {
-        setSupportedLocales((current) => {
-            if (current.includes(locale)) {
-                return locale === defaultLocale
-                    ? current
-                    : current.filter((item) => item !== locale);
-            }
-            return [...current, locale];
-        });
     }
 
     function toggleChannel(channel: string) {
@@ -134,7 +129,7 @@ export function ProjectCreateDialog(
                         confirmLabel={t("createConfirm")}
                         width="xlarge"
                         pending={pending}
-                        confirmDisabled={!name.trim() || !slug.trim()}
+                        confirmDisabled={!name.trim() || !slug.trim() || !!languages.input.trim()}
                         onCancel={() => {
                             if (!pending) {
                                 setOpen(false);
@@ -182,66 +177,12 @@ export function ProjectCreateDialog(
                             <div className="gh-dialog-section">
                                 <span
                                     className="gh-dialog-section-title">{t("sectionLocales")}</span>
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("defaultLocaleLabel")}</FormControl.Label>
-                                    <Select
-                                        block
-                                        value={defaultLocale}
-                                        onChange={(event) => {
-                                            const next = event.target.value;
-                                            setDefaultLocale(next);
-                                            setSupportedLocales((current) =>
-                                                current.includes(next)
-                                                    ? current
-                                                    : [...current, next],
-                                            );
-                                        }}
-                                    >
-                                        {SUPPORTED_LOCALES.map((locale) => (
-                                            <Select.Option key={locale.code} value={locale.code}>
-                                                {locale.label} ({locale.code})
-                                            </Select.Option>
-                                        ))}
-                                    </Select>
-                                    <FormControl.Caption>
-                                        {t("defaultLocaleCaption")}
-                                    </FormControl.Caption>
-                                </FormControl>
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("supportedLocalesLabel")}</FormControl.Label>
-                                    <div className="gh-dialog-choice-grid">
-                                        {SUPPORTED_LOCALES.map((locale) => {
-                                            const checked = supportedLocales.includes(locale.code);
-                                            const locked = locale.code === defaultLocale;
-                                            return (
-                                                <label
-                                                    key={locale.code}
-                                                    className="gh-dialog-choice-card"
-                                                    data-checked={checked
-                                                        ? "true"
-                                                        : undefined}
-                                                    data-disabled={pending || locked
-                                                        ? "true"
-                                                        : undefined}
-                                                >
-                                                    <Checkbox
-                                                        checked={checked}
-                                                        disabled={pending || locked}
-                                                        onChange={() => toggleLocale(locale.code)}
-                                                    />
-                                                    <span className="gh-dialog-choice-label">
-                                                        {locale.label}
-                                                        <span className="gh-dialog-choice-meta">
-                                                            {locale.code}{locked
-                                                            ? ` · ${t("defaultTag")}`
-                                                            : ""}
-                                                        </span>
-                                                    </span>
-                                                </label>
-                                            );
-                                        })}
-                                    </div>
-                                </FormControl>
+                                <ProjectLocaleEditor
+                                    creating
+                                    value={languages}
+                                    onChange={setLanguages}
+                                    disabled={pending}
+                                />
                             </div>
 
                             <div className="gh-dialog-section">

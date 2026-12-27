@@ -22,14 +22,13 @@ export default defineConfig({
     test: {
         environment: "node",
         globals: true,
-        exclude: [...configDefaults.exclude, "tests/e2e/**"],
+        exclude: [...configDefaults.exclude, "tests/e2e/**", "signer/tests/**"],
         fileParallelism: false,
         globalSetup: ["./tests/global-setup.ts"],
         env: {
             NODE_ENV: "test",
             DATABASE_URL: testDatabaseUrl,
             S3_PUBLIC_BASE_URL: process.env.S3_PUBLIC_BASE_URL || "https://cdn.test",
-            ENABLE_COMPAT_PROJECTION: "true",
             SQV_PATH: resolve(process.cwd(), "tests/fixtures/shims/sqv"),
             DPKG_DEB_PATH: resolve(process.cwd(), "tests/fixtures/shims/dpkg-deb"),
             CREATEREPO_C_PATH: resolve(process.cwd(), "tests/fixtures/shims/createrepo_c"),

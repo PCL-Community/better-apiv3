@@ -5,9 +5,14 @@ import { StatCard } from "@/components/admin/stat-card";
 import { RoleBadge } from "@/components/role-badge";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
+import { formatDateTime } from "@/lib/format";
+import { hasRequiredRole } from "@/modules/access/roles";
 import { getOrganizationRole } from "@/modules/access/service";
 import { listProjectAnnouncements } from "@/modules/announcements/service";
-import { listLobbyServices } from "@/modules/lobby/service";
+import { draftsFor } from "@/modules/automation/drafts";
+import { getBuildProfile } from "@/modules/automation/profile";
+import { currentUpdates, publicationChannels, releasePlans } from "@/modules/automation/service";
+import { getPublicLobbyStatus } from "@/modules/lobby/service";
 import { listStorageMirrors } from "@/modules/mirrors/service";
 import { getOrganization } from "@/modules/organizations/service";
 import {
@@ -15,12 +20,6 @@ import {
     listProjectChannels,
     listProjectTargets,
 } from "@/modules/projects/service";
-import {
-    listCurrentChannelDeployments,
-    type CurrentChannelDeploymentDto,
-} from "@/modules/publishing/service";
-import { listProjectReleases } from "@/modules/releases/service";
-import type { ReleaseDto } from "@/modules/releases/schemas";
 import type {
     ProjectRepoConfigDto,
     RepoPackageDto,
@@ -31,10 +30,10 @@ import {
     listRepoPackages,
     listRepoPublications,
 } from "@/modules/repositories/service";
-import { listSigningKeys } from "@/modules/signing/service";
 import type { SigningKeyDto } from "@/modules/signing/schemas";
-import { getSparkleConfig, listSparklePublications } from "@/modules/sparkle/service";
+import { listSigningKeys } from "@/modules/signing/service";
 import type { SparkleConfigDto, SparklePublicationDto } from "@/modules/sparkle/schemas";
+import { getSparkleConfig, listSparklePublications } from "@/modules/sparkle/service";
 import {
     CheckCircleIcon,
     DatabaseIcon,
@@ -49,12 +48,13 @@ import {
     VersionsIcon,
     XCircleIcon,
 } from "@primer/octicons-react";
-import { CounterLabel, Label, Link, Text } from "@primer/react";
-import { formatDateTime } from "@/lib/format";
+import { CounterLabel, Label, Link, LinkButton, Text } from "@primer/react";
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import React from "react";
+import { HealthLabel } from "./lobby/health";
+import { releaseDate, releaseHref, releaseRows } from "./releases/release-rows";
 
 export const dynamic = "force-dynamic";
 
@@ -94,13 +94,13 @@ function ChecklistItem(
 function releaseStateVariant(
     state: string,
 ): "success" | "danger" | "attention" | "secondary" {
-    if (state === "ready") {
+    if (state === "published") {
         return "success";
     }
     if (state === "failed") {
         return "danger";
     }
-    if (state === "processing") {
+    if (!["draft", "cancelled", "archived"].includes(state)) {
         return "attention";
     }
     return "secondary";
@@ -143,11 +143,8 @@ export default async function ProjectOverviewPage(
     let targets;
     let channels;
     let announcements;
-    let services;
     let mirrors;
-    let releases: ReleaseDto[] = [];
     let signingKeys: SigningKeyDto[] = [];
-    let currentDeployments: CurrentChannelDeploymentDto[] = [];
     let sparkleConfig: SparkleConfigDto | null = null;
     let repoConfigs: ProjectRepoConfigDto[] = [];
     try {
@@ -158,11 +155,8 @@ export default async function ProjectOverviewPage(
             targets,
             channels,
             announcements,
-            services,
             mirrors,
-            releases,
             signingKeys,
-            currentDeployments,
             sparkleConfig,
             repoConfigs,
         ] = await Promise.all([
@@ -172,11 +166,8 @@ export default async function ProjectOverviewPage(
             listProjectTargets(session.user.id, orgId, projectId),
             listProjectChannels(session.user.id, orgId, projectId),
             listProjectAnnouncements(session.user.id, orgId, projectId),
-            listLobbyServices(session.user.id, orgId, projectId),
             listStorageMirrors(session.user.id, orgId, projectId),
-            listProjectReleases(session.user.id, orgId, projectId),
             listSigningKeys(session.user.id, orgId, projectId),
-            listCurrentChannelDeployments(session.user.id, orgId, projectId),
             getSparkleConfig(session.user.id, orgId, projectId),
             listRepoConfigs(session.user.id, orgId, projectId),
         ]);
@@ -209,39 +200,48 @@ export default async function ProjectOverviewPage(
     }
 
     const projectBase = `/admin/organizations/${orgId}/projects/${projectId}`;
-    const deploymentByChannel = new Map(
-        currentDeployments.map((deployment) => [deployment.channelId, deployment]),
-    );
+    const [plans, draftReleases, current, configured, profile, automation, releaseFlow, { status: lobby }] = await Promise.all(
+        [
+            releasePlans(projectId),
+            hasRequiredRole(role, "maintainer")
+                ? draftsFor(projectId)
+                : [],
+            currentUpdates(projectId),
+            publicationChannels(projectId),
+            getBuildProfile(projectId),
+            getTranslations("Automation"),
+            getTranslations("ReleaseFlow"),
+            getPublicLobbyStatus(organization.slug, project.slug),
+        ]);
+    const releases = releaseRows(plans, draftReleases);
+    const byChannel = new Map(configured.map(channel => [channel.id, channel]));
     const published = announcements.filter((announcement) => announcement.state === "published");
     const draftAnnouncements = announcements.filter(
         (announcement) => announcement.state === "draft",
     );
-    const readyReleases = releases.filter((release) => release.state === "ready");
-    const draftReleases = releases.filter((release) => release.state === "draft");
-    const processingReleases = releases.filter((release) => release.state === "processing");
-    const failedReleases = releases.filter((release) => release.state === "failed");
-    const pendingReleases = draftReleases.length + processingReleases.length;
-    const verifiedArtifacts = releases.reduce(
-        (total, release) => total + release.verifiedArtifactCount,
-        0,
-    );
-    const totalArtifacts = releases.reduce(
-        (total, release) => total + release.artifactCount,
-        0,
-    );
-    const deployedChannels = channels.filter((channel) => channel.currentDeploymentId);
-    const undeployedChannels = channels.filter((channel) => !channel.currentDeploymentId);
-    const directTargets = targets.filter((target) => target.delivery === "direct");
-    const repoTargets = targets.filter((target) => target.delivery === "package_repo");
-    const criticalServices = services.filter((service) => service.critical);
-    const maintenanceServices = services.filter((service) => service.maintenance);
+    const readyReleases = plans.filter(plan => plan.state === "published");
+    const latest = new Map<string, typeof plans[number]>();
+    for (const plan of plans) {
+        if (!latest.has(plan.channelId)) {
+            latest.set(plan.channelId, plan);
+        }
+    }
+    const failedReleases = [...latest.values()].filter(plan => plan.state === "failed");
+    const pendingReleases = draftReleases.length;
+    const verifiedArtifacts = readyReleases.reduce((total, plan) => total + plan.fileCount, 0);
+    const totalArtifacts = plans.reduce((total, plan) => total + plan.fileCount, 0);
+    const updates = new Map(current.map(item => [item.channelId, item]));
+    const deployedChannels = channels.filter(c => updates.has(c.id) && !updates.get(c.id)?.paused);
+    const undeployedChannels = channels.filter(c => !byChannel.get(c.id)?.enabled);
+    const directTargets = targets.filter(target => profile?.targetIds.includes(target.id));
+    const platforms = new Set(directTargets.map(target => target.platform));
+    const alerts = lobby.services.filter(service =>
+        service.status !== "operational" && service.status !== "unknown",
+    ).length;
     const requiredMirrors = mirrors.filter((mirror) => mirror.required);
     const enabledMirrors = mirrors.filter((mirror) => mirror.enabled);
     const disabledRequiredMirrors = requiredMirrors.filter((mirror) => !mirror.enabled);
     const activeKeys = signingKeys.filter((key) => key.state === "active");
-    const manifestActiveCount = activeKeys.filter(
-        (key) => key.usage === "manifest",
-    ).length;
     const sparkleActiveCount = activeKeys.filter(
         (key) => key.usage === "sparkle_feed",
     ).length;
@@ -253,41 +253,42 @@ export default async function ProjectOverviewPage(
     ).length;
     const hasActiveKey = (usage: string, scheme?: string) =>
         activeKeys.some(
-            (key) => key.usage === usage && (!scheme || key.scheme === scheme),
+            (key) => key.usage === usage && (
+                !scheme || key.scheme === scheme
+            ),
         );
-    const manifestKeyReady = hasActiveKey("manifest", "ml-dsa-87")
-        && hasActiveKey("manifest", "rsa-4096");
     const sparkleKeyReady = !sparkleConfig?.enabled
-        || (
-            hasActiveKey("sparkle_feed", "ml-dsa-87")
-            && hasActiveKey("sparkle_feed", "rsa-4096")
-        );
+                            || (
+                                hasActiveKey("sparkle_feed", "ml-dsa-87")
+                                && hasActiveKey("sparkle_feed", "rsa-4096")
+                            );
     const aptConfig = repoConfigs.find((config) => config.format === "apt");
     const rpmConfig = repoConfigs.find((config) => config.format === "rpm");
     const aptKeyReady = !aptConfig?.enabled || hasActiveKey("apt_repo");
     const rpmRepoKeyReady = !rpmConfig?.enabled || hasActiveKey("rpm_repo");
-    const rpmPackageKeyReady = !(rpmConfig?.enabled && rpmConfig.rpmRequirePackageSig)
-        || hasActiveKey("rpm_package");
-    const signingKeysReady = manifestKeyReady
-        && sparkleKeyReady
-        && aptKeyReady
-        && rpmRepoKeyReady
-        && rpmPackageKeyReady;
+    const rpmPackageKeyReady = !(
+                                   rpmConfig?.enabled && rpmConfig.rpmRequirePackageSig
+                               )
+                               || hasActiveKey("rpm_package");
+    const signingKeysRequired = sparkleConfig?.enabled || aptConfig?.enabled || rpmConfig?.enabled;
+    const signingKeysReady = sparkleKeyReady
+                             && aptKeyReady
+                             && rpmRepoKeyReady
+                             && rpmPackageKeyReady;
 
     const attentionItems: Array<{
         status: "blocker" | "pending";
         text: string;
     }> = [];
-    if (!manifestKeyReady) {
-        attentionItems.push({ status: "blocker", text: t("checkManifestKeys") });
-    }
     if (sparkleConfig?.enabled && !sparkleKeyReady) {
         attentionItems.push({ status: "blocker", text: t("checkSparkleKeys") });
     }
     if (aptConfig?.enabled && !aptKeyReady) {
         attentionItems.push({ status: "blocker", text: t("checkAptKeys") });
     }
-    if (rpmConfig?.enabled && (!rpmRepoKeyReady || !rpmPackageKeyReady)) {
+    if (rpmConfig?.enabled && (
+        !rpmRepoKeyReady || !rpmPackageKeyReady
+    )) {
         attentionItems.push({ status: "blocker", text: t("checkRpmKeys") });
     }
     if (failedReleases.length > 0) {
@@ -319,6 +320,12 @@ export default async function ProjectOverviewPage(
     }
 
     const stateLabels: Record<string, string> = {
+        cancelled: automation("cancelled"),
+        queued: automation("queued"),
+        dispatching: automation("dispatching"),
+        building: automation("building"),
+        signing: automation("signing"),
+        releasing: automation("releasing"),
         draft: t("stateDraft"),
         processing: t("stateProcessing"),
         ready: t("stateReady"),
@@ -387,6 +394,29 @@ export default async function ProjectOverviewPage(
                     </span>
                 </div>
 
+                {role === "owner" && (
+                    !profile || !configured.some(channel => channel.enabled)
+                ) && (
+                     <section className="gh-box gh-box-row gh-list-row">
+                         <div className="gh-row-content">
+                             <strong>{t(profile
+                                 ? "setupChannel"
+                                 : "connectSource")}</strong>
+                             <span className="gh-muted">{t(profile
+                                 ? "setupHint"
+                                 : "sourceHint")}</span>
+                         </div>
+                         <LinkButton variant="primary" href={projectBase + (
+                             profile
+                                 ? "/channels"
+                                 : "/settings/repository"
+                         )}>
+                             {t(profile
+                                 ? "manageChannels"
+                                 : "setupSource")}
+                         </LinkButton>
+                     </section>
+                 )}
                 <div className="stat-grid">
                     <StatCard
                         label={t("statReleases")}
@@ -414,10 +444,9 @@ export default async function ProjectOverviewPage(
                     />
                     <StatCard
                         label={t("statTargets")}
-                        value={targets.length}
+                        value={directTargets.length}
                         detail={t("statTargetsDetail", {
-                            direct: directTargets.length,
-                            repo: repoTargets.length,
+                            platforms: platforms.size,
                         })}
                         href={`${projectBase}/targets`}
                         icon={GoalIcon}
@@ -451,7 +480,8 @@ export default async function ProjectOverviewPage(
                         : (
                             <div className="gh-box-list">
                                 {channels.map((channel) => {
-                                    const deployment = deploymentByChannel.get(channel.id);
+                                    const update = updates.get(channel.id);
+                                    const config = byChannel.get(channel.id);
                                     return (
                                         <div key={channel.id} className="gh-box-row">
                                             <div style={{
@@ -476,24 +506,17 @@ export default async function ProjectOverviewPage(
                                                     </code>
                                                 </span>
                                                 <div className="gh-meta-strip">
-                                                    {deployment
-                                                        ? (
-                                                            <>
-                                                                <span>
-                                                                    {t("deploymentSequence", {
-                                                                        sequence:
-                                                                            deployment.sequence,
-                                                                    })}
-                                                                </span>
-                                                                <span>
-                                                                    {formatDateTime(
-                                                                        deployment.createdAt,
-                                                                        locale,
-                                                                    )}
-                                                                </span>
-                                                            </>
-                                                        )
-                                                        : <span>{t("notDeployed")}</span>}
+                                                    {update
+                                                        ?
+                                                        <span>{t("directUpdate")}{update.publishedAt
+                                                                                  && " · "
+                                                                                  + formatDateTime(
+                                                                update.publishedAt,
+                                                                locale,
+                                                            )}</span>
+                                                        : <span>{t(config?.enabled
+                                                            ? "noReleases"
+                                                            : "channelDisabled")}</span>}
                                                 </div>
                                             </div>
                                             <span style={{
@@ -502,29 +525,24 @@ export default async function ProjectOverviewPage(
                                                 flexWrap: "wrap",
                                                 gap: 8,
                                             }}>
-                                                {deployment?.releaseId
-                                                    && deployment.releaseVersion
-                                                    ? (
-                                                        <Link
-                                                            href={`${projectBase}/releases/${deployment.releaseId}`}
-                                                            style={{ fontWeight: 600 }}
-                                                        >
-                                                            {deployment.releaseVersion}
-                                                        </Link>
-                                                    )
+                                                {update
+                                                    ? <Link href={projectBase + "/releases/"
+                                                                  + update.releaseId}>{update.version}</Link>
                                                     : null}
-                                                <Label
-                                                    variant={!deployment
-                                                        ? "secondary"
-                                                        : deployment.kind === "pause"
-                                                            ? "attention"
-                                                            : "success"}
-                                                >
-                                                    {!deployment
-                                                        ? t("notDeployed")
-                                                        : deployment.kind === "pause"
+                                                <Label variant={config?.busy || update?.paused
+                                                    ? "attention"
+                                                    : update
+                                                        ? "success"
+                                                        : "secondary"}>
+                                                    {config?.busy
+                                                        ? t("stateProcessing")
+                                                        : update?.paused
                                                             ? t("deploymentPaused")
-                                                            : t("deploymentReleased")}
+                                                            : update
+                                                                ? t("liveUpdate")
+                                                                : config?.enabled
+                                                                    ? t("enabled")
+                                                                    : t("disabled")}
                                                 </Label>
                                             </span>
                                         </div>
@@ -589,13 +607,18 @@ export default async function ProjectOverviewPage(
                             )
                             : (
                                 <div className="gh-box-list">
-                                    {releases.slice(0, 4).map((release) => (
-                                        <div key={release.id} className="gh-box-row">
-                                            <div style={{
-                                                display: "grid",
-                                                gap: 4,
-                                                minWidth: 0,
-                                            }}>
+                                    {releases.slice(0, 4).map((release) => {
+                                        const plan = "state" in release
+                                            ? release
+                                            : null;
+                                        const state = plan?.state ?? "draft";
+                                        return (
+                                            <div key={release.id} className="gh-box-row">
+                                                <div style={{
+                                                    display: "grid",
+                                                    gap: 4,
+                                                    minWidth: 0,
+                                                }}>
                                                 <span style={{
                                                     alignItems: "center",
                                                     display: "inline-flex",
@@ -603,38 +626,44 @@ export default async function ProjectOverviewPage(
                                                     gap: 8,
                                                 }}>
                                                     <Link
-                                                        href={`${projectBase}/releases/${release.id}`}
-                                                        style={{ fontWeight: 600 }}
+                                                        href={releaseHref(
+                                                            projectBase + "/releases",
+                                                            release,
+                                                        )}
+                                                        style={{
+                                                            fontWeight: 600,
+                                                            overflowWrap: "anywhere",
+                                                        }}
                                                     >
-                                                        {release.version}
+                                                        {release.version || releaseFlow("untitled")}
                                                     </Link>
-                                                    <code className="gh-code">
-                                                        #{release.versionCode}
-                                                    </code>
+                                                    {!!plan?.versionCode && <code
+                                                        className="gh-code">#{plan.versionCode}</code>}
                                                 </span>
-                                                <div className="gh-meta-strip">
-                                                    <span>
-                                                        {t("releaseArtifacts", {
-                                                            verified:
-                                                                release.verifiedArtifactCount,
-                                                            total: release.artifactCount,
-                                                        })}
-                                                    </span>
-                                                    <span>
-                                                        {t("releaseUpdatedAt", {
+                                                    <div className="gh-meta-strip">
+                                                        <span>{release.channelName}</span>
+                                                        {plan && <span>{t(
+                                                            "artifactCount",
+                                                            { count: plan.fileCount },
+                                                        )}</span>}
+                                                        <span>
+                                                        {t(plan
+                                                            ? "releaseCreatedAt"
+                                                            : "releaseUpdatedAt", {
                                                             time: formatDateTime(
-                                                                release.updatedAt,
+                                                                releaseDate(release),
                                                                 locale,
                                                             ),
                                                         })}
                                                     </span>
+                                                    </div>
                                                 </div>
+                                                <Label variant={releaseStateVariant(state)}>
+                                                    {stateLabels[state] ?? state}
+                                                </Label>
                                             </div>
-                                            <Label variant={releaseStateVariant(release.state)}>
-                                                {stateLabels[release.state] ?? release.state}
-                                            </Label>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                     </section>
@@ -661,7 +690,7 @@ export default async function ProjectOverviewPage(
                                     {announcements.slice(0, 4).map((announcement) => {
                                         const title = announcement.translations.find(
                                             (translation) => translation.locale
-                                                === project.defaultLocale,
+                                                             === project.defaultLocale,
                                         )?.title;
                                         return (
                                             <div
@@ -691,13 +720,13 @@ export default async function ProjectOverviewPage(
                                                             announcement.state === "published"
                                                                 ? "success"
                                                                 : announcement.state
-                                                                    === "archived"
+                                                                  === "archived"
                                                                     ? "secondary"
                                                                     : "attention"
                                                         }
                                                     >
                                                         {stateLabels[announcement.state]
-                                                            ?? announcement.state}
+                                                         ?? announcement.state}
                                                     </Label>
                                                 </span>
                                             </div>
@@ -731,17 +760,22 @@ export default async function ProjectOverviewPage(
                                         </span>
                                         <span>
                                             {t("signingKeysBreakdown", {
-                                                manifest: manifestActiveCount,
                                                 sparkle: sparkleActiveCount,
                                                 repo: repoActiveCount,
                                             })}
                                         </span>
                                     </div>
                                 </div>
-                                <Label variant={signingKeysReady ? "success" : "danger"}>
-                                    {signingKeysReady
-                                        ? t("signingKeysReady")
-                                        : t("signingKeysMissing")}
+                                <Label variant={!signingKeysRequired
+                                    ? "secondary"
+                                    : signingKeysReady
+                                        ? "success"
+                                        : "danger"}>
+                                    {!signingKeysRequired
+                                        ? t("signingKeysUnused")
+                                        : signingKeysReady
+                                            ? t("signingKeysReady")
+                                            : t("signingKeysMissing")}
                                 </Label>
                             </div>
                             <div className="gh-box-row">
@@ -781,21 +815,18 @@ export default async function ProjectOverviewPage(
                                     </Link>
                                     <div className="gh-meta-strip">
                                         <span>
-                                            {t("lobbyMaintenance", {
-                                                count: maintenanceServices.length,
-                                            })}
+                                            {t("lobbyCount", { count: lobby.services.length })}
                                         </span>
+                                        <span>{t("lobbyAlerts", { count: alerts })}</span>
+                                        {lobby.observedAt && (
+                                            <span>{t(
+                                                "lobbyObserved",
+                                                { time: formatDateTime(lobby.observedAt, locale) },
+                                            )}</span>
+                                        )}
                                     </div>
                                 </div>
-                                <Label
-                                    variant={criticalServices.length > 0
-                                        ? "attention"
-                                        : "secondary"}
-                                >
-                                    {t("lobbyCritical", {
-                                        count: criticalServices.length,
-                                    })}
-                                </Label>
+                                <HealthLabel status={lobby.status}/>
                             </div>
                         </div>
                     </section>
@@ -871,8 +902,9 @@ export default async function ProjectOverviewPage(
                                                             )}
                                                         >
                                                             {publicationStateLabels[
-                                                                latestSparklePublication.state
-                                                            ] ?? latestSparklePublication.state}
+                                                                 latestSparklePublication.state
+                                                                 ]
+                                                             ?? latestSparklePublication.state}
                                                         </Label>
                                                     )
                                                     : null}
@@ -880,8 +912,12 @@ export default async function ProjectOverviewPage(
                                         </div>
                                     )
                                     : null}
-                                {(["apt", "rpm"] as const).map((format) => {
-                                    const config = format === "apt" ? aptConfig : rpmConfig;
+                                {(
+                                    ["apt", "rpm"] as const
+                                ).map((format) => {
+                                    const config = format === "apt"
+                                        ? aptConfig
+                                        : rpmConfig;
                                     if (!config) {
                                         return null;
                                     }
@@ -894,7 +930,7 @@ export default async function ProjectOverviewPage(
                                                 minWidth: 0,
                                             }}>
                                                 <Link
-                                                    href={`${projectBase}/repositories`}
+                                                    href={`${projectBase}/repositories/${format}`}
                                                     style={{ fontWeight: 600 }}
                                                 >
                                                     {format === "apt"
@@ -950,8 +986,8 @@ export default async function ProjectOverviewPage(
                                                             )}
                                                         >
                                                             {publicationStateLabels[
-                                                                publication.state
-                                                            ] ?? publication.state}
+                                                                 publication.state
+                                                                 ] ?? publication.state}
                                                         </Label>
                                                     )
                                                     : null}

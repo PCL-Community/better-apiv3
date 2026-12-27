@@ -7,6 +7,7 @@ import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
 import { getRedis } from "@/infrastructure/redis";
 import { headBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { createAnnouncementPublicRoutes } from "@/modules/announcements/public-routes";
+import { createAutomationPublicRoutes } from "@/modules/automation/routes";
 import { createLobbyPublicRoutes } from "@/modules/lobby/public-routes";
 import { createProjectPublicRoutes } from "@/modules/projects/public-routes";
 import { createPublishingPublicRoutes } from "@/modules/publishing/public-routes";
@@ -78,6 +79,7 @@ const CONDITIONAL_304_HEADERS = [
     "warning",
     "link",
     "content-digest",
+    "x-apiv3-delegation",
     "content-language",
     "access-control-allow-origin",
     "access-control-expose-headers",
@@ -171,6 +173,7 @@ export function createPublicApp(options?: { compress?: boolean }) {
                 "Content-Language",
                 "X-Request-Id",
                 "Content-Digest",
+                "X-ApiV3-Delegation",
                 "Link",
                 "Warning",
             ],
@@ -251,6 +254,7 @@ export function createPublicApp(options?: { compress?: boolean }) {
     });
 
     app.route("/", createProjectPublicRoutes());
+    app.route("/", createAutomationPublicRoutes());
     app.route("/", createPublishingPublicRoutes());
     app.route("/", createSparklePublicRoutes());
     app.route("/", createRepositoryPublicRoutes());

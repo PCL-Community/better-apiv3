@@ -2,13 +2,15 @@ import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
+import { draftsFor } from "@/modules/automation/drafts";
+import { releasePlans } from "@/modules/automation/service";
 import { getOrganization } from "@/modules/organizations/service";
 import { getOrganizationProject } from "@/modules/projects/service";
-import { listProjectReleases } from "@/modules/releases/service";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
+import { publicationAccess, visiblePlans } from "../automation/access";
 import { ReleaseManager } from "./release-manager";
 
 export const dynamic = "force-dynamic";
@@ -20,16 +22,14 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function ReleasesPage(
-    {
-        params,
-    }: {
-        params: Promise<{
-            orgId: string;
-            projectId: string
-        }>;
-    },
-) {
+export default async function ReleasesPage({
+                                               params,
+                                           }: {
+    params: Promise<{
+        orgId: string;
+        projectId: string;
+    }>;
+}) {
     const { orgId, projectId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -41,13 +41,11 @@ export default async function ReleasesPage(
     let organization;
     let role;
     let project;
-    let releases;
     try {
-        [organization, role, project, releases] = await Promise.all([
+        [organization, role, project] = await Promise.all([
             getOrganization(session.user.id, orgId),
             getOrganizationRole(session.user.id, orgId),
             getOrganizationProject(session.user.id, orgId, projectId),
-            listProjectReleases(session.user.id, orgId, projectId),
         ]);
     } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
@@ -59,6 +57,10 @@ export default async function ReleasesPage(
         notFound();
     }
 
+    const [access, plans] = await Promise.all([
+        publicationAccess(session.user.id, project, role),
+        releasePlans(projectId),
+    ]);
     return (
         <ProjectPage
             organizationId={orgId}
@@ -78,8 +80,11 @@ export default async function ReleasesPage(
             <ReleaseManager
                 organizationId={orgId}
                 projectId={projectId}
-                releases={releases}
-                canManage={role !== "viewer"}
+                drafts={access
+                    ? await draftsFor(projectId)
+                    : []}
+                access={access}
+                plans={visiblePlans(access, plans)}
             />
         </ProjectPage>
     );

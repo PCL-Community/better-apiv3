@@ -2,9 +2,9 @@ import { invalidateChannelSparkleCache } from "@/infrastructure/cache/public-cac
 import { getDb } from "@/infrastructure/db";
 import {
     artifacts,
+    automationPlans,
     channels,
     channelSparklePointers,
-    deployments,
     objectMirrorStates,
     organizations,
     projects,
@@ -22,23 +22,13 @@ import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getMetrics } from "@/infrastructure/metrics";
 import { type ManifestScheme, verifyManifestSignature } from "@/infrastructure/signing/manifest";
-import {
-    publicObjectUrl,
-    sparklePublicationKey,
-    sparkleSignatureKey,
-} from "@/infrastructure/storage/keys";
-import {
-    getPublicBaseUrl,
-    getStorageBucket,
-    putObject,
-    readObjectBytes,
-} from "@/infrastructure/storage/s3";
+import { publicObjectUrl, sparkleSignatureKey } from "@/infrastructure/storage/keys";
+import { getStorageBucket, putObject, readObjectBytes } from "@/infrastructure/storage/s3";
 import { recordAudit, recordAuditSafe } from "@/modules/audit/service";
-import { createJob, toJobDto } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
-import { getActiveSigningKeys } from "@/modules/signing/service";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { createHash, randomUUID } from "node:crypto";
+import { publicReleaseNotes } from "@/modules/publishing/public-notes";
+import { and, desc, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 
 import type {
     SparkleArtifactMetadataDto,
@@ -91,7 +81,6 @@ function toPublicationDto(row: SparklePublicationRow): SparklePublicationDto {
         channelId: row.channelId,
         targetId: row.targetId,
         releaseId: row.releaseId ?? null,
-        deploymentId: row.deploymentId ?? null,
         kind: row.kind,
         deploymentSequence: row.deploymentSequence,
         publicationSequence: row.publicationSequence,
@@ -107,7 +96,7 @@ function toPublicationDto(row: SparklePublicationRow): SparklePublicationDto {
     };
 }
 
-async function invalidateSparkleCacheForProject(
+export async function invalidateSparkleCacheForProject(
     projectId: string,
     channelId?: string,
 ): Promise<void> {
@@ -140,8 +129,21 @@ async function invalidateSparkleCacheForProject(
     });
 }
 
-async function requireActiveSparkleKeys(projectId: string) {
-    const keys = await getActiveSigningKeys(projectId, "sparkle_feed");
+export async function requireActiveSparkleKeys(projectId: string) {
+    const keys = await getDb()
+        .selectDistinctOn([signingKeys.scheme], {
+            scheme: signingKeys.scheme,
+            keyId: signingKeys.keyId,
+        })
+        .from(signingKeys)
+        .where(
+            and(
+                eq(signingKeys.projectId, projectId),
+                eq(signingKeys.usage, "sparkle_feed"),
+                eq(signingKeys.state, "active"),
+            ),
+        )
+        .orderBy(signingKeys.scheme, desc(signingKeys.createdAt), desc(signingKeys.id));
     const mldsa = keys.find((key) => key.scheme === "ml-dsa-87");
     const rsa = keys.find((key) => key.scheme === "rsa-4096");
     if (!mldsa || !rsa) {
@@ -271,408 +273,13 @@ export async function getSparkleArtifactMetadata(
         : null;
 }
 
-export async function upsertSparkleArtifactMetadata(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    artifactId: string,
-    input: {
-        sparkleVersion: string;
-        shortVersionString: string;
-        minMacosVersion?: string | null;
-        maxMacosVersion?: string | null;
-        installationType: "application" | "package";
-        criticalUpdate: boolean;
-        phasedRolloutIntervalSeconds?: number | null;
-        appleTeamId?: string | null;
-    },
-    requestId: string | null,
-): Promise<SparkleArtifactMetadataDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-    const [row] = await db
-        .select({ artifact: artifacts, target: projectTargets })
-        .from(artifacts)
-        .innerJoin(projectTargets, eq(artifacts.targetId, projectTargets.id))
-        .where(and(eq(artifacts.projectId, projectId), eq(artifacts.id, artifactId)))
-        .limit(1);
-    if (!row) {
-        throw ApiError.notFound("ARTIFACT_NOT_FOUND", "产物不存在");
-    }
-    if (row.target.platform !== "macos" || row.target.delivery !== "direct") {
-        throw ApiError.badRequest(
-            "SPARKLE_TARGET_INVALID",
-            "仅支持为 macOS direct 目标产物配置 Sparkle 元数据",
-        );
-    }
-
-    const saved = await db.transaction(async (tx) => {
-        const [meta] = await tx
-            .insert(sparkleArtifactMetadata)
-            .values({
-                artifactId,
-                organizationId,
-                projectId,
-                sparkleVersion: input.sparkleVersion,
-                shortVersionString: input.shortVersionString,
-                minMacosVersion: input.minMacosVersion ?? null,
-                maxMacosVersion: input.maxMacosVersion ?? null,
-                installationType: input.installationType,
-                criticalUpdate: input.criticalUpdate,
-                phasedRolloutIntervalSeconds: input.phasedRolloutIntervalSeconds ?? null,
-                appleTeamId: input.appleTeamId ?? null,
-            })
-            .onConflictDoUpdate({
-                target: sparkleArtifactMetadata.artifactId,
-                set: {
-                    sparkleVersion: input.sparkleVersion,
-                    shortVersionString: input.shortVersionString,
-                    minMacosVersion: input.minMacosVersion ?? null,
-                    maxMacosVersion: input.maxMacosVersion ?? null,
-                    installationType: input.installationType,
-                    criticalUpdate: input.criticalUpdate,
-                    phasedRolloutIntervalSeconds: input.phasedRolloutIntervalSeconds ?? null,
-                    appleTeamId: input.appleTeamId ?? null,
-                    updatedAt: new Date(),
-                },
-            })
-            .returning();
-        if (!meta) {
-            throw new Error("Failed to save Sparkle artifact metadata");
-        }
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "sparkle.artifact_metadata_updated",
-            targetType: "artifact",
-            targetId: artifactId,
-            metadata: {
-                projectId,
-                sparkleVersion: meta.sparkleVersion,
-                shortVersionString: meta.shortVersionString,
-            },
-            requestId,
-        });
-        return meta;
-    });
-
-    return toMetadataDto(saved);
-}
-
-export async function createSparklePreparation(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    input: { channelId: string; releaseId: string; targetId?: string },
-    requestId: string | null,
-) {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "editor", db);
-
-    const [config] = await db
-        .select()
-        .from(projectSparkleConfigs)
-        .where(eq(projectSparkleConfigs.projectId, projectId))
-        .limit(1);
-    if (!config || !config.enabled) {
-        throw ApiError.conflict("SPARKLE_NOT_ENABLED", "项目尚未启用 Sparkle 分发配置");
-    }
-    if (!config.enclosureBaseUrl && !getPublicBaseUrl()) {
-        throw ApiError.conflict(
-            "DOWNLOAD_BASE_URL_MISSING",
-            "请先配置 Sparkle Enclosure Base URL 或 S3_PUBLIC_BASE_URL",
-        );
-    }
-
-    const keys = await requireActiveSparkleKeys(projectId);
-
-    const [channel] = await db
-        .select()
-        .from(channels)
-        .where(and(eq(channels.projectId, projectId), eq(channels.id, input.channelId)))
-        .limit(1);
-    if (!channel) {
-        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-    }
-
-    const [release] = await db
-        .select()
-        .from(releases)
-        .where(and(eq(releases.projectId, projectId), eq(releases.id, input.releaseId)))
-        .limit(1);
-    if (!release) {
-        throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
-    }
-
-    const macosTargets = await db
-        .select()
-        .from(projectTargets)
-        .where(
-            and(
-                eq(projectTargets.projectId, projectId),
-                eq(projectTargets.platform, "macos"),
-                eq(projectTargets.delivery, "direct"),
-                ...(
-                    input.targetId
-                        ? [eq(projectTargets.id, input.targetId)]
-                        : []
-                ),
-            ),
-        );
-    if (macosTargets.length === 0) {
-        throw ApiError.conflict("SPARKLE_TARGET_MISSING", "没有找到可用的 macOS direct 目标");
-    }
-
-    const targetIds = macosTargets.map((item) => item.id);
-    const verifiedArtifacts = await db
-        .select()
-        .from(artifacts)
-        .where(
-            and(
-                eq(artifacts.releaseId, release.id),
-                eq(artifacts.state, "verified"),
-                inArray(artifacts.targetId, targetIds),
-            ),
-        );
-    if (verifiedArtifacts.length !== macosTargets.length) {
-        throw ApiError.conflict(
-            "ARTIFACT_MISSING",
-            "该版本缺少部分 macOS 目标的已验证产物",
-        );
-    }
-
-    const artifactIds = verifiedArtifacts.map((item) => item.id);
-    const metaRows = await db
-        .select()
-        .from(sparkleArtifactMetadata)
-        .where(inArray(sparkleArtifactMetadata.artifactId, artifactIds));
-    const metaByArtifactId = new Set(metaRows.map((item) => item.artifactId));
-    for (const artifact of verifiedArtifacts) {
-        if (!metaByArtifactId.has(artifact.id)) {
-            throw ApiError.conflict(
-                "SPARKLE_METADATA_MISSING",
-                `产物 ${artifact.fileName} 尚未配置 Sparkle 版本元数据`,
-            );
-        }
-    }
-
-    const createdJobs = await db.transaction(async (tx) => {
-        const [lockedChannel] = await tx
-            .select()
-            .from(channels)
-            .where(eq(channels.id, channel.id))
-            .for("update");
-        if (!lockedChannel) {
-            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-        }
-        const [maxDepSeq] = await tx
-            .select({
-                value: sql<number>`cast(coalesce(max(
-                ${sparklePublications.deploymentSequence}
-                ),
-                0
-                )
-                as
-                int
-                )`,
-            })
-            .from(sparklePublications)
-            .where(eq(sparklePublications.channelId, channel.id));
-        const deploymentSequence = (
-                                       maxDepSeq?.value ?? 0
-                                   ) + 1;
-        const deploymentId = randomUUID();
-        const jobsOut = [];
-
-        for (const artifact of verifiedArtifacts) {
-            const [maxPubSeq] = await tx
-                .select({
-                    value: sql<number>`cast(coalesce(max(
-                    ${sparklePublications.publicationSequence}
-                    ),
-                    0
-                    )
-                    as
-                    int
-                    )`,
-                })
-                .from(sparklePublications)
-                .where(
-                    and(
-                        eq(sparklePublications.channelId, channel.id),
-                        eq(sparklePublications.targetId, artifact.targetId),
-                    ),
-                );
-            const publicationSequence = (
-                                            maxPubSeq?.value ?? 0
-                                        ) + 1;
-            const job = await createJob(tx, {
-                organizationId,
-                projectId,
-                kind: "prepare_sparkle",
-                createdBy: userId,
-                payload: {
-                    kind: "release",
-                    channelId: channel.id,
-                    releaseId: release.id,
-                    targetId: artifact.targetId,
-                    artifactId: artifact.id,
-                    deploymentId,
-                    deploymentSequence,
-                    publicationSequence,
-                    keys,
-                },
-            });
-            jobsOut.push(job);
-        }
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "sparkle.preparation_created",
-            targetType: "release",
-            targetId: release.id,
-            metadata: {
-                projectId,
-                channelId: channel.id,
-                targetCount: verifiedArtifacts.length,
-            },
-            requestId,
-        });
-
-        return jobsOut;
-    });
-
-    return { items: createdJobs.map(toJobDto) };
-}
-
-export async function createSparklePausePreparation(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    channelId: string,
-    input: { targetId?: string },
-    requestId: string | null,
-) {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-    const [config] = await db
-        .select()
-        .from(projectSparkleConfigs)
-        .where(eq(projectSparkleConfigs.projectId, projectId))
-        .limit(1);
-    if (!config || !config.enabled) {
-        throw ApiError.conflict("SPARKLE_NOT_ENABLED", "项目尚未启用 Sparkle 分发配置");
-    }
-    const keys = await requireActiveSparkleKeys(projectId);
-
-    const createdJobs = await db.transaction(async (tx) => {
-        const [lockedChannel] = await tx
-            .select()
-            .from(channels)
-            .where(and(eq(channels.projectId, projectId), eq(channels.id, channelId)))
-            .for("update");
-        if (!lockedChannel) {
-            throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-        }
-        const pointers = await tx
-            .select()
-            .from(channelSparklePointers)
-            .where(
-                and(
-                    eq(channelSparklePointers.channelId, channelId),
-                    ...(
-                        input.targetId
-                            ? [eq(channelSparklePointers.targetId, input.targetId)]
-                            : []
-                    ),
-                ),
-            );
-        if (pointers.length === 0) {
-            throw ApiError.conflict("NO_DEPLOYMENT", "频道当前没有激活的 Sparkle Appcast");
-        }
-        const [maxDepSeq] = await tx
-            .select({
-                value: sql<number>`cast(coalesce(max(
-                ${sparklePublications.deploymentSequence}
-                ),
-                0
-                )
-                as
-                int
-                )`,
-            })
-            .from(sparklePublications)
-            .where(eq(sparklePublications.channelId, channelId));
-        const deploymentSequence = (
-                                       maxDepSeq?.value ?? 0
-                                   ) + 1;
-        const deploymentId = randomUUID();
-        const jobsOut = [];
-
-        for (const pointer of pointers) {
-            const [maxPubSeq] = await tx
-                .select({
-                    value: sql<number>`cast(coalesce(max(
-                    ${sparklePublications.publicationSequence}
-                    ),
-                    0
-                    )
-                    as
-                    int
-                    )`,
-                })
-                .from(sparklePublications)
-                .where(
-                    and(
-                        eq(sparklePublications.channelId, channelId),
-                        eq(sparklePublications.targetId, pointer.targetId),
-                    ),
-                );
-            const publicationSequence = (
-                                            maxPubSeq?.value ?? 0
-                                        ) + 1;
-            const job = await createJob(tx, {
-                organizationId,
-                projectId,
-                kind: "prepare_sparkle",
-                createdBy: userId,
-                payload: {
-                    kind: "pause",
-                    channelId,
-                    targetId: pointer.targetId,
-                    deploymentId,
-                    deploymentSequence,
-                    publicationSequence,
-                    keys,
-                },
-            });
-            jobsOut.push(job);
-        }
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "sparkle.pause_preparation_created",
-            targetType: "channel",
-            targetId: channelId,
-            metadata: { projectId, targetCount: pointers.length },
-            requestId,
-        });
-
-        return jobsOut;
-    });
-
-    return { items: createdJobs.map(toJobDto) };
-}
-
 export async function buildSparkleXmlArtifacts(input: {
+    edSignature?: string;
     projectId: string;
     channelId: string;
     targetId: string;
     kind: "release" | "pause";
-    releaseId?: string | null;
-    deploymentId: string;
+    releaseId: string;
     deploymentSequence: number;
     publicationSequence: number;
     keys: Array<{ scheme: "ml-dsa-87" | "rsa-4096"; keyId: string }>;
@@ -697,17 +304,25 @@ export async function buildSparkleXmlArtifacts(input: {
     if (!projectRow) {
         throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
     }
-    const [channel] = await db
-        .select()
-        .from(channels)
-        .where(and(eq(channels.projectId, input.projectId), eq(channels.id, input.channelId)))
+    const [source] = await db
+        .select({ release: releases, channelSlug: channels.slug })
+        .from(automationPlans)
+        .innerJoin(releases, eq(releases.id, automationPlans.id))
+        .innerJoin(channels, eq(channels.id, automationPlans.channelId))
+        .where(and(
+            eq(automationPlans.id, input.releaseId),
+            eq(automationPlans.channelId, input.channelId),
+            eq(releases.projectId, input.projectId),
+            eq(channels.projectId, input.projectId),
+        ))
         .limit(1);
-    if (!channel) {
-        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
+    if (!source) {
+        throw ApiError.notFound("RELEASE_NOT_FOUND", "频道中没有该版本");
     }
 
+    const { release, channelSlug } = source;
     const appOrigin = getEnv().APP_ORIGIN.replace(/\/+$/, "");
-    const feedLink = `${appOrigin}/v3/${projectRow.org.slug}/${projectRow.project.slug}/sparkle/${channel.slug}/appcast.xml`;
+    const feedLink = `${appOrigin}/v3/${projectRow.org.slug}/${projectRow.project.slug}/sparkle/${channelSlug}/appcast.xml`;
 
     if (input.kind === "pause") {
         return buildSparklePauseAppcastXml({
@@ -716,7 +331,7 @@ export async function buildSparkleXmlArtifacts(input: {
             feedLanguage: projectRow.project.defaultLocale,
             feedLink,
             bundleIdentifier: config.bundleIdentifier,
-            deploymentId: input.deploymentId,
+            deploymentId: release.id,
             deploymentSequence: input.deploymentSequence,
             publicationSequence: input.publicationSequence,
             requiredKeys: input.keys,
@@ -725,17 +340,6 @@ export async function buildSparkleXmlArtifacts(input: {
         });
     }
 
-    if (!input.releaseId) {
-        throw ApiError.conflict("RELEASE_NOT_FOUND", "发布记录缺少 releaseId");
-    }
-    const [release] = await db
-        .select()
-        .from(releases)
-        .where(and(eq(releases.projectId, input.projectId), eq(releases.id, input.releaseId)))
-        .limit(1);
-    if (!release) {
-        throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
-    }
     const [target] = await db
         .select()
         .from(projectTargets)
@@ -752,13 +356,13 @@ export async function buildSparkleXmlArtifacts(input: {
         .from(artifacts)
         .where(
             and(
+                eq(artifacts.projectId, input.projectId),
                 eq(artifacts.releaseId, release.id),
                 eq(artifacts.targetId, target.id),
-                eq(artifacts.state, "verified"),
             ),
         )
         .limit(1);
-    if (!artifact || !artifact.objectKey || !artifact.verifiedSha256 || !artifact.verifiedSize) {
+    if (!artifact) {
         throw ApiError.conflict("ARTIFACT_MISSING", "缺少已验证的 macOS 产物");
     }
     const [meta] = await db
@@ -781,12 +385,9 @@ export async function buildSparkleXmlArtifacts(input: {
         .select()
         .from(releaseNotes)
         .where(eq(releaseNotes.releaseId, release.id));
-    const notesMap = new Map(noteRows.map((row) => [row.locale, row.notesMarkdown]));
-    if (!notesMap.has(projectRow.project.defaultLocale) && release.notes) {
-        notesMap.set(projectRow.project.defaultLocale, release.notes);
-    }
+    const notesMap = publicReleaseNotes(projectRow.project, release.notes, noteRows);
     const inlineNotesMarkdown =
-        notesMap.get(projectRow.project.defaultLocale) ?? release.notes ?? "";
+        notesMap.get(projectRow.project.defaultLocale) ?? notesMap.values().next().value ?? "";
     const externalNotesLinks =
         config.notesMode === "external_html"
             ? Array.from(notesMap.keys())
@@ -820,7 +421,7 @@ export async function buildSparkleXmlArtifacts(input: {
             const base = item.mirror.publicBaseUrl.replace(/\/+$/, "");
             mirrors.push({
                 url: `${base}/${artifact.objectKey}`,
-                sha256: artifact.verifiedSha256,
+                sha256: artifact.sha256,
             });
         }
     }
@@ -829,9 +430,9 @@ export async function buildSparkleXmlArtifacts(input: {
         feedTitle: config.feedTitle,
         feedDescription: config.feedDescription,
         feedLanguage: projectRow.project.defaultLocale,
-        feedLink,
+        feedLink: `${feedLink}?arch=${target.arch}&package_format=${target.packageFormat}`,
         bundleIdentifier: config.bundleIdentifier,
-        deploymentId: input.deploymentId,
+        deploymentId: release.id,
         deploymentSequence: input.deploymentSequence,
         publicationSequence: input.publicationSequence,
         releaseId: release.id,
@@ -849,8 +450,9 @@ export async function buildSparkleXmlArtifacts(input: {
         inlineNotesMarkdown,
         externalNotesLinks,
         enclosureUrl,
-        enclosureSize: artifact.verifiedSize,
-        enclosureSha256: artifact.verifiedSha256,
+        enclosureSize: artifact.size,
+        edSignature: input.edSignature,
+        enclosureSha256: artifact.sha256,
         includeMirrorsExtension: config.includeMirrorsExtension,
         mirrors,
         requiredKeys: input.keys,
@@ -974,17 +576,13 @@ export async function listSparkleChannelPointers(
     ));
 }
 
-export async function submitSparkleSignatures(
-    userId: string,
+export async function verifySparklePublication(
     organizationId: string,
     projectId: string,
     publicationId: string,
     signatures: Array<{ scheme: ManifestScheme; keyId: string; signature: string }>,
-    requestId: string | null,
 ): Promise<SparklePublicationDto> {
     const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-
     const [publication] = await db
         .select()
         .from(sparklePublications)
@@ -1042,7 +640,7 @@ export async function submitSparkleSignatures(
             });
             await recordAuditSafe(db, {
                 organizationId,
-                actorUserId: userId,
+                actorUserId: null,
                 action: "sparkle.signature_verification_failed",
                 targetType: "sparkle_publication",
                 targetId: publicationId,
@@ -1052,7 +650,6 @@ export async function submitSparkleSignatures(
                     keyId: requirement.keyId,
                     reason: "SIGNATURE_REQUIRED",
                 },
-                requestId,
             });
             throw ApiError.conflict("SIGNATURE_REQUIRED", `缺少 ${requirement.scheme} 签名`);
         }
@@ -1076,7 +673,7 @@ export async function submitSparkleSignatures(
             });
             await recordAuditSafe(db, {
                 organizationId,
-                actorUserId: userId,
+                actorUserId: null,
                 action: "sparkle.signature_verification_failed",
                 targetType: "sparkle_publication",
                 targetId: publicationId,
@@ -1086,7 +683,6 @@ export async function submitSparkleSignatures(
                     keyId: requirement.keyId,
                     reason: "SIGNING_KEY_REVOKED",
                 },
-                requestId,
             });
             throw ApiError.conflict("SIGNING_KEY_REVOKED", "Sparkle 签名公钥不存在或不是 active");
         }
@@ -1105,7 +701,7 @@ export async function submitSparkleSignatures(
             });
             await recordAuditSafe(db, {
                 organizationId,
-                actorUserId: userId,
+                actorUserId: null,
                 action: "sparkle.signature_verification_failed",
                 targetType: "sparkle_publication",
                 targetId: publicationId,
@@ -1115,7 +711,6 @@ export async function submitSparkleSignatures(
                     keyId: requirement.keyId,
                     reason: "SIGNATURE_INVALID",
                 },
-                requestId,
             });
             throw ApiError.badRequest("SIGNATURE_INVALID", `${requirement.scheme} 签名无效`);
         }
@@ -1167,350 +762,88 @@ export async function submitSparkleSignatures(
         if (!updated) {
             throw new Error("Failed to update Sparkle publication");
         }
-        let finalPublication = updated;
-
-        if (publication.kind === "renewal" && publication.renewedFromId) {
-            const swapped = await tx
-                .update(channelSparklePointers)
-                .set({ publicationId, updatedAt: now })
-                .where(
-                    and(
-                        eq(channelSparklePointers.channelId, publication.channelId),
-                        eq(channelSparklePointers.targetId, publication.targetId),
-                        eq(channelSparklePointers.publicationId, publication.renewedFromId),
-                    ),
-                )
-                .returning({ channelId: channelSparklePointers.channelId });
-            if (swapped.length > 0) {
-                const [live] = await tx
-                    .update(sparklePublications)
-                    .set({ publishedAt: now })
-                    .where(eq(sparklePublications.id, publicationId))
-                    .returning();
-                if (live) {
-                    finalPublication = live;
-                }
-            }
-        }
-
         await recordAudit(tx, {
             organizationId,
-            actorUserId: userId,
+            actorUserId: null,
             action: "sparkle.signatures_verified",
             targetType: "sparkle_publication",
             targetId: publicationId,
             metadata: { projectId, schemes: required.map((item) => item.scheme) },
-            requestId,
         });
-        return finalPublication;
-    });
-
-    if (publication.kind === "renewal") {
-        await invalidateSparkleCacheForProject(projectId, publication.channelId);
-    }
-    return toPublicationDto(verified);
-}
-
-export async function activateSparklePublication(
-    userId: string,
-    organizationId: string,
-    projectId: string,
-    publicationId: string,
-    requestId: string | null,
-): Promise<SparklePublicationDto> {
-    const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-
-    const activated = await db.transaction(async (tx) => {
-        const [publication] = await tx
-            .select()
-            .from(sparklePublications)
-            .where(
-                and(
-                    eq(sparklePublications.projectId, projectId),
-                    eq(sparklePublications.id, publicationId),
-                ),
-            )
-            .for("update");
-        if (!publication) {
-            throw ApiError.notFound("PUBLICATION_NOT_FOUND", "Sparkle 发布记录不存在");
-        }
-        if (publication.state !== "verified") {
-            throw ApiError.conflict("PUBLICATION_NOT_READY", "Sparkle 发布记录尚未完成签名验证");
-        }
-        const now = new Date();
-        if (publication.expiresAt <= now) {
-            throw ApiError.conflict(
-                "SPARKLE_PUBLICATION_EXPIRED",
-                "Sparkle Appcast 已过期，请重新准备",
-            );
-        }
-
-        const sigRows = await tx
-            .select({ scheme: sparkleSignatures.scheme, keyId: sparkleSignatures.keyId })
-            .from(sparkleSignatures)
-            .where(eq(sparkleSignatures.publicationId, publication.id));
-        if (sigRows.length < 2) {
-            throw ApiError.conflict("SIGNATURE_REQUIRED", "Sparkle 发布记录缺少双签名");
-        }
-        const keyRows = await tx
-            .select({
-                scheme: signingKeys.scheme,
-                keyId: signingKeys.keyId,
-                state: signingKeys.state,
-            })
-            .from(signingKeys)
-            .where(
-                and(
-                    eq(signingKeys.projectId, projectId),
-                    eq(signingKeys.usage, "sparkle_feed"),
-                    inArray(
-                        signingKeys.keyId,
-                        sigRows.map((item) => item.keyId),
-                    ),
-                ),
-            );
-        const keyStateMap = new Map(
-            keyRows.map((row) => [`${row.scheme}:${row.keyId}`, row.state]),
-        );
-        for (const sig of sigRows) {
-            const keyState = keyStateMap.get(`${sig.scheme}:${sig.keyId}`);
-            if (!keyState || keyState === "revoked") {
-                throw ApiError.conflict(
-                    "SIGNING_KEY_REVOKED",
-                    "Sparkle 签名使用的公钥已被吊销，请重新签名",
-                );
-            }
-        }
-
-        if (publication.kind === "release" && publication.releaseId) {
-            const [artifact] = await tx
-                .select()
-                .from(artifacts)
-                .where(
-                    and(
-                        eq(artifacts.releaseId, publication.releaseId),
-                        eq(artifacts.targetId, publication.targetId),
-                    ),
-                )
-                .limit(1);
-            if (!artifact?.objectKey || artifact.state !== "verified") {
-                throw ApiError.conflict("ARTIFACT_MISSING", "Sparkle 发布缺少对应 macOS 产物");
-            }
-            const requiredStates = await tx
-                .select({
-                    state: objectMirrorStates.state,
-                    mirrorName: storageMirrors.name,
-                })
-                .from(storageMirrors)
-                .leftJoin(
-                    objectMirrorStates,
-                    and(
-                        eq(objectMirrorStates.mirrorId, storageMirrors.id),
-                        eq(objectMirrorStates.objectKey, artifact.objectKey),
-                    ),
-                )
-                .where(
-                    and(
-                        eq(storageMirrors.projectId, projectId),
-                        eq(storageMirrors.required, true),
-                        eq(storageMirrors.enabled, true),
-                    ),
-                );
-            const missingMirror = requiredStates.find((item) => item.state !== "ready");
-            if (missingMirror) {
-                throw ApiError.conflict(
-                    "MIRROR_NOT_READY",
-                    `必需镜像 ${missingMirror.mirrorName} 还没有同步完成`,
-                );
-            }
-        }
-
-        await tx
-            .insert(channelSparklePointers)
-            .values({
-                channelId: publication.channelId,
-                targetId: publication.targetId,
-                publicationId: publication.id,
-                updatedAt: now,
-            })
-            .onConflictDoUpdate({
-                target: [channelSparklePointers.channelId, channelSparklePointers.targetId],
-                set: { publicationId: publication.id, updatedAt: now },
-            });
-
-        const [updated] = await tx
-            .update(sparklePublications)
-            .set({ publishedAt: now })
-            .where(eq(sparklePublications.id, publication.id))
-            .returning();
-        if (!updated) {
-            throw new Error("Failed to activate Sparkle publication");
-        }
-
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "sparkle.publication_activated",
-            targetType: "sparkle_publication",
-            targetId: publication.id,
-            metadata: {
-                projectId,
-                channelId: publication.channelId,
-                targetId: publication.targetId,
-                kind: publication.kind,
-            },
-            requestId,
-        });
-
         return updated;
     });
 
-    await invalidateSparkleCacheForProject(projectId, activated.channelId);
-    return toPublicationDto(activated);
+    return toPublicationDto(verified);
 }
 
-export async function renewSparklePublication(
+export async function getSparkleOverview(
     userId: string,
     organizationId: string,
     projectId: string,
-    publicationId: string,
-    requestId: string | null,
-): Promise<SparklePublicationDto> {
+) {
+    await requireProjectRole(userId, organizationId, projectId, "viewer");
     const db = getDb();
-    await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
-
-    const [publication] = await db
-        .select()
-        .from(sparklePublications)
-        .where(
-            and(
-                eq(sparklePublications.projectId, projectId),
-                eq(sparklePublications.id, publicationId),
-            ),
-        )
-        .limit(1);
-    if (!publication) {
-        throw ApiError.notFound("PUBLICATION_NOT_FOUND", "Sparkle 发布记录不存在");
-    }
-    if (publication.state !== "verified" || publication.publishedAt === null) {
-        throw ApiError.conflict(
-            "PUBLICATION_NOT_RENEWABLE",
-            "只有已激活且已验证的 Sparkle 记录可以续签",
-        );
-    }
-    if (publication.kind !== "release" && publication.kind !== "pause") {
-        throw ApiError.conflict("PUBLICATION_NOT_RENEWABLE", "当前 Sparkle 记录不支持续签");
-    }
-
-    const keys = await requireActiveSparkleKeys(projectId);
-    const now = new Date();
-    const expiresAt = new Date(
-        now.getTime() + getEnv().MANIFEST_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
-    );
-
-    const [maxPub] = await db
-        .select({
-            value: sql<number>`cast(coalesce(max(
-            ${sparklePublications.publicationSequence}
-            ),
-            0
-            )
-            as
-            int
-            )`,
+    const [rows, versions, files] = await Promise.all([
+        db.select({
+            publication: sparklePublications,
+            pointerUpdatedAt: channelSparklePointers.updatedAt,
         })
-        .from(sparklePublications)
-        .where(
-            and(
-                eq(sparklePublications.channelId, publication.channelId),
-                eq(sparklePublications.targetId, publication.targetId),
+            .from(sparklePublications)
+            .leftJoin(
+                channelSparklePointers,
+                eq(channelSparklePointers.publicationId, sparklePublications.id),
+            )
+            .where(eq(sparklePublications.projectId, projectId))
+            .orderBy(
+                desc(sparklePublications.createdAt),
+                desc(sparklePublications.publicationSequence),
             ),
-        );
-    const nextSequence = (
-                             maxPub?.value ?? 0
-                         ) + 1;
-    const deploymentId = publication.deploymentId ?? randomUUID();
-
-    const built = await buildSparkleXmlArtifacts({
-        projectId,
-        channelId: publication.channelId,
-        targetId: publication.targetId,
-        kind: publication.kind,
-        releaseId: publication.releaseId,
-        deploymentId,
-        deploymentSequence: publication.deploymentSequence,
-        publicationSequence: nextSequence,
-        keys,
-        publishedAt: now,
-        expiresAt,
-    });
-
-    const objectKey = sparklePublicationKey({ projectId, sha256: built.sha256 });
-    await putObject({
-        bucket: getStorageBucket(),
-        key: objectKey,
-        body: built.bytes,
-        contentType: "application/xml; charset=utf-8",
-        cacheControl: "public, max-age=31536000, immutable",
-        ifNoneMatch: true,
-    });
-
-    const created = await db.transaction(async (tx) => {
-        const [inserted] = await tx
-            .insert(sparklePublications)
-            .values({
-                organizationId,
-                projectId,
-                channelId: publication.channelId,
-                targetId: publication.targetId,
-                releaseId: publication.releaseId,
-                deploymentId: publication.deploymentId,
-                kind: "renewal",
-                deploymentSequence: publication.deploymentSequence,
-                publicationSequence: nextSequence,
-                objectKey,
-                sha256: built.sha256,
-                signaturePolicySnapshot: built.signaturePolicy,
-                expiresAt,
-                state: "awaiting_signature",
-                renewedFromId: publication.id,
-                createdBy: userId,
-            })
-            .returning();
-        if (!inserted) {
-            throw new Error("Failed to create Sparkle renewal");
-        }
-        await recordAudit(tx, {
-            organizationId,
-            actorUserId: userId,
-            action: "sparkle.renewal_created",
-            targetType: "sparkle_publication",
-            targetId: inserted.id,
-            metadata: { projectId, renewedFromId: publication.id },
-            requestId,
-        });
-        return inserted;
-    });
-
-    return toPublicationDto(created);
+        db.select({ id: releases.id, version: releases.version, versionCode: releases.versionCode })
+            .from(releases)
+            .innerJoin(automationPlans, eq(automationPlans.id, releases.id))
+            .where(eq(releases.projectId, projectId))
+            .orderBy(desc(releases.createdAt), desc(releases.id)),
+        db.select({
+            id: artifacts.id,
+            releaseId: artifacts.releaseId,
+            releaseVersion: releases.version,
+            fileName: artifacts.fileName,
+            sha256: artifacts.sha256,
+            size: artifacts.size,
+            targetId: artifacts.targetId,
+            metadataId: sparkleArtifactMetadata.artifactId,
+            target: {
+                id: projectTargets.id,
+                platform: projectTargets.platform,
+                arch: projectTargets.arch,
+                packageFormat: projectTargets.packageFormat,
+                delivery: projectTargets.delivery,
+            },
+        })
+            .from(artifacts)
+            .innerJoin(releases, eq(artifacts.releaseId, releases.id))
+            .innerJoin(automationPlans, eq(automationPlans.id, releases.id))
+            .innerJoin(projectTargets, eq(artifacts.targetId, projectTargets.id))
+            .leftJoin(sparkleArtifactMetadata, eq(artifacts.id, sparkleArtifactMetadata.artifactId))
+            .where(and(
+                eq(artifacts.projectId, projectId),
+                eq(projectTargets.platform, "macos"),
+                eq(projectTargets.delivery, "direct"),
+            ))
+            .orderBy(desc(artifacts.createdAt)),
+    ]);
+    const now = new Date();
+    return {
+        publications: rows.map(({ publication, pointerUpdatedAt }) => (
+            {
+                ...toPublicationDto(publication),
+                pointerUpdatedAt: pointerUpdatedAt?.toISOString() ?? null,
+                expired: publication.expiresAt <= now,
+            }
+        )),
+        releases: versions,
+        artifacts: files.map(({ metadataId, ...file }) => (
+            { ...file, configured: metadataId !== null }
+        )),
+    };
 }
-
-export async function getActiveMacosSparkleLinkage(projectId: string, channelId: string) {
-    const db = getDb();
-    const [config] = await db
-        .select()
-        .from(projectSparkleConfigs)
-        .where(eq(projectSparkleConfigs.projectId, projectId))
-        .limit(1);
-    if (!config || !config.enabled) {
-        return { enabled: false, activePointerCount: 0 };
-    }
-    const pointers = await db
-        .select({ targetId: channelSparklePointers.targetId })
-        .from(channelSparklePointers)
-        .where(eq(channelSparklePointers.channelId, channelId));
-    return { enabled: true, activePointerCount: pointers.length };
-}
-
-export { deployments };

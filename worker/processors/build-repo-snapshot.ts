@@ -1,6 +1,5 @@
-import { getDb, getPool } from "@/infrastructure/db";
+import { createDatabase, getPool } from "@/infrastructure/db";
 import {
-    channelRepoMemberships,
     channels,
     projectRepoConfigs,
     projects,
@@ -14,25 +13,29 @@ import { getMetrics } from "@/infrastructure/metrics";
 import { repoSnapshotFileKey } from "@/infrastructure/storage/keys";
 import { getStorageBucket, putObject, readObjectStream } from "@/infrastructure/storage/s3";
 import { recordAudit } from "@/modules/audit/service";
-import { isCancellationRequested, updateJobProgress } from "@/modules/jobs/service";
 import {
     type AptSnapshotPackage,
     buildAptSnapshotMetadata,
     type BuiltRepoFile,
 } from "@/modules/repositories/apt";
 import { buildRpmSnapshotMetadata } from "@/modules/repositories/rpm";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { createHash, randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { CancelledJobError, JobError } from "../lib/errors";
+import { JobError } from "../lib/errors";
 import { downloadWebStreamToFile } from "../lib/streams";
-import type { WorkerJobContext } from "./verify-artifact";
 
 export async function processBuildRepoSnapshot(
-    context: WorkerJobContext,
+    context: {
+        organizationId: string;
+        projectId: string;
+        payload: Record<string, unknown>;
+        packageIds: string[];
+        publicationId: string;
+    },
 ): Promise<Record<string, unknown>> {
     const payload = context.payload;
     const channelId = String(payload.channelId ?? "");
@@ -66,21 +69,12 @@ export async function processBuildRepoSnapshot(
         : repoArch!;
     const advisoryKey = `repo-build:${channelId}:${format}:${repoArchKey}`;
     const pgClient = await getPool().connect();
-    await pgClient.query("SELECT pg_advisory_lock(hashtext($1))", [advisoryKey]);
-
     const startedAt = Date.now();
+    let locked = false;
     try {
-        if (await isCancellationRequested(context)) {
-            throw new CancelledJobError();
-        }
-        await updateJobProgress({
-            jobId: context.jobId,
-            generation: context.generation,
-            stage: "loading_memberships",
-            progress: 15,
-        });
-
-        const db = getDb();
+        await pgClient.query("SELECT pg_advisory_lock(hashtext($1))", [advisoryKey]);
+        locked = true;
+        const db = createDatabase(pgClient);
         const [channel] = await db
             .select()
             .from(channels)
@@ -111,32 +105,22 @@ export async function processBuildRepoSnapshot(
             throw new JobError("REPO_NOT_CONFIGURED", "软件仓库配置未启用", false);
         }
 
-        const memberRows = await db
-            .select({ pkg: repoPackages })
-            .from(channelRepoMemberships)
-            .innerJoin(repoPackages, eq(channelRepoMemberships.repoPackageId, repoPackages.id))
-            .where(
-                and(
-                    eq(channelRepoMemberships.channelId, channelId),
-                    eq(channelRepoMemberships.format, format),
-                    eq(repoPackages.state, "verified"),
-                    isNull(channelRepoMemberships.removedAt),
-                    ...(
-                        repoArch
-                            ? [eq(repoPackages.repoArch, repoArch)]
-                            : []
-                    ),
-                ),
-            );
-
-        await updateJobProgress({
-            jobId: context.jobId,
-            generation: context.generation,
-            stage: "building_metadata",
-            progress: 40,
-        });
-
-        const publicationId = randomUUID();
+        const memberRows = await db.select({ pkg: repoPackages }).from(repoPackages).where(and(
+            inArray(repoPackages.id, context.packageIds),
+            eq(repoPackages.projectId, context.projectId),
+            eq(repoPackages.format, format),
+            eq(repoPackages.state, "verified"),
+            repoArch
+                ? eq(repoPackages.repoArch, repoArch)
+                : undefined,
+        ));
+        if ((
+                !memberRows.length && source !== "withdrawal" && source !== "renewal"
+            )
+            || memberRows.length !== context.packageIds.length) {
+            throw new JobError("REPO_PACKAGE_CHANGED", "发布所需的软件包已变更", false);
+        }
+        const publicationId = context.publicationId;
         const now = new Date();
         let validUntil: Date;
         let unsignedLogicalPath: string;
@@ -214,16 +198,6 @@ export async function processBuildRepoSnapshot(
             }
         }
 
-        if (await isCancellationRequested(context)) {
-            throw new CancelledJobError();
-        }
-        await updateJobProgress({
-            jobId: context.jobId,
-            generation: context.generation,
-            stage: "uploading_snapshot",
-            progress: 75,
-        });
-
         const uploadedEntries: Array<{
             logicalPath: string;
             objectKey: string;
@@ -241,6 +215,7 @@ export async function processBuildRepoSnapshot(
                 logicalPath: file.logicalPath,
             });
             await putObject({
+                bucket: getStorageBucket(),
                 key: objectKey,
                 body: file.content,
                 contentType: file.contentType,
@@ -372,9 +347,13 @@ export async function processBuildRepoSnapshot(
             unsignedEntrySha256: publication.unsignedEntrySha256,
         };
     } finally {
-        await pgClient
-            .query("SELECT pg_advisory_unlock(hashtext($1))", [advisoryKey])
-            .catch(() => undefined);
-        pgClient.release();
+        const unlocked = locked && await pgClient
+            .query<{ released: boolean }>(
+                "SELECT pg_advisory_unlock(hashtext($1)) AS released",
+                [advisoryKey],
+            )
+            .then(result => result.rows[0]?.released)
+            .catch(() => false);
+        pgClient.release(!unlocked);
     }
 }

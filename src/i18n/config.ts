@@ -4,7 +4,7 @@ export type UiLocale = (typeof UI_LOCALES)[number];
 
 export const DEFAULT_UI_LOCALE: UiLocale = "zh-CN";
 
-export const UI_LOCALE_COOKIE = "ui-locale";
+export { LOCALE_COOKIE as UI_LOCALE_COOKIE } from "@/lib/browser-settings";
 
 export const UI_LOCALE_LABELS: Record<UiLocale, { label: string; shortLabel: string }> = {
     "zh-CN": { label: "简体中文", shortLabel: "中文" },

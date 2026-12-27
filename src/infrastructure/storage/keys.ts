@@ -6,31 +6,6 @@ export function safeFileName(fileName: string): string {
     return sanitized.slice(0, 128) || "artifact";
 }
 
-export function stagingKey(input: {
-    organizationId: string;
-    projectId: string;
-    sessionId: string;
-}): string {
-    return `_staging/${input.organizationId}/${input.projectId}/${input.sessionId}/source`;
-}
-
-export function publishedArtifactKey(input: {
-    projectId: string;
-    sha256: string;
-    fileName: string;
-}): string {
-    return `published/${input.projectId}/${input.sha256}/${safeFileName(input.fileName)}`;
-}
-
-export function patchObjectKey(input: {
-    projectId: string;
-    baseSha256: string;
-    targetSha256: string;
-    patchSha256: string;
-}): string {
-    return `patches/${input.projectId}/bsdiff/BSDIFF40/${input.baseSha256}_${input.targetSha256}_${input.patchSha256}.patch`;
-}
-
 export function sparklePublicationKey(input: {
     projectId: string;
     sha256: string;

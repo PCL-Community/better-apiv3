@@ -4,7 +4,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
 import { localizeApiError } from "@/i18n/errors";
-import { SUPPORTED_LOCALES } from "@/infrastructure/i18n/locales";
+import { getLocaleLabel } from "@/infrastructure/i18n/locales";
 import { ApiClientError, apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AnnouncementAction, AnnouncementDetailDto } from "@/modules/announcements/schemas";
@@ -101,7 +101,7 @@ export function AnnouncementEditor(
         supportedLocales,
         availableChannels,
         initialAnnouncement,
-        createdNew,
+        initialLocale,
         canEdit,
         canPublish,
         canArchive,
@@ -113,7 +113,7 @@ export function AnnouncementEditor(
         supportedLocales: string[];
         availableChannels: string[];
         initialAnnouncement: AnnouncementDetailDto;
-        createdNew: boolean;
+        initialLocale: string;
         canEdit: boolean;
         canPublish: boolean;
         canArchive: boolean;
@@ -127,11 +127,11 @@ export function AnnouncementEditor(
     const router = useRouter();
     const { showFlash } = useFlash();
     const initialTranslation = initialAnnouncement.translations.find(
-        (translation) => translation.locale === defaultLocale,
+        (translation) => translation.locale === initialLocale,
     );
 
     const [detail, setDetail] = useState(initialAnnouncement);
-    const [activeLocale, setActiveLocale] = useState(defaultLocale);
+    const [activeLocale, setActiveLocale] = useState(initialLocale);
     const [title, setTitle] = useState(initialTranslation?.title ?? "");
     const [bodyMarkdown, setBodyMarkdown] = useState(initialTranslation?.bodyMarkdown ?? "");
     const [actions, setActions] = useState<AnnouncementAction[]>(
@@ -174,18 +174,19 @@ export function AnnouncementEditor(
     const [translationDirty, setTranslationDirty] = useState(false);
     const [metaDirty, setMetaDirty] = useState(false);
     const [pending, setPending] = useState(false);
+    const readOnly = !isClient || !canEdit || pending;
     const [publishOpen, setPublishOpen] = useState(false);
     const [publishRowVersion, setPublishRowVersion] = useState<number | null>(null);
     const [publishDetail, setPublishDetail] = useState<AnnouncementDetailDto | null>(null);
     const [archiveOpen, setArchiveOpen] = useState(false);
+    const [removeTranslation, setRemoveTranslation] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [pendingLocale, setPendingLocale] = useState<string | null>(null);
-    const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
+    const [pendingNavigation, setPendingNavigation] = useState<{ href: string } | {
+        delta: number
+    } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const allowNavigationRef = useRef(false);
-    const savedRef = useRef(false);
-    const dirtyRef = useRef(false);
-    const deleteTimerRef = useRef<number | null>(null);
 
     const dirty = translationDirty || metaDirty;
     const channelScope = parseList(scopeChannels);
@@ -202,8 +203,6 @@ export function AnnouncementEditor(
     const defaultTitle = defaultTranslation?.title ?? "";
     const defaultBody = defaultTranslation?.bodyMarkdown ?? "";
     const availableLocales = new Set(detail.translations.map((item) => item.locale));
-    const localeLabel = (locale: string) =>
-        SUPPORTED_LOCALES.find((item) => item.code === locale)?.label ?? locale;
     const stateLabel =
         detail.state === "published"
             ? t("statePublished")
@@ -212,107 +211,92 @@ export function AnnouncementEditor(
                 : t("stateDraft");
 
     useEffect(() => {
-        dirtyRef.current = dirty;
-    }, [dirty]);
-
-    useEffect(() => {
         if (!dirty) {
+            allowNavigationRef.current = false;
             return;
         }
-        const handler = (event: BeforeUnloadEvent) => {
-            event.preventDefault();
-            event.returnValue = "";
-        };
-        window.addEventListener("beforeunload", handler);
-        return () => window.removeEventListener("beforeunload", handler);
-    }, [dirty]);
 
-    useEffect(() => {
-        if (!dirty) {
-            return;
-        }
-        const handler = (event: MouseEvent) => {
+        function beforeUnload(event: BeforeUnloadEvent) {
             if (allowNavigationRef.current) {
                 return;
             }
-            const target = event.target;
+            event.preventDefault();
+            event.returnValue = "";
+        }
+
+        function intercept(event: MouseEvent) {
+            if (allowNavigationRef.current || event.defaultPrevented || event.button !== 0 ||
+                event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            const anchor = event.target instanceof Element
+                ? event.target.closest("a[href]")
+                : null;
             if (!(
-                target instanceof Element
+                    anchor instanceof HTMLAnchorElement
+                ) || (
+                    anchor.target && anchor.target !== "_self"
+                ) ||
+                anchor.hasAttribute("download")) {
+                return;
+            }
+            const url = new URL(anchor.href);
+            if (url.origin !== location.origin || !/^\/admin(?:\/|$)/.test(url.pathname) ||
+                (
+                    url.pathname === location.pathname && url.search === location.search
+                )) {
+                return;
+            }
+            event.preventDefault();
+            if (!pending) {
+                setPendingNavigation({ href: url.pathname + url.search + url.hash });
+            }
+        }
+
+        const navigation = "navigation" in window && window.navigation instanceof EventTarget
+            ? window.navigation as EventTarget & { currentEntry: { index: number } | null }
+            : null;
+
+        function traverse(event: Event) {
+            if (allowNavigationRef.current || event.defaultPrevented || !event.cancelable ||
+                !(
+                    "navigationType" in event
+                ) || event.navigationType !== "traverse" ||
+                !(
+                    "destination" in event
+                ) || !navigation?.currentEntry) {
+                return;
+            }
+            const destination = event.destination as {
+                url: string | null;
+                sameDocument: boolean;
+                index: number
+            };
+            if (!destination.sameDocument || !destination.url) {
+                return;
+            }
+            const url = new URL(destination.url);
+            const delta = destination.index - navigation.currentEntry.index;
+            if (!delta || (
+                url.pathname === location.pathname && url.search === location.search
             )) {
                 return;
             }
-            const anchor = target.closest("a");
-            if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) {
-                return;
-            }
-            const url = new URL(anchor.href, window.location.href);
-            if (url.origin !== window.location.origin || !url.pathname.startsWith("/admin/")) {
-                return;
-            }
-            if (url.pathname === window.location.pathname && url.search
-                === window.location.search) {
-                return;
-            }
             event.preventDefault();
-            event.stopPropagation();
-            setPendingNavigation(`${url.pathname}${url.search}${url.hash}`);
-        };
-        document.addEventListener("click", handler, true);
-        return () => document.removeEventListener("click", handler, true);
-    }, [dirty]);
+            if (!pending) {
+                setPendingNavigation({ delta });
+            }
+        }
 
-    useEffect(() => {
-        if (!dirty) {
-            return;
-        }
-        window.history.pushState({ __announcementGuard: true }, "", window.location.href);
-        const handler = () => {
-            if (allowNavigationRef.current) {
-                return;
-            }
-            setPendingNavigation("__history_back__");
-        };
-        window.addEventListener("popstate", handler);
-        return () => window.removeEventListener("popstate", handler);
-    }, [dirty]);
-
-    useEffect(() => {
-        if (!createdNew) {
-            return;
-        }
-        window.history.replaceState(null, "", window.location.pathname);
-        if (deleteTimerRef.current !== null) {
-            window.clearTimeout(deleteTimerRef.current);
-            deleteTimerRef.current = null;
-        }
-        const deleteUrl = `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}`;
-        let deleted = false;
-        const removeDraft = () => {
-            if (deleted || savedRef.current || dirtyRef.current) {
-                return;
-            }
-            deleted = true;
-            void fetch(deleteUrl, { method: "DELETE", keepalive: true });
-        };
-        const scheduleRemoval = () => {
-            if (savedRef.current || dirtyRef.current) {
-                return;
-            }
-            deleteTimerRef.current = window.setTimeout(removeDraft, 0);
-        };
-        const onPageHide = () => {
-            if (deleteTimerRef.current !== null) {
-                window.clearTimeout(deleteTimerRef.current);
-                deleteTimerRef.current = null;
-            }
-            removeDraft();
-        };
-        window.addEventListener("pagehide", onPageHide);
+        window.addEventListener("beforeunload", beforeUnload);
+        document.addEventListener("click", intercept, true);
+        navigation?.addEventListener("navigate", traverse);
         return () => {
-            window.removeEventListener("pagehide", onPageHide);
-            scheduleRemoval();
+            window.removeEventListener("beforeunload", beforeUnload);
+            document.removeEventListener("click", intercept, true);
+            navigation?.removeEventListener("navigate", traverse);
         };
-    }, [createdNew, detail.id, organizationId, projectId]);
+    }, [dirty, pending]);
 
     function applyLocale(locale: string, source: AnnouncementDetailDto) {
         const translation = source.translations.find((item) => item.locale === locale);
@@ -355,15 +339,17 @@ export function AnnouncementEditor(
         if (!pendingLocale) {
             return;
         }
+        applyMetadata(detail);
         applyLocale(pendingLocale, detail);
         setPendingLocale(null);
+        setError(null);
     }
 
     function applyMetadata(updated: AnnouncementDetailDto) {
         setDetail(updated);
         setPinned(updated.pinned);
-        setStartsAt(toLocalInput(updated.startsAt));
-        setEndsAt(toLocalInput(updated.endsAt));
+        setStartsAt(null);
+        setEndsAt(null);
         setScopeChannels(updated.scopeChannels.join(", "));
         setScopePlatforms(updated.scopePlatforms.join(", "));
         setScopePackages(updated.scopePackages.join(", "));
@@ -380,7 +366,12 @@ export function AnnouncementEditor(
             ? translation.reviewedAt !== null
             : true);
         setTranslationDirty(false);
-        setPreviewHtml(null);
+        if ((
+                translation?.bodyMarkdown ?? ""
+            ) !== bodyMarkdown) {
+            setPreviewMode("write");
+            setPreviewHtml(null);
+        }
     }
 
     function friendlyError(submitError: unknown, fallback: string): string {
@@ -406,6 +397,12 @@ export function AnnouncementEditor(
         if (!dirty) {
             return detail;
         }
+        if (translationDirty && (
+            !title.trim() || !bodyMarkdown.trim()
+        )) {
+            setError(t("saveRejected", { reason: t("contentRequired") }));
+            return null;
+        }
         if (metaDirty && invalidChannels.length > 0) {
             setError(t("invalidChannelsError", { channels: invalidChannels.join(", ") }));
             return null;
@@ -419,47 +416,52 @@ export function AnnouncementEditor(
         setPending(true);
         setError(null);
         try {
-            let current = detail;
-            if (metaDirty) {
-                current = await apiFetch<AnnouncementDetailDto>(
-                    `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}`,
-                    {
-                        method: "PATCH",
-                        body: JSON.stringify({
-                            rowVersion: current.rowVersion,
-                            pinned,
-                            startsAt: fromLocalInput(startsAt),
-                            endsAt: fromLocalInput(endsAt),
-                            scopeChannels: parseList(scopeChannels),
-                            scopePlatforms: parseList(scopePlatforms),
-                            scopePackages: parseList(scopePackages),
-                        }),
-                    },
-                );
-            }
-            if (translationDirty || !activeTranslation) {
-                current = await apiFetch<AnnouncementDetailDto>(
-                    `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}/translations/${activeLocale}`,
-                    {
-                        method: "PUT",
-                        body: JSON.stringify({
-                            title: title.trim(),
-                            bodyMarkdown,
-                            actions: actions.filter((action) => action.label.trim()
-                                                                && action.url.trim()),
-                            reviewed,
-                        }),
-                    },
-                );
-            }
-            savedRef.current = true;
+            const current = await apiFetch<AnnouncementDetailDto>(
+                `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}`,
+                {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                        rowVersion: detail.rowVersion,
+                        ...(
+                            metaDirty && {
+                                pinned,
+                                startsAt: startsAtDraft === null
+                                    ? undefined
+                                    : fromLocalInput(startsAtDraft),
+                                endsAt: endsAtDraft === null
+                                    ? undefined
+                                    : fromLocalInput(endsAtDraft),
+                                scopeChannels: parseList(scopeChannels),
+                                scopePlatforms: parseList(scopePlatforms),
+                                scopePackages: parseList(scopePackages),
+                            }
+                        ),
+                        translation: translationDirty
+                            ? {
+                                locale: activeLocale,
+                                title: title.trim(),
+                                bodyMarkdown,
+                                actions: actions.filter(action => action.label.trim()
+                                                                  || action.url.trim()),
+                                reviewed,
+                            }
+                            : undefined,
+                    }),
+                },
+            );
             applyMetadata(current);
             applyTranslation(current);
             showFlash(t("savedFlash"), "success");
             router.refresh();
             return current;
         } catch (submitError) {
-            setError(friendlyError(submitError, t("saveFailed")));
+            const reason = friendlyError(submitError, t("saveFailed"));
+            setError(submitError instanceof ApiClientError && [
+                400,
+                422,
+            ].includes(submitError.status)
+                ? t("saveRejected", { reason })
+                : reason);
             return null;
         } finally {
             setPending(false);
@@ -497,7 +499,6 @@ export function AnnouncementEditor(
         if (pending) {
             return;
         }
-        savedRef.current = true;
         setPending(true);
         setError(null);
         try {
@@ -527,11 +528,40 @@ export function AnnouncementEditor(
         }
     }
 
+    async function deleteTranslation() {
+        if (pending || dirty || !activeTranslation || activeLocale === defaultLocale) {
+            return;
+        }
+        setPending(true);
+        setError(null);
+        try {
+            await apiFetch(
+                `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}`
+                +
+                `/translations/${activeLocale}?rowVersion=${detail.rowVersion}`,
+                { method: "DELETE" },
+            );
+            const updated = {
+                ...detail,
+                rowVersion: detail.rowVersion + 1,
+                translations: detail.translations.filter(item => item.locale !== activeLocale),
+            };
+            setDetail(updated);
+            applyLocale(activeLocale, updated);
+            showFlash(t("translationDeleted", { code: activeLocale }), "success");
+            router.refresh();
+        } catch (submitError) {
+            setError(friendlyError(submitError, t("deleteFailed")));
+        } finally {
+            setPending(false);
+            setRemoveTranslation(false);
+        }
+    }
+
     async function deleteDraft() {
         if (pending) {
             return;
         }
-        savedRef.current = true;
         setPending(true);
         setError(null);
         try {
@@ -539,7 +569,8 @@ export function AnnouncementEditor(
                 `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}`,
                 { method: "DELETE" },
             );
-            router.push(
+            allowNavigationRef.current = true;
+            router.replace(
                 `/admin/organizations/${organizationId}/projects/${projectId}/announcements`,
             );
             router.refresh();
@@ -550,57 +581,41 @@ export function AnnouncementEditor(
         }
     }
 
-    function discardAndNavigate() {
+    function proceedWithNavigation() {
         if (!pendingNavigation) {
             return;
         }
         allowNavigationRef.current = true;
         const target = pendingNavigation;
         setPendingNavigation(null);
-        if (target === "__history_back__") {
-            window.history.back();
-            return;
+        if ("delta" in target) {
+            window.history.go(target.delta);
+        } else {
+            router.push(target.href);
         }
-        router.push(target);
     }
 
     async function saveAndNavigate() {
-        if (!pendingNavigation) {
-            return;
+        if (pendingNavigation && await saveAll()) {
+            proceedWithNavigation();
         }
-        const saved = await saveAll();
-        if (!saved) {
-            return;
-        }
-        allowNavigationRef.current = true;
-        const target = pendingNavigation;
-        setPendingNavigation(null);
-        if (target === "__history_back__") {
-            window.history.back();
-            return;
-        }
-        router.push(target);
     }
 
-    async function copyDefault() {
-        if (pending) {
+    function copyDefault() {
+        if (!defaultTranslation || readOnly || translationDirty) {
             return;
         }
-        setPending(true);
+        setTitle(defaultTranslation.title);
+        setBodyMarkdown(defaultTranslation.bodyMarkdown);
+        setActions(defaultTranslation.actions.map(action => (
+            { ...action }
+        )));
+        setReviewed(false);
+        setTranslationDirty(true);
+        setPreviewMode("write");
+        setPreviewHtml(null);
         setError(null);
-        try {
-            const updated = await apiFetch<AnnouncementDetailDto>(
-                `/api/v3/organizations/${organizationId}/projects/${projectId}/announcements/${detail.id}/translations/${activeLocale}/copy`,
-                { method: "POST", body: JSON.stringify({}) },
-            );
-            applyTranslation(updated);
-            showFlash(t("copiedFromDefaultFlash"), "success");
-            router.refresh();
-        } catch (submitError) {
-            setError(localizeApiError(submitError, tApiErrors, t("copyFailed")));
-        } finally {
-            setPending(false);
-        }
+        showFlash(t("copiedFromDefaultFlash"), "success");
     }
 
     async function preview() {
@@ -711,7 +726,7 @@ export function AnnouncementEditor(
                 </div>
             </div>
 
-            {error
+            {error && !publishOpen && !archiveOpen && !deleteOpen
                 ? <Banner variant="critical" title={error} onDismiss={() => setError(null)}/>
                 : null}
 
@@ -734,10 +749,9 @@ export function AnnouncementEditor(
                                     <Button
                                         size="small"
                                         leadingVisual={CopyIcon}
-                                        onClick={() => {
-                                            void copyDefault();
-                                        }}
-                                        loading={pending}
+                                        onClick={copyDefault}
+                                        disabled={readOnly || !defaultTranslation
+                                                  || translationDirty}
                                     >
                                         {t("copyFromDefaultButton")}
                                     </Button>
@@ -746,7 +760,7 @@ export function AnnouncementEditor(
                         </div>
 
                         <div className="gh-box-body">
-                            <FormControl disabled={pending}>
+                            <FormControl disabled={!isClient || pending}>
                                 <FormControl.Label>{t("languageLabel")}</FormControl.Label>
                                 <Select
                                     block
@@ -755,7 +769,7 @@ export function AnnouncementEditor(
                                 >
                                     {supportedLocales.map((locale) => (
                                         <Select.Option key={locale} value={locale}>
-                                            {localeLabel(locale)} ({locale})
+                                            {getLocaleLabel(locale)} ({locale})
                                             {locale === defaultLocale
                                                 ? t("optionSourceSuffix")
                                                 : ""}
@@ -799,7 +813,7 @@ export function AnnouncementEditor(
                                     )
                                     : null}
 
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("titleLabel")}</FormControl.Label>
                                 <TextInput
                                     block
@@ -844,6 +858,7 @@ export function AnnouncementEditor(
                                             <textarea
                                                 className="gh-md-textarea"
                                                 rows={14}
+                                                maxLength={20_000}
                                                 aria-label={t("bodyLabel")}
                                                 placeholder={t("bodyPlaceholder")}
                                                 value={bodyMarkdown}
@@ -851,7 +866,7 @@ export function AnnouncementEditor(
                                                     setBodyMarkdown(event.target.value);
                                                     setTranslationDirty(true);
                                                 }}
-                                                disabled={!canEdit || pending}
+                                                disabled={readOnly}
                                             />
                                         )
                                         : previewHtml
@@ -884,7 +899,7 @@ export function AnnouncementEditor(
                                 </div>
                             </div>
 
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>
                                     {t("actionsLabel", { count: actions.length })}
                                 </FormControl.Label>
@@ -932,7 +947,7 @@ export function AnnouncementEditor(
                                                                                            !== index));
                                                     setTranslationDirty(true);
                                                 }}
-                                                disabled={!canEdit || pending}
+                                                disabled={readOnly}
                                             />
                                         </div>
                                     ))}
@@ -947,7 +962,7 @@ export function AnnouncementEditor(
                                                 ]);
                                                 setTranslationDirty(true);
                                             }}
-                                            disabled={!canEdit || pending || actions.length >= 3}
+                                            disabled={readOnly || actions.length >= 3}
                                         >
                                             {t("addActionButton")}
                                         </Button>
@@ -963,7 +978,7 @@ export function AnnouncementEditor(
                                     title={t("reviewedTitle")}
                                     description={t("reviewedDesc")}
                                     checked={reviewed}
-                                    disabled={!canEdit || pending}
+                                    disabled={readOnly}
                                     onChange={(checked) => {
                                         setReviewed(checked);
                                         setTranslationDirty(true);
@@ -1033,7 +1048,7 @@ export function AnnouncementEditor(
                                 : null}
                         </div>
                         <div className="gh-box-body" style={{ gap: 12 }}>
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("startsAtLabel")}</FormControl.Label>
                                 <TextInput
                                     block
@@ -1046,7 +1061,7 @@ export function AnnouncementEditor(
                                 />
                                 <FormControl.Caption>{t("startsAtCaption")}</FormControl.Caption>
                             </FormControl>
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("endsAtLabel")}</FormControl.Label>
                                 <TextInput
                                     block
@@ -1078,7 +1093,7 @@ export function AnnouncementEditor(
                             </span>
                         </div>
                         <div className="gh-box-body" style={{ gap: 14 }}>
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("channelScopeLabel")}</FormControl.Label>
                                 {availableChannels.length > 0
                                     ? (
@@ -1093,7 +1108,7 @@ export function AnnouncementEditor(
                                                         data-selected={selected
                                                             ? "true"
                                                             : undefined}
-                                                        disabled={!canEdit || pending}
+                                                        disabled={readOnly}
                                                         onClick={() => {
                                                             setScopeChannels((current) =>
                                                                 toggleListToken(
@@ -1138,7 +1153,7 @@ export function AnnouncementEditor(
                                     )}
                             </FormControl>
 
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("platformScopeLabel")}</FormControl.Label>
                                 <div className="gh-chip-group">
                                     {platformScopeValues.map((platform) => {
@@ -1151,7 +1166,7 @@ export function AnnouncementEditor(
                                                 data-selected={selected
                                                     ? "true"
                                                     : undefined}
-                                                disabled={!canEdit || pending}
+                                                disabled={readOnly}
                                                 onClick={() => {
                                                     setScopePlatforms((current) =>
                                                         toggleListToken(current, platform),
@@ -1190,7 +1205,7 @@ export function AnnouncementEditor(
                                     )}
                             </FormControl>
 
-                            <FormControl disabled={!canEdit || pending}>
+                            <FormControl disabled={readOnly}>
                                 <FormControl.Label>{t("packageScopeLabel")}</FormControl.Label>
                                 <TextInput
                                     block
@@ -1212,7 +1227,7 @@ export function AnnouncementEditor(
                                                 data-selected={selected
                                                     ? "true"
                                                     : undefined}
-                                                disabled={!canEdit || pending}
+                                                disabled={readOnly}
                                                 onClick={() => {
                                                     setScopePackages((current) =>
                                                         toggleListToken(current, preset),
@@ -1235,7 +1250,7 @@ export function AnnouncementEditor(
                                     title={t("pinnedTitle")}
                                     description={t("pinnedDesc")}
                                     checked={pinned}
-                                    disabled={!canEdit || pending}
+                                    disabled={readOnly}
                                     onChange={(checked) => {
                                         setPinned(checked);
                                         setMetaDirty(true);
@@ -1275,7 +1290,7 @@ export function AnnouncementEditor(
                                             onClick={() => requestLocale(locale)}
                                             disabled={pending}
                                         >
-                                            {localeLabel(locale)}
+                                            {getLocaleLabel(locale)}
                                             {locale === defaultLocale
                                                 ? t("sourceTagShort")
                                                 : ""}
@@ -1297,7 +1312,9 @@ export function AnnouncementEditor(
                     </section>
 
                     {canEdit && (
-                        canArchive || (
+                        (
+                            activeTranslation && activeLocale !== defaultLocale
+                        ) || canArchive || (
                             canDeleteDraft && detail.state === "draft"
                         )
                     )
@@ -1310,6 +1327,27 @@ export function AnnouncementEditor(
                                     </span>
                                 </div>
                                 <div className="gh-box-list">
+                                    {activeTranslation && activeLocale !== defaultLocale && (
+                                        <div className="gh-danger-row">
+                                            <div className="gh-danger-copy">
+                                                <Text size="small" weight="semibold">{t(
+                                                    "deleteTranslation",
+                                                    { code: activeLocale },
+                                                )}</Text>
+                                                <Text size="small"
+                                                      style={{ color: "var(--fgColor-muted)" }}>
+                                                    {dirty
+                                                        ? t("translationDirty")
+                                                        : t("deleteTranslationHint")}
+                                                </Text>
+                                            </div>
+                                            <Button size="small" variant="danger"
+                                                    disabled={pending || dirty}
+                                                    onClick={() => setRemoveTranslation(true)}>
+                                                {t("deleteTranslationButton")}
+                                            </Button>
+                                        </div>
+                                    )}
                                     {canArchive
                                         ? (
                                             <div className="gh-danger-row">
@@ -1405,12 +1443,13 @@ export function AnnouncementEditor(
                         ]}
                     >
                         <div className="gh-dialog-confirm-body">
+                            {error && <Banner variant="critical" title={error}/>}
                             <div className="gh-dialog-summary">
                                 <div className="gh-dialog-kv">
                                     <span
                                         className="gh-dialog-kv-label">{t("targetLocaleLabel")}</span>
                                     <span className="gh-dialog-kv-value">
-                                        {localeLabel(pendingLocale)} (<code
+                                        {getLocaleLabel(pendingLocale)} (<code
                                         className="gh-code">{pendingLocale}</code>)
                                     </span>
                                 </div>
@@ -1443,7 +1482,11 @@ export function AnnouncementEditor(
                             {
                                 content: t("discardAndLeaveButton"),
                                 buttonType: "danger",
-                                onClick: discardAndNavigate,
+                                onClick: () => {
+                                    applyMetadata(detail);
+                                    applyLocale(activeLocale, detail);
+                                    proceedWithNavigation();
+                                },
                                 disabled: pending,
                             },
                             {
@@ -1458,6 +1501,7 @@ export function AnnouncementEditor(
                         ]}
                     >
                         <div className="gh-dialog-confirm-body">
+                            {error && <Banner variant="critical" title={error}/>}
                             <Text>
                                 {t("unsavedNavBody")}
                             </Text>
@@ -1483,6 +1527,7 @@ export function AnnouncementEditor(
                             void transition("publish", publishRowVersion ?? detail.rowVersion);
                         }}
                     >
+                        {error && <Banner variant="critical" title={error}/>}
                         <div className="gh-dialog-summary">
                             <div className="gh-dialog-kv">
                                 <span
@@ -1500,7 +1545,7 @@ export function AnnouncementEditor(
                                             publishDetail ?? detail
                                         ).translations.length,
                                         total: supportedLocales.length,
-                                        defaultLocale: localeLabel(defaultLocale),
+                                        defaultLocale: getLocaleLabel(defaultLocale),
                                     })}
                                 </span>
                             </div>
@@ -1550,12 +1595,26 @@ export function AnnouncementEditor(
                             void transition("archive", detail.rowVersion);
                         }}
                     >
+                        {error && <Banner variant="critical" title={error}/>}
                         <Text>
                             {t("archiveDialogDesc")}
                         </Text>
                     </ConfirmDialog>
                 )
                 : null}
+
+            {removeTranslation && (
+                <ConfirmDialog
+                    title={t("deleteTranslation", { code: activeLocale })}
+                    confirmLabel={t("deleteTranslationButton")}
+                    pending={pending}
+                    width="medium"
+                    onCancel={() => !pending && setRemoveTranslation(false)}
+                    onConfirm={() => void deleteTranslation()}
+                >
+                    {t("deleteTranslationConfirm", { title: activeTranslation?.title ?? "" })}
+                </ConfirmDialog>
+            )}
 
             {deleteOpen
                 ? (
@@ -1572,6 +1631,7 @@ export function AnnouncementEditor(
                             void deleteDraft();
                         }}
                     >
+                        {error && <Banner variant="critical" title={error}/>}
                         <Text>
                             {t("deleteDialogDesc")}
                         </Text>

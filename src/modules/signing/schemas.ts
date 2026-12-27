@@ -25,6 +25,7 @@ export const SigningKeySchema = z
         keyId: z.string(),
         fingerprint: z.string(),
         publicKeyArmor: z.string().nullable(),
+        dependentPackages: z.array(z.string()).optional(),
         state: SigningKeyStateSchema,
         validFrom: z.iso.datetime(),
         validTo: z.iso.datetime().nullable(),
@@ -43,25 +44,20 @@ export const SigningKeyListQuerySchema = z.object({
 
 export const CreateSigningKeySchema = z
     .object({
-        usage: SigningKeyUsageSchema.default("manifest"),
+        usage: SigningKeyUsageSchema,
         scheme: SigningSchemeSchema,
         publicKey: z.string().trim().min(1).max(65_536),
     })
     .superRefine((value, ctx) => {
-        const isClassicUsage = value.usage === "manifest" || value.usage === "sparkle_feed";
-        const isClassicScheme = value.scheme === "ml-dsa-87" || value.scheme === "rsa-4096";
-        if (isClassicUsage && !isClassicScheme) {
+        const sparkle = value.usage === "sparkle_feed";
+        const sparkleScheme = value.scheme === "ml-dsa-87" || value.scheme === "rsa-4096";
+        if (sparkle !== sparkleScheme) {
             ctx.addIssue({
                 code: "custom",
                 path: ["scheme"],
-                message: "manifest 和 sparkle_feed 仅支持 ml-dsa-87 或 rsa-4096",
-            });
-        }
-        if (!isClassicUsage && isClassicScheme) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["scheme"],
-                message: "apt_repo / rpm_repo / rpm_package 仅支持 openpgp-rsa4096 或 openpgp-pqc-mldsa87",
+                message: sparkle
+                    ? "Sparkle 仅支持 ml-dsa-87 或 rsa-4096"
+                    : "软件源和软件包仅支持 openpgp-rsa4096 或 openpgp-pqc-mldsa87",
             });
         }
     })

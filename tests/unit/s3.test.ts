@@ -1,15 +1,12 @@
-import {
-    completeMultipartUpload,
-    deleteObject,
-    readObjectBytes,
-} from "@/infrastructure/storage/s3";
+import { deleteObject, readObjectBytes } from "@/infrastructure/storage/s3";
 import { PassThrough } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
 
-vi.mock("@/infrastructure/env",
+vi.mock(
+    "@/infrastructure/env",
     () => (
         {
             getEnv: () => (
@@ -17,7 +14,6 @@ vi.mock("@/infrastructure/env",
                     S3_ENDPOINT: "https://storage.invalid",
                     S3_REGION: "test",
                     S3_BUCKET: "objects",
-                    S3_STAGING_BUCKET: "staging",
                     S3_ACCESS_KEY_ID: "test",
                     S3_SECRET_ACCESS_KEY: "test",
                 }
@@ -26,7 +22,8 @@ vi.mock("@/infrastructure/env",
     ),
 );
 
-vi.mock("@aws-sdk/client-s3",
+vi.mock(
+    "@aws-sdk/client-s3",
     async (importOriginal) => (
         {
             ...await importOriginal<typeof import("@aws-sdk/client-s3")>(),
@@ -36,18 +33,6 @@ vi.mock("@aws-sdk/client-s3",
         }
     ),
 );
-
-it("submits parts by part number even when uploads finish out of order", async () => {
-    await completeMultipartUpload({
-        key: "example",
-        uploadId: "session",
-        parts: [{ partNumber: 2, etag: "second" }, { partNumber: 1, etag: "first" }],
-    });
-    expect(send.mock.lastCall?.[0].input.MultipartUpload.Parts).toEqual([
-        { PartNumber: 1, ETag: "first" },
-        { PartNumber: 2, ETag: "second" },
-    ]);
-});
 
 it("cancels an object body that stalls after the headers arrive", async () => {
     const controller = new AbortController();
