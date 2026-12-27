@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {constants, generateKeyPairSync, sign} from "node:crypto";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {test} from "node:test";
 import {fileURLToPath} from "node:url";
 import {configure, HOUR} from "../config.mjs";
@@ -666,6 +666,19 @@ test(
         await assert.rejects(verify(), /workflow/);
     },
 );
+
+test("the ledger requires private permissions on both its directory and file", (t) => {
+    const dir = temp(t);
+    const local = {...config, stateFile: `${dir}/state.sqlite`};
+    chmodSync(dir, 0o750);
+    assert.throws(() => initializeLedger(local), /unsafe signing state permissions/);
+    chmodSync(dir, 0o700);
+    initializeLedger(local);
+    chmodSync(local.stateFile, 0o604);
+    assert.throws(() => new Ledger(local), /unsafe signing state permissions/);
+    chmodSync(local.stateFile, 0o600);
+    new Ledger(local).db.close();
+});
 
 test("durable reservation, signature retries and renewals survive process restarts", (t) => {
     const local = {...config, stateFile: `${temp(t)}/state.sqlite`};

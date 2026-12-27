@@ -12,15 +12,9 @@ function identity(config) {
 function secure(path, directory) {
     const info = lstatSync(path);
     requireThat(
-        (
-            directory
-                ? info.isDirectory()
-                : info.isFile()
-        ) &&
+        (directory ? info.isDirectory() : info.isFile()) &&
         info.uid === process.geteuid() &&
-        !(
-        info.mode && 0o077
-        ),
+        (info.mode & 0o077) === 0,
         "unsafe signing state permissions",
     );
 }
