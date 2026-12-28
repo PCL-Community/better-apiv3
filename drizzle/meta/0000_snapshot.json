@@ -94,12 +94,8 @@
                     "name": "announcement_translations_announcement_id_announcements_id_fk",
                     "tableFrom": "announcement_translations",
                     "tableTo": "announcements",
-                    "columnsFrom": [
-                        "announcement_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["announcement_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -107,12 +103,8 @@
                     "name": "announcement_translations_created_by_user_id_fk",
                     "tableFrom": "announcement_translations",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 }
@@ -120,10 +112,7 @@
             "compositePrimaryKeys": {
                 "announcement_translations_announcement_id_locale_pk": {
                     "name": "announcement_translations_announcement_id_locale_pk",
-                    "columns": [
-                        "announcement_id",
-                        "locale"
-                    ]
+                    "columns": ["announcement_id", "locale"]
                 }
             },
             "uniqueConstraints": {},
@@ -277,12 +266,8 @@
                     "name": "announcements_created_by_user_id_fk",
                     "tableFrom": "announcements",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -290,14 +275,8 @@
                     "name": "announcements_project_fk",
                     "tableFrom": "announcements",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -409,12 +388,8 @@
                     "name": "job_attempts_job_id_jobs_id_fk",
                     "tableFrom": "job_attempts",
                     "tableTo": "jobs",
-                    "columnsFrom": [
-                        "job_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["job_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -422,10 +397,7 @@
             "compositePrimaryKeys": {
                 "job_attempts_job_id_attempt_pk": {
                     "name": "job_attempts_job_id_attempt_pk",
-                    "columns": [
-                        "job_id",
-                        "attempt"
-                    ]
+                    "columns": ["job_id", "attempt"]
                 }
             },
             "uniqueConstraints": {},
@@ -540,12 +512,8 @@
                     "name": "job_dispatches_job_id_jobs_id_fk",
                     "tableFrom": "job_dispatches",
                     "tableTo": "jobs",
-                    "columnsFrom": [
-                        "job_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["job_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -553,10 +521,7 @@
             "compositePrimaryKeys": {
                 "job_dispatches_job_id_dispatch_generation_pk": {
                     "name": "job_dispatches_job_id_dispatch_generation_pk",
-                    "columns": [
-                        "job_id",
-                        "dispatch_generation"
-                    ]
+                    "columns": ["job_id", "dispatch_generation"]
                 }
             },
             "uniqueConstraints": {},
@@ -799,12 +764,8 @@
                     "name": "jobs_organization_id_organizations_id_fk",
                     "tableFrom": "jobs",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -812,12 +773,8 @@
                     "name": "jobs_project_id_projects_id_fk",
                     "tableFrom": "jobs",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -825,12 +782,8 @@
                     "name": "jobs_created_by_user_id_fk",
                     "tableFrom": "jobs",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 }
@@ -989,12 +942,8 @@
                     "name": "artifacts_release_id_releases_id_fk",
                     "tableFrom": "artifacts",
                     "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["release_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -1002,12 +951,8 @@
                     "name": "artifacts_target_id_project_targets_id_fk",
                     "tableFrom": "artifacts",
                     "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["target_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 },
@@ -1015,14 +960,8 @@
                     "name": "artifacts_project_fk",
                     "tableFrom": "artifacts",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -1211,12 +1150,8 @@
                     "name": "releases_created_by_user_id_fk",
                     "tableFrom": "releases",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -1224,14 +1159,8 @@
                     "name": "releases_project_fk",
                     "tableFrom": "releases",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -1379,12 +1308,8 @@
                     "name": "access_rules_organization_id_organizations_id_fk",
                     "tableFrom": "access_rules",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -1521,12 +1446,8 @@
                     "name": "audit_logs_organization_id_organizations_id_fk",
                     "tableFrom": "audit_logs",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -1534,12 +1455,8 @@
                     "name": "audit_logs_actor_user_id_user_id_fk",
                     "tableFrom": "audit_logs",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "actor_user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["actor_user_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 }
@@ -1617,12 +1534,8 @@
                     "name": "organization_members_organization_id_organizations_id_fk",
                     "tableFrom": "organization_members",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -1630,12 +1543,8 @@
                     "name": "organization_members_user_id_user_id_fk",
                     "tableFrom": "organization_members",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["user_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -1643,10 +1552,7 @@
             "compositePrimaryKeys": {
                 "organization_members_organization_id_user_id_pk": {
                     "name": "organization_members_organization_id_user_id_pk",
-                    "columns": [
-                        "organization_id",
-                        "user_id"
-                    ]
+                    "columns": ["organization_id", "user_id"]
                 }
             },
             "uniqueConstraints": {},
@@ -1713,12 +1619,8 @@
                     "name": "organization_role_grants_organization_id_organizations_id_fk",
                     "tableFrom": "organization_role_grants",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -1726,12 +1628,8 @@
                     "name": "organization_role_grants_user_id_user_id_fk",
                     "tableFrom": "organization_role_grants",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["user_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -1739,12 +1637,8 @@
                     "name": "organization_role_grants_rule_id_access_rules_id_fk",
                     "tableFrom": "organization_role_grants",
                     "tableTo": "access_rules",
-                    "columnsFrom": [
-                        "rule_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["rule_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -1752,11 +1646,7 @@
             "compositePrimaryKeys": {
                 "organization_role_grants_organization_id_user_id_rule_id_pk": {
                     "name": "organization_role_grants_organization_id_user_id_rule_id_pk",
-                    "columns": [
-                        "organization_id",
-                        "user_id",
-                        "rule_id"
-                    ]
+                    "columns": ["organization_id", "user_id", "rule_id"]
                 }
             },
             "uniqueConstraints": {},
@@ -1965,12 +1855,8 @@
                     "name": "account_user_id_user_id_fk",
                     "tableFrom": "account",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["user_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2057,12 +1943,8 @@
                     "name": "session_user_id_user_id_fk",
                     "tableFrom": "session",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "user_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["user_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2072,9 +1954,7 @@
                 "session_token_unique": {
                     "name": "session_token_unique",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "token"
-                    ]
+                    "columns": ["token"]
                 }
             },
             "policies": {},
@@ -2138,9 +2018,7 @@
                 "user_email_unique": {
                     "name": "user_email_unique",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "email"
-                    ]
+                    "columns": ["email"]
                 }
             },
             "policies": {},
@@ -2328,14 +2206,8 @@
                     "name": "lobby_services_project_fk",
                     "tableFrom": "lobby_services",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2345,11 +2217,7 @@
                 "lobby_services_tenant_id_unique": {
                     "name": "lobby_services_tenant_id_unique",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "organization_id",
-                        "project_id",
-                        "id"
-                    ]
+                    "columns": ["organization_id", "project_id", "id"]
                 }
             },
             "policies": {},
@@ -2491,16 +2359,8 @@
                     "name": "service_credentials_service_fk",
                     "tableFrom": "service_credentials",
                     "tableTo": "lobby_services",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id",
-                        "service_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "project_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id", "service_id"],
+                    "columnsTo": ["organization_id", "project_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2611,14 +2471,8 @@
                     "name": "channels_project_fk",
                     "tableFrom": "channels",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2628,10 +2482,7 @@
                 "channels_organization_id_unique": {
                     "name": "channels_organization_id_unique",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "organization_id",
-                        "id"
-                    ]
+                    "columns": ["organization_id", "id"]
                 }
             },
             "policies": {},
@@ -2773,14 +2624,8 @@
                     "name": "project_targets_project_fk",
                     "tableFrom": "project_targets",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2911,12 +2756,8 @@
                     "name": "projects_organization_id_organizations_id_fk",
                     "tableFrom": "projects",
                     "tableTo": "organizations",
-                    "columnsFrom": [
-                        "organization_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -2926,10 +2767,7 @@
                 "projects_organization_id_unique": {
                     "name": "projects_organization_id_unique",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "organization_id",
-                        "id"
-                    ]
+                    "columns": ["organization_id", "id"]
                 }
             },
             "policies": {},
@@ -3002,12 +2840,8 @@
                     "name": "release_notes_release_id_releases_id_fk",
                     "tableFrom": "release_notes",
                     "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["release_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -3015,12 +2849,8 @@
                     "name": "release_notes_updated_by_user_id_fk",
                     "tableFrom": "release_notes",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "updated_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["updated_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 }
@@ -3028,10 +2858,7 @@
             "compositePrimaryKeys": {
                 "release_notes_release_id_locale_pk": {
                     "name": "release_notes_release_id_locale_pk",
-                    "columns": [
-                        "release_id",
-                        "locale"
-                    ]
+                    "columns": ["release_id", "locale"]
                 }
             },
             "uniqueConstraints": {},
@@ -3214,12 +3041,8 @@
                     "name": "signing_keys_created_by_user_id_fk",
                     "tableFrom": "signing_keys",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -3227,14 +3050,8 @@
                     "name": "signing_keys_project_fk",
                     "tableFrom": "signing_keys",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -3387,12 +3204,8 @@
                     "name": "channel_repo_memberships_channel_id_channels_id_fk",
                     "tableFrom": "channel_repo_memberships",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -3400,12 +3213,8 @@
                     "name": "channel_repo_memberships_repo_package_id_repo_packages_id_fk",
                     "tableFrom": "channel_repo_memberships",
                     "tableTo": "repo_packages",
-                    "columnsFrom": [
-                        "repo_package_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["repo_package_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "restrict",
                     "onUpdate": "no action"
                 },
@@ -3413,12 +3222,8 @@
                     "name": "channel_repo_memberships_added_by_user_id_fk",
                     "tableFrom": "channel_repo_memberships",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "added_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["added_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -3426,14 +3231,8 @@
                     "name": "channel_repo_memberships_project_fk",
                     "tableFrom": "channel_repo_memberships",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -3441,14 +3240,8 @@
                     "name": "channel_repo_memberships_channel_fk",
                     "tableFrom": "channel_repo_memberships",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "channel_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -3525,12 +3318,8 @@
                     "name": "channel_repo_pointers_channel_id_channels_id_fk",
                     "tableFrom": "channel_repo_pointers",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -3538,12 +3327,8 @@
                     "name": "channel_repo_pointers_publication_id_repo_publications_id_fk",
                     "tableFrom": "channel_repo_pointers",
                     "tableTo": "repo_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["publication_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "restrict",
                     "onUpdate": "no action"
                 }
@@ -3551,11 +3336,7 @@
             "compositePrimaryKeys": {
                 "channel_repo_pointers_channel_id_format_repo_arch_key_pk": {
                     "name": "channel_repo_pointers_channel_id_format_repo_arch_key_pk",
-                    "columns": [
-                        "channel_id",
-                        "format",
-                        "repo_arch_key"
-                    ]
+                    "columns": ["channel_id", "format", "repo_arch_key"]
                 }
             },
             "uniqueConstraints": {},
@@ -3707,14 +3488,8 @@
                     "name": "project_repo_configs_project_fk",
                     "tableFrom": "project_repo_configs",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -3744,6 +3519,59 @@
                     "value": "\"project_repo_configs\".\"max_versions_per_channel\"\n            BETWEEN 1 AND 50"
                 }
             },
+            "isRLSEnabled": false
+        },
+        "public.repo_keyrings": {
+            "name": "repo_keyrings",
+            "schema": "",
+            "columns": {
+                "project_id": {
+                    "name": "project_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "format": {
+                    "name": "format",
+                    "type": "repo_format",
+                    "typeSchema": "public",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "sha256": {
+                    "name": "sha256",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "bytes_base64": {
+                    "name": "bytes_base64",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "repo_keyrings_project_id_projects_id_fk": {
+                    "name": "repo_keyrings_project_id_projects_id_fk",
+                    "tableFrom": "repo_keyrings",
+                    "tableTo": "projects",
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {
+                "repo_keyrings_project_id_format_sha256_pk": {
+                    "name": "repo_keyrings_project_id_format_sha256_pk",
+                    "columns": ["project_id", "format", "sha256"]
+                }
+            },
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
             "isRLSEnabled": false
         },
         "public.repo_packages": {
@@ -4030,12 +3858,8 @@
                     "name": "repo_packages_release_id_releases_id_fk",
                     "tableFrom": "repo_packages",
                     "tableTo": "releases",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["release_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "restrict",
                     "onUpdate": "no action"
                 },
@@ -4043,12 +3867,8 @@
                     "name": "repo_packages_target_id_project_targets_id_fk",
                     "tableFrom": "repo_packages",
                     "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["target_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 },
@@ -4056,12 +3876,8 @@
                     "name": "repo_packages_created_by_user_id_fk",
                     "tableFrom": "repo_packages",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -4069,14 +3885,8 @@
                     "name": "repo_packages_project_fk",
                     "tableFrom": "repo_packages",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -4188,12 +3998,8 @@
                     "name": "repo_publication_files_publication_id_repo_publications_id_fk",
                     "tableFrom": "repo_publication_files",
                     "tableTo": "repo_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["publication_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -4201,10 +4007,7 @@
             "compositePrimaryKeys": {
                 "repo_publication_files_publication_id_logical_path_pk": {
                     "name": "repo_publication_files_publication_id_logical_path_pk",
-                    "columns": [
-                        "publication_id",
-                        "logical_path"
-                    ]
+                    "columns": ["publication_id", "logical_path"]
                 }
             },
             "uniqueConstraints": {},
@@ -4480,12 +4283,8 @@
                     "name": "repo_publications_channel_id_channels_id_fk",
                     "tableFrom": "repo_publications",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -4493,12 +4292,8 @@
                     "name": "repo_publications_created_by_user_id_fk",
                     "tableFrom": "repo_publications",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -4506,14 +4301,8 @@
                     "name": "repo_publications_project_fk",
                     "tableFrom": "repo_publications",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -4521,14 +4310,8 @@
                     "name": "repo_publications_channel_fk",
                     "tableFrom": "repo_publications",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "channel_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -4616,12 +4399,8 @@
                     "name": "channel_sparkle_pointers_channel_id_channels_id_fk",
                     "tableFrom": "channel_sparkle_pointers",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -4629,12 +4408,8 @@
                     "name": "channel_sparkle_pointers_target_id_project_targets_id_fk",
                     "tableFrom": "channel_sparkle_pointers",
                     "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["target_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -4642,12 +4417,8 @@
                     "name": "channel_sparkle_pointers_publication_id_sparkle_publications_id_fk",
                     "tableFrom": "channel_sparkle_pointers",
                     "tableTo": "sparkle_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["publication_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 }
@@ -4655,10 +4426,7 @@
             "compositePrimaryKeys": {
                 "channel_sparkle_pointers_channel_id_target_id_pk": {
                     "name": "channel_sparkle_pointers_channel_id_target_id_pk",
-                    "columns": [
-                        "channel_id",
-                        "target_id"
-                    ]
+                    "columns": ["channel_id", "target_id"]
                 }
             },
             "uniqueConstraints": {},
@@ -4756,14 +4524,8 @@
                     "name": "project_sparkle_configs_project_fk",
                     "tableFrom": "project_sparkle_configs",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -4900,12 +4662,8 @@
                     "name": "sparkle_artifact_metadata_artifact_id_artifacts_id_fk",
                     "tableFrom": "sparkle_artifact_metadata",
                     "tableTo": "artifacts",
-                    "columnsFrom": [
-                        "artifact_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["artifact_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -4913,14 +4671,8 @@
                     "name": "sparkle_artifact_metadata_project_fk",
                     "tableFrom": "sparkle_artifact_metadata",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -5168,12 +4920,8 @@
                     "name": "sparkle_publications_channel_id_channels_id_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -5181,12 +4929,8 @@
                     "name": "sparkle_publications_target_id_project_targets_id_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["target_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 },
@@ -5194,12 +4938,8 @@
                     "name": "sparkle_publications_release_id_automation_plans_id_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "automation_plans",
-                    "columnsFrom": [
-                        "release_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["release_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -5207,12 +4947,8 @@
                     "name": "sparkle_publications_renewed_from_id_sparkle_publications_id_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "sparkle_publications",
-                    "columnsFrom": [
-                        "renewed_from_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["renewed_from_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -5220,12 +4956,8 @@
                     "name": "sparkle_publications_created_by_user_id_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "user",
-                    "columnsFrom": [
-                        "created_by"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["created_by"],
+                    "columnsTo": ["id"],
                     "onDelete": "set null",
                     "onUpdate": "no action"
                 },
@@ -5233,14 +4965,8 @@
                     "name": "sparkle_publications_project_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -5248,14 +4974,8 @@
                     "name": "sparkle_publications_channel_fk",
                     "tableFrom": "sparkle_publications",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "organization_id",
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "channel_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -5375,12 +5095,8 @@
                     "name": "sparkle_signatures_publication_id_sparkle_publications_id_fk",
                     "tableFrom": "sparkle_signatures",
                     "tableTo": "sparkle_publications",
-                    "columnsFrom": [
-                        "publication_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["publication_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -5388,14 +5104,8 @@
                     "name": "sparkle_signatures_project_fk",
                     "tableFrom": "sparkle_signatures",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -5495,12 +5205,8 @@
                     "name": "automation_pending_objects_project_id_projects_id_fk",
                     "tableFrom": "automation_pending_objects",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -5601,6 +5307,18 @@
                     "notNull": true,
                     "default": 0
                 },
+                "job_id": {
+                    "name": "job_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "generation": {
+                    "name": "generation",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": false
+                },
                 "next_retry_at": {
                     "name": "next_retry_at",
                     "type": "timestamp with time zone",
@@ -5687,6 +5405,21 @@
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
+                },
+                "object_mirror_states_job_idx": {
+                    "name": "object_mirror_states_job_idx",
+                    "columns": [
+                        {
+                            "expression": "job_id",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
                 }
             },
             "foreignKeys": {
@@ -5694,12 +5427,8 @@
                     "name": "object_mirror_states_mirror_id_storage_mirrors_id_fk",
                     "tableFrom": "object_mirror_states",
                     "tableTo": "storage_mirrors",
-                    "columnsFrom": [
-                        "mirror_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["mirror_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -5707,10 +5436,7 @@
             "compositePrimaryKeys": {
                 "object_mirror_states_object_key_mirror_id_pk": {
                     "name": "object_mirror_states_object_key_mirror_id_pk",
-                    "columns": [
-                        "object_key",
-                        "mirror_id"
-                    ]
+                    "columns": ["object_key", "mirror_id"]
                 }
             },
             "uniqueConstraints": {},
@@ -5891,14 +5617,8 @@
                     "name": "storage_mirrors_project_fk",
                     "tableFrom": "storage_mirrors",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "organization_id",
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "organization_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["organization_id", "project_id"],
+                    "columnsTo": ["organization_id", "id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6025,12 +5745,8 @@
                     "name": "automation_channels_channel_id_channels_id_fk",
                     "tableFrom": "automation_channels",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -6038,14 +5754,8 @@
                     "name": "automation_channels_current_plan_fk",
                     "tableFrom": "automation_channels",
                     "tableTo": "automation_plans",
-                    "columnsFrom": [
-                        "channel_id",
-                        "current_id"
-                    ],
-                    "columnsTo": [
-                        "channel_id",
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id", "current_id"],
+                    "columnsTo": ["channel_id", "id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 }
@@ -6143,12 +5853,8 @@
                     "name": "automation_files_plan_id_automation_plans_id_fk",
                     "tableFrom": "automation_files",
                     "tableTo": "automation_plans",
-                    "columnsFrom": [
-                        "plan_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["plan_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -6156,12 +5862,8 @@
                     "name": "automation_files_target_id_project_targets_id_fk",
                     "tableFrom": "automation_files",
                     "tableTo": "project_targets",
-                    "columnsFrom": [
-                        "target_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["target_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 }
@@ -6169,10 +5871,7 @@
             "compositePrimaryKeys": {
                 "automation_files_plan_id_name_pk": {
                     "name": "automation_files_plan_id_name_pk",
-                    "columns": [
-                        "plan_id",
-                        "name"
-                    ]
+                    "columns": ["plan_id", "name"]
                 }
             },
             "uniqueConstraints": {},
@@ -6274,12 +5973,8 @@
                     "name": "automation_history_plan_id_automation_plans_id_fk",
                     "tableFrom": "automation_history",
                     "tableTo": "automation_plans",
-                    "columnsFrom": [
-                        "plan_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["plan_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6561,12 +6256,8 @@
                     "name": "automation_plans_id_releases_id_fk",
                     "tableFrom": "automation_plans",
                     "tableTo": "releases",
-                    "columnsFrom": [
-                        "id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -6574,12 +6265,8 @@
                     "name": "automation_plans_channel_id_automation_channels_channel_id_fk",
                     "tableFrom": "automation_plans",
                     "tableTo": "automation_channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "channel_id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["channel_id"],
                     "onDelete": "no action",
                     "onUpdate": "no action"
                 }
@@ -6589,10 +6276,7 @@
                 "automation_channel_plan": {
                     "name": "automation_channel_plan",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "channel_id",
-                        "id"
-                    ]
+                    "columns": ["channel_id", "id"]
                 }
             },
             "policies": {},
@@ -6627,12 +6311,8 @@
                     "name": "build_profiles_project_id_projects_id_fk",
                     "tableFrom": "build_profiles",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6666,12 +6346,8 @@
                     "name": "platform_counters_project_id_projects_id_fk",
                     "tableFrom": "platform_counters",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6723,12 +6399,8 @@
                     "name": "project_delegations_project_id_projects_id_fk",
                     "tableFrom": "project_delegations",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6736,20 +6408,14 @@
             "compositePrimaryKeys": {
                 "project_delegations_project_id_revision_pk": {
                     "name": "project_delegations_project_id_revision_pk",
-                    "columns": [
-                        "project_id",
-                        "revision"
-                    ]
+                    "columns": ["project_id", "revision"]
                 }
             },
             "uniqueConstraints": {
                 "delegation_digest": {
                     "name": "delegation_digest",
                     "nullsNotDistinct": false,
-                    "columns": [
-                        "project_id",
-                        "digest"
-                    ]
+                    "columns": ["project_id", "digest"]
                 }
             },
             "policies": {},
@@ -6798,6 +6464,13 @@
                     "notNull": true,
                     "default": 1
                 },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
                 "updated_at": {
                     "name": "updated_at",
                     "type": "timestamp with time zone",
@@ -6834,12 +6507,8 @@
                     "name": "release_drafts_project_id_projects_id_fk",
                     "tableFrom": "release_drafts",
                     "tableTo": "projects",
-                    "columnsFrom": [
-                        "project_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["project_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 },
@@ -6847,13 +6516,56 @@
                     "name": "release_drafts_channel_id_channels_id_fk",
                     "tableFrom": "release_drafts",
                     "tableTo": "channels",
-                    "columnsFrom": [
-                        "channel_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "restrict",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {},
+            "isRLSEnabled": false
+        },
+        "public.unsigned_nightly_receipts": {
+            "name": "unsigned_nightly_receipts",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true
+                },
+                "channel_id": {
+                    "name": "channel_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "digest": {
+                    "name": "digest",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "commit": {
+                    "name": "commit",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {
+                "unsigned_nightly_receipts_channel_id_channels_id_fk": {
+                    "name": "unsigned_nightly_receipts_channel_id_channels_id_fk",
+                    "tableFrom": "unsigned_nightly_receipts",
+                    "tableTo": "channels",
+                    "columnsFrom": ["channel_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
             },
@@ -6912,6 +6624,24 @@
                     "primaryKey": false,
                     "notNull": false
                 },
+                "pending_publication_id": {
+                    "name": "pending_publication_id",
+                    "type": "uuid",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "pending_hash": {
+                    "name": "pending_hash",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false
+                },
+                "retry_at": {
+                    "name": "retry_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": false
+                },
                 "previous_id": {
                     "name": "previous_id",
                     "type": "uuid",
@@ -6945,12 +6675,8 @@
                     "name": "distribution_jobs_plan_id_automation_plans_id_fk",
                     "tableFrom": "distribution_jobs",
                     "tableTo": "automation_plans",
-                    "columnsFrom": [
-                        "plan_id"
-                    ],
-                    "columnsTo": [
-                        "id"
-                    ],
+                    "columnsFrom": ["plan_id"],
+                    "columnsTo": ["id"],
                     "onDelete": "cascade",
                     "onUpdate": "no action"
                 }
@@ -6958,11 +6684,7 @@
             "compositePrimaryKeys": {
                 "distribution_jobs_plan_id_destination_arch_pk": {
                     "name": "distribution_jobs_plan_id_destination_arch_pk",
-                    "columns": [
-                        "plan_id",
-                        "destination",
-                        "arch"
-                    ]
+                    "columns": ["plan_id", "destination", "arch"]
                 }
             },
             "uniqueConstraints": {},
@@ -6975,158 +6697,87 @@
         "public.announcement_state": {
             "name": "announcement_state",
             "schema": "public",
-            "values": [
-                "draft",
-                "published",
-                "archived"
-            ]
+            "values": ["draft", "published", "archived"]
         },
         "public.job_kind": {
             "name": "job_kind",
             "schema": "public",
-            "values": [
-                "mirror_object"
-            ]
+            "values": ["mirror_object"]
         },
         "public.job_state": {
             "name": "job_state",
             "schema": "public",
-            "values": [
-                "queued",
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled"
-            ]
+            "values": ["queued", "running", "succeeded", "failed", "cancelled"]
         },
         "public.artifact_format": {
             "name": "artifact_format",
             "schema": "public",
-            "values": [
-                "single_file",
-                "zip",
-                "tar_gz"
-            ]
+            "values": ["single_file", "zip", "tar_gz"]
         },
         "public.release_state": {
             "name": "release_state",
             "schema": "public",
-            "values": [
-                "processing",
-                "ready",
-                "failed"
-            ]
+            "values": ["processing", "ready", "failed"]
         },
         "public.access_rule_kind": {
             "name": "access_rule_kind",
             "schema": "public",
-            "values": [
-                "github_user",
-                "github_org",
-                "github_team"
-            ]
+            "values": ["github_user", "github_org", "github_team"]
         },
         "public.org_role": {
             "name": "org_role",
             "schema": "public",
-            "values": [
-                "viewer",
-                "editor",
-                "maintainer",
-                "owner"
-            ]
+            "values": ["viewer", "editor", "maintainer", "owner"]
         },
         "public.arch": {
             "name": "arch",
             "schema": "public",
-            "values": [
-                "x64",
-                "arm64",
-                "universal"
-            ]
+            "values": ["x64", "arm64", "universal"]
         },
         "public.delivery": {
             "name": "delivery",
             "schema": "public",
-            "values": [
-                "direct",
-                "package_repo"
-            ]
+            "values": ["direct", "package_repo"]
         },
         "public.platform": {
             "name": "platform",
             "schema": "public",
-            "values": [
-                "windows",
-                "linux",
-                "macos"
-            ]
+            "values": ["windows", "linux", "macos"]
         },
         "public.publication_kind": {
             "name": "publication_kind",
             "schema": "public",
-            "values": [
-                "release",
-                "pause",
-                "renewal"
-            ]
+            "values": ["release", "pause", "renewal"]
         },
         "public.publication_state": {
             "name": "publication_state",
             "schema": "public",
-            "values": [
-                "draft",
-                "awaiting_signature",
-                "verified",
-                "rejected",
-                "superseded"
-            ]
+            "values": ["draft", "awaiting_signature", "verified", "rejected", "superseded"]
         },
         "public.signing_key_state": {
             "name": "signing_key_state",
             "schema": "public",
-            "values": [
-                "active",
-                "retired",
-                "revoked"
-            ]
+            "values": ["active", "retired", "revoked"]
         },
         "public.signing_key_usage": {
             "name": "signing_key_usage",
             "schema": "public",
-            "values": [
-                "sparkle_feed",
-                "apt_repo",
-                "rpm_repo",
-                "rpm_package"
-            ]
+            "values": ["sparkle_feed", "apt_repo", "rpm_repo", "rpm_package"]
         },
         "public.repo_format": {
             "name": "repo_format",
             "schema": "public",
-            "values": [
-                "apt",
-                "rpm"
-            ]
+            "values": ["apt", "rpm"]
         },
         "public.mirror_kind": {
             "name": "mirror_kind",
             "schema": "public",
-            "values": [
-                "ftp",
-                "http"
-            ]
+            "values": ["ftp", "http"]
         },
         "public.object_mirror_state": {
             "name": "object_mirror_state",
             "schema": "public",
-            "values": [
-                "pending",
-                "syncing",
-                "ready",
-                "failed",
-                "cancelled"
-            ]
+            "values": ["pending", "syncing", "ready", "failed", "cancelled"]
         }
     },
     "schemas": {},

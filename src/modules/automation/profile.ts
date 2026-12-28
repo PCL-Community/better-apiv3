@@ -26,13 +26,7 @@ const build = z
         codePointer: jsonPointer,
     })
     .refine((value) => {
-        const names = [
-            value.workflow,
-            ...value.reusableWorkflows,
-            ...(
-                value.followUps ?? []
-            ),
-        ];
+        const names = [value.workflow, ...value.reusableWorkflows, ...(value.followUps ?? [])];
         return new Set(names).size === names.length && value.basePointer !== value.codePointer;
     });
 const platform = z
@@ -48,8 +42,9 @@ const platform = z
         direct: z.string(),
     })
     .refine(
-        (p) => p.packages.includes(p.direct) && new Set(p.architectures).size
-               === p.architectures.length,
+        (p) =>
+            p.packages.includes(p.direct)
+            && new Set(p.architectures).size === p.architectures.length,
     );
 const spec = z.strictObject({
     version: z.literal(1),
@@ -82,10 +77,9 @@ export function parseBuildSpec(bytes: Buffer) {
         throw invalid("构建描述文件过大");
     }
     try {
-        const descriptor = spec.parse(parse(
-            bytes.toString("utf8"),
-            { maxAliasCount: 0, schema: "core" },
-        ));
+        const descriptor = spec.parse(
+            parse(bytes.toString("utf8"), { maxAliasCount: 0, schema: "core" }),
+        );
         const targets = Object.entries(descriptor.platforms).flatMap(([platform, p]) =>
             p!.architectures.map((arch) =>
                 CreateTargetSchema.parse({
@@ -107,8 +101,10 @@ export function parseBuildSpec(bytes: Buffer) {
         if (linux.includes("rpm")) {
             repositories.push("rpm");
         }
-        if (repositories.length
-            && descriptor.platforms.linux?.architectures.includes("universal")) {
+        if (
+            repositories.length
+            && descriptor.platforms.linux?.architectures.includes("universal")
+        ) {
             throw ApiError.conflict(
                 "REPOSITORY_ARCH_UNSUPPORTED",
                 "Linux universal 不支持 DEB 或 RPM 软件源",
@@ -122,7 +118,9 @@ export function parseBuildSpec(bytes: Buffer) {
             targets,
         };
     } catch (error) {
-        if (error instanceof ApiError) {throw error;}
+        if (error instanceof ApiError) {
+            throw error;
+        }
         throw invalid("请检查 .apiv3/release.yml 中的工作流、平台和安装包格式");
     }
 }
@@ -133,24 +131,23 @@ export function checkProfile(profile: BuildProfile, channel: string, settings: A
     }
     for (const follow of settings.github?.followUps ?? []) {
         const spec = profile.followUpInputs?.[follow.workflow];
-        if (!spec || Object.keys(follow.inputs).some(name => !Object.hasOwn(spec, name)) ||
-            Object.entries(spec).some(([name, field]) => {
+        if (
+            !spec
+            || Object.keys(follow.inputs).some((name) => !Object.hasOwn(spec, name))
+            || Object.entries(spec).some(([name, field]) => {
                 const value = follow.inputs[name];
-                if (value === undefined) {return field.required;}
+                if (value === undefined) {
+                    return field.required;
+                }
                 return (
-                           field.required && !value.trim()
-                       ) || (
-                           field.options && !field.options.includes(value)
-                       ) ||
-                       (
-                           field.type === "boolean" && !["true", "false"].includes(value)
-                       ) ||
-                       (
-                           field.type === "number" && (
-                                          !value.trim() || !Number.isFinite(Number(value))
-                                      )
-                       );
-            })) {
+                    (field.required && !value.trim())
+                    || (field.options && !field.options.includes(value))
+                    || (field.type === "boolean" && !["true", "false"].includes(value))
+                    || (field.type === "number"
+                        && (!value.trim() || !Number.isFinite(Number(value))))
+                );
+            })
+        ) {
             throw ApiError.conflict(
                 "BUILD_FOLLOW_UP_INPUTS",
                 "请检查发布后工作流的必填参数和可选值",
@@ -159,46 +156,26 @@ export function checkProfile(profile: BuildProfile, channel: string, settings: A
     }
     const rule = profile.channels[channel];
     if (
-        profile.repositoryId !== settings.repositoryId ||
-        profile.repository !== settings.repository ||
-        profile.ref !== settings.ref ||
-        profile.workflow !== settings.workflow ||
-        profile.reusableWorkflows.some((w) => !settings.reusableWorkflows.includes(w)) ||
-        settings.reusableWorkflows.some((w) => !profile.reusableWorkflows.includes(w)) ||
-        settings.targetIds.some((id) => !profile.targetIds.includes(id)) ||
-        (
-            settings.sparkle && !profile.sparkle
-        ) ||
-        (
-            settings.github && !profile.github
-        ) ||
-        settings.repositories?.some((r) => !profile.repositories.includes(r)) ||
-        (
-            Object.keys(profile.channels).length && !rule
-        ) ||
-        (
-            rule && (
-                     rule === "nightly"
-                 ) !== !!settings.schedule
-        ) ||
-        (
-            settings.schedule &&
-            (
-                settings.schedule.versionFile !== profile.versionFile ||
-                settings.schedule.basePointer !== profile.basePointer ||
-                settings.schedule.codePointer !== profile.codePointer
-            )
-        ) ||
-        (
-            rule === "nightly" && settings.schedule?.suffix !== "nightly"
-        ) ||
-        (
-            rule && rule !== "nightly" && settings.versionRule !== (
-                     rule === "stable"
-                         ? "semver"
-                         : "beta"
-                 )
-        )
+        profile.repositoryId !== settings.repositoryId
+        || profile.repository !== settings.repository
+        || profile.ref !== settings.ref
+        || profile.workflow !== settings.workflow
+        || profile.reusableWorkflows.some((w) => !settings.reusableWorkflows.includes(w))
+        || settings.reusableWorkflows.some((w) => !profile.reusableWorkflows.includes(w))
+        || settings.targetIds.some((id) => !profile.targetIds.includes(id))
+        || (settings.sparkle && !profile.sparkle)
+        || (settings.github && !profile.github)
+        || settings.repositories?.some((r) => !profile.repositories.includes(r))
+        || (Object.keys(profile.channels).length && !rule)
+        || (rule && (rule === "nightly") !== !!settings.schedule)
+        || (settings.schedule
+            && (settings.schedule.versionFile !== profile.versionFile
+                || settings.schedule.basePointer !== profile.basePointer
+                || settings.schedule.codePointer !== profile.codePointer))
+        || (rule === "nightly" && settings.schedule?.suffix !== "nightly")
+        || (rule
+            && rule !== "nightly"
+            && settings.versionRule !== (rule === "stable" ? "semver" : "beta"))
     ) {
         throw invalid("频道设置与仓库声明不匹配，请先检查构建来源、目标和版本规则");
     }
@@ -272,39 +249,39 @@ function verifyWorkflowFile(file: unknown, kind: "build" | "followUp" | "reusabl
                 })
                 .parse(doc);
             if (
-                typeof on === "string" ||
-                (
-                    Array.isArray(on)
-                        ? on.includes("workflow_call")
-                        : Object.hasOwn(on, "workflow_call")
-                )
+                typeof on === "string"
+                || (Array.isArray(on)
+                    ? on.includes("workflow_call")
+                    : Object.hasOwn(on, "workflow_call"))
             ) {
                 return;
             }
         } else {
             const { inputs } = dispatchSpec.parse(doc).on.workflow_dispatch;
-            const expected = kind === "build"
-                ? dispatchInputs
-                : ["tag", "apiv3_request"];
+            const expected = kind === "build" ? dispatchInputs : ["tag", "apiv3_request"];
             const missing = expected.some(
                 (name) => !["string", "choice"].includes(inputs[name]?.type ?? ""),
             );
             const extraRequired =
-                kind === "build" &&
-                Object.entries(inputs).some(
+                kind === "build"
+                && Object.entries(inputs).some(
                     ([name, data]) =>
-                !expected.includes(name) && data.required && data.default === undefined,
+                        !expected.includes(name) && data.required && data.default === undefined,
                 );
             if (!missing && !extraRequired) {
                 if (kind === "followUp") {
-                    return Object.fromEntries(Object.entries(inputs)
-                        .filter(([name]) => !expected.includes(name))
-                        .map(([name, field]) => [
-                            name, {
-                                required: !!field.required && field.default === undefined,
-                                options: field.options, type: field.type,
-                            },
-                        ]));
+                    return Object.fromEntries(
+                        Object.entries(inputs)
+                            .filter(([name]) => !expected.includes(name))
+                            .map(([name, field]) => [
+                                name,
+                                {
+                                    required: !!field.required && field.default === undefined,
+                                    options: field.options,
+                                    type: field.type,
+                                },
+                            ]),
+                    );
                 }
                 return;
             }
@@ -335,7 +312,7 @@ async function readProfile(input: z.infer<typeof connectionSchema>, actorUserId:
         })
         .safeParse(
             await required(
-                api(source, "/contents/.apiv3/release.yml?ref=" + commit),
+                api(source, `/contents/.apiv3/release.yml?ref=${commit}`),
                 "BUILD_DESCRIPTOR_MISSING",
                 "该分支缺少 .apiv3/release.yml",
             ),
@@ -346,7 +323,7 @@ async function readProfile(input: z.infer<typeof connectionSchema>, actorUserId:
     const { targets, ...details } = parseBuildSpec(Buffer.from(file.data.content, "base64"));
     const verifyWorkflow = async (name: string) => {
         const status = await required(
-            api(source, "/actions/workflows/" + name),
+            api(source, `/actions/workflows/${name}`),
             "BUILD_WORKFLOW_MISSING",
             "请将工作流注册到默认分支",
         );
@@ -354,16 +331,7 @@ async function readProfile(input: z.infer<typeof connectionSchema>, actorUserId:
             throw ApiError.conflict("BUILD_WORKFLOW_DISABLED", "请启用 GitHub Actions 工作流");
         }
     };
-    const workflows = [
-        details.workflow,
-        ...(
-            github
-                ? (
-                    details.followUps ?? []
-                )
-                : []
-        ),
-    ];
+    const workflows = [details.workflow, ...(github ? (details.followUps ?? []) : [])];
     const followUpInputs: Record<string, FollowUpInputs> = {};
     const [baseline] = await Promise.all([
         required(
@@ -374,7 +342,7 @@ async function readProfile(input: z.infer<typeof connectionSchema>, actorUserId:
         ...workflows.map(verifyWorkflow),
         ...[...workflows, ...details.reusableWorkflows].map(async (name) => {
             const data = await required(
-                api(source, "/contents/.github/workflows/" + name + "?ref=" + commit),
+                api(source, `/contents/.github/workflows/${name}?ref=${commit}`),
                 "BUILD_WORKFLOW_MISSING",
                 "该分支缺少工作流文件",
             );
@@ -383,10 +351,12 @@ async function readProfile(input: z.infer<typeof connectionSchema>, actorUserId:
                 name === details.workflow
                     ? "build"
                     : details.reusableWorkflows.includes(name)
-                        ? "reusable"
-                        : "followUp",
+                      ? "reusable"
+                      : "followUp",
             );
-            if (fields) {followUpInputs[name] = fields;}
+            if (fields) {
+                followUpInputs[name] = fields;
+            }
         }),
     ]);
     return { source, commit, targets, details: { ...details, followUpInputs }, baseline };
@@ -397,14 +367,15 @@ export async function importProfile(
     input: z.infer<typeof connectionSchema>,
     actorUserId: string,
 ) {
-    const { source, commit, targets, details, baseline } = await readProfile(input, actorUserId)
-        .catch(
-            (error) => {
-                throw repositoryError(error);
-            },
-        );
+    const { source, commit, targets, details, baseline } = await readProfile(
+        input,
+        actorUserId,
+    ).catch((error) => {
+        throw repositoryError(error);
+    });
     return getDb().transaction(async (tx) => {
-        const [project] = await tx.select()
+        const [project] = await tx
+            .select()
             .from(projects)
             .where(eq(projects.id, projectId))
             .for("update");
@@ -414,22 +385,21 @@ export async function importProfile(
         const { organizationId } = project;
         await tx
             .insert(projectTargets)
-            .values(targets.map((t) => (
-                { ...t, organizationId, projectId }
-            )))
+            .values(targets.map((t) => ({ ...t, organizationId, projectId })))
             .onConflictDoNothing();
-        const rows = await tx.select()
+        const rows = await tx
+            .select()
             .from(projectTargets)
             .where(eq(projectTargets.projectId, projectId));
         const targetIds = rows
             .filter(
                 (r) =>
-                    r.delivery === "direct" &&
-                    targets.some(
+                    r.delivery === "direct"
+                    && targets.some(
                         (t) =>
-                    t.platform === r.platform &&
-                    t.arch === r.arch &&
-                    t.packageFormat === r.packageFormat,
+                            t.platform === r.platform
+                            && t.arch === r.arch
+                            && t.packageFormat === r.packageFormat,
                     ),
             )
             .map((t) => t.id)

@@ -5,17 +5,11 @@ import {
 } from "@/infrastructure/db/schema/enums";
 import { z } from "@hono/zod-openapi";
 
-export const SigningKeyUsageSchema = z
-    .enum(signingKeyUsageValues)
-    .openapi("SigningKeyUsage");
+export const SigningKeyUsageSchema = z.enum(signingKeyUsageValues).openapi("SigningKeyUsage");
 
-export const SigningSchemeSchema = z
-    .enum(signatureSchemeValues)
-    .openapi("SigningScheme");
+export const SigningSchemeSchema = z.enum(signatureSchemeValues).openapi("SigningScheme");
 
-export const SigningKeyStateSchema = z
-    .enum(signingKeyStateValues)
-    .openapi("SigningKeyState");
+export const SigningKeyStateSchema = z.enum(signingKeyStateValues).openapi("SigningKeyState");
 
 export const SigningKeySchema = z
     .object({

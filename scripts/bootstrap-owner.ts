@@ -63,8 +63,7 @@ async function main() {
 
         if (!existingUser) {
             console.error(
-                `No local user is linked to GitHub ID ${githubId}.\n` +
-                `Ask that account to sign in once, then run this command again.`,
+                `No local user is linked to GitHub ID ${githubId}.\nAsk that account to sign in once, then run this command again.`,
             );
             process.exitCode = 1;
             return;
@@ -78,8 +77,8 @@ async function main() {
                 .limit(1);
 
             const organization =
-                existingOrganization ??
-                (
+                existingOrganization
+                ?? (
                     await tx
                         .insert(organizations)
                         .values({
@@ -132,11 +131,9 @@ async function main() {
             return organization;
         });
 
-        console.log(`Owner initialized.
-  organization: ${result.name} (${result.slug})
-  organizationId: ${result.id}
-  user: ${existingUser.name} <${existingUser.email}>
-  githubId: ${githubId}`);
+        console.log(
+            `Owner initialized.\n  organization: ${result.name} (${result.slug})\n  organizationId: ${result.id}\n  user: ${existingUser.name} <${existingUser.email}>\n  githubId: ${githubId}`,
+        );
     } finally {
         await closeDatabase();
     }

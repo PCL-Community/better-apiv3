@@ -70,7 +70,8 @@ BEGIN
 to_regclass('public.audit_logs') IS NOT NULL THEN
         REVOKE
 UPDATE,
-DELETE, TRUNCATE
+DELETE
+, TRUNCATE
 ON TABLE public.audit_logs
 FROM apiv3_app;
 GRANT SELECT, INSERT ON TABLE public.audit_logs TO apiv3_app;

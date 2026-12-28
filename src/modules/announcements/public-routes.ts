@@ -77,7 +77,7 @@ export function createAnnouncementPublicRoutes() {
             vary: "Accept-Language",
         };
         if (result.stale) {
-            headers.warning = "110 - \"Response is Stale\"";
+            headers.warning = '110 - "Response is Stale"';
         }
         if (etagMatchesHeader(c.req.header("if-none-match"), result.etag)) {
             return c.body(null, 304, headers);
@@ -103,7 +103,7 @@ export function createAnnouncementPublicRoutes() {
             vary: "Accept-Language",
         };
         if (result.stale) {
-            headers.warning = "110 - \"Response is Stale\"";
+            headers.warning = '110 - "Response is Stale"';
         }
         if (etagMatchesHeader(c.req.header("if-none-match"), result.etag)) {
             return c.body(null, 304, headers);

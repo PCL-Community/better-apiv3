@@ -57,6 +57,14 @@ const readyRoute = createRoute({
     tags: ["System"],
     operationId: "getPublicReadiness",
     summary: "公共 API 就绪探针",
+    request: {
+        query: z.object({
+            scope: z
+                .enum(["read", "deployment"])
+                .optional()
+                .describe("部署检查要求 PostgreSQL、Redis 和对象存储均可用，默认检查读取服务。"),
+        }),
+    },
     responses: {
         200: {
             description: "所有必需依赖就绪",
@@ -90,9 +98,7 @@ const CONDITIONAL_304_HEADERS = [
 
 async function checkDependency(probe: () => Promise<boolean>): Promise<"ok" | "error"> {
     try {
-        return await probe()
-            ? "ok"
-            : "error";
+        return (await probe()) ? "ok" : "error";
     } catch {
         return "error";
     }
@@ -102,7 +108,8 @@ function createPostgresProbe() {
     let pending: Promise<boolean> | undefined;
     return async () => {
         const probe = { text: "SELECT 1", query_timeout: 1_500 };
-        pending ??= getPool().query(probe)
+        pending ??= getPool()
+            .query(probe)
             .then(() => true)
             .finally(() => {
                 pending = undefined;
@@ -125,11 +132,7 @@ async function checkDependencies(
     const client = getRedis();
     const [postgres, redis, storage] = await Promise.all([
         checkDependency(probePostgres),
-        client
-            ? checkDependency(async () => (
-                                              await client.ping()
-                                          ) === "PONG")
-            : "skipped",
+        client ? checkDependency(async () => (await client.ping()) === "PONG") : "skipped",
         isStorageConfigured()
             ? checkDependency(() => headBucket(undefined, AbortSignal.timeout(1_500)))
             : "skipped",
@@ -182,11 +185,9 @@ export function createPublicApp(options?: { compress?: boolean }) {
     app.use("*", async (c, next) => {
         await next();
         if (
-            (
-                c.req.method !== "GET" && c.req.method !== "HEAD"
-            ) ||
-            c.res.status !== 200 ||
-            c.res.headers.get("cache-control") === "no-store"
+            (c.req.method !== "GET" && c.req.method !== "HEAD")
+            || c.res.status !== 200
+            || c.res.headers.get("cache-control") === "no-store"
         ) {
             return;
         }
@@ -238,18 +239,17 @@ export function createPublicApp(options?: { compress?: boolean }) {
             readiness = undefined;
         });
         const checks = await readiness;
-        const isReady = checks.postgres === "ok" && checks.storage !== "error";
+        const isReady =
+            c.req.valid("query").scope === "deployment"
+                ? checks.postgres === "ok" && checks.redis === "ok" && checks.storage === "ok"
+                : checks.postgres === "ok" && checks.storage !== "error";
         return c.json(
             {
-                status: isReady
-                    ? "ready" as const
-                    : "degraded" as const,
+                status: isReady ? ("ready" as const) : ("degraded" as const),
                 checks,
                 time: new Date().toISOString(),
             },
-            isReady
-                ? 200
-                : 503,
+            isReady ? 200 : 503,
         );
     });
 

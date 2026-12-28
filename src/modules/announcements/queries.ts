@@ -19,12 +19,10 @@ function attachTranslations(
     translations: Array<typeof announcementTranslations.$inferSelect>,
 ) {
     const grouped = Map.groupBy(translations, (translation) => translation.announcementId);
-    return rows.map((announcement) => (
-        {
-            announcement,
-            translations: grouped.get(announcement.id) ?? [],
-        }
-    ));
+    return rows.map((announcement) => ({
+        announcement,
+        translations: grouped.get(announcement.id) ?? [],
+    }));
 }
 
 export async function listAdminAnnouncements(db: Database, projectId: string) {
@@ -36,15 +34,15 @@ export async function listAdminAnnouncements(db: Database, projectId: string) {
 
     const translations = rows.length
         ? await db
-            .select()
-            .from(announcementTranslations)
-            .where(
-                inArray(
-                    announcementTranslations.announcementId,
-                    rows.map((row) => row.id),
-                ),
-            )
-            .orderBy(announcementTranslations.locale)
+              .select()
+              .from(announcementTranslations)
+              .where(
+                  inArray(
+                      announcementTranslations.announcementId,
+                      rows.map((row) => row.id),
+                  ),
+              )
+              .orderBy(announcementTranslations.locale)
         : [];
 
     return attachTranslations(rows, translations);
@@ -61,11 +59,7 @@ export async function getAdminAnnouncement(
         .from(announcements)
         .where(and(eq(announcements.projectId, projectId), eq(announcements.id, announcementId)))
         .limit(1);
-    const [announcement] = await (
-        lock
-            ? query.for(lock)
-            : query
-    );
+    const [announcement] = await (lock ? query.for(lock) : query);
 
     if (!announcement) {
         return null;
@@ -142,21 +136,19 @@ export async function listPublicAnnouncements(
         .limit(limit + 1);
 
     const hasMore = rows.length > limit;
-    const page = hasMore
-        ? rows.slice(0, limit)
-        : rows;
+    const page = hasMore ? rows.slice(0, limit) : rows;
 
     const translations = page.length
         ? await db
-            .select()
-            .from(announcementTranslations)
-            .where(
-                inArray(
-                    announcementTranslations.announcementId,
-                    page.map((row) => row.id),
-                ),
-            )
-            .orderBy(announcementTranslations.locale)
+              .select()
+              .from(announcementTranslations)
+              .where(
+                  inArray(
+                      announcementTranslations.announcementId,
+                      page.map((row) => row.id),
+                  ),
+              )
+              .orderBy(announcementTranslations.locale)
         : [];
 
     return {
@@ -213,14 +205,10 @@ export async function getNextAnnouncementVisibilityChange(
           AND ${announcements.state} = 'published'
           AND (${announcements.startsAt} > ${now} OR ${announcements.endsAt} > ${now})
     `);
-    const raw = (
-        result.rows[0] as { next_change_at?: Date | string | null } | undefined
-    )
+    const raw = (result.rows[0] as { next_change_at?: Date | string | null } | undefined)
         ?.next_change_at;
     if (!raw) {
         return null;
     }
-    return raw instanceof Date
-        ? raw
-        : new Date(raw);
+    return raw instanceof Date ? raw : new Date(raw);
 }

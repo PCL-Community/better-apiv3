@@ -3,7 +3,7 @@ type Labels = Record<string, string>;
 type MetricType = "counter" | "gauge" | "histogram";
 
 function escapeLabelValue(value: string): string {
-    return value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/"/g, "\\\"");
+    return value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/"/g, '\\"');
 }
 
 function formatLabels(labels: Labels): string {
@@ -27,20 +27,14 @@ class CounterMetric {
     constructor(
         readonly name: string,
         readonly help: string,
-    ) {
-    }
+    ) {}
 
     inc(labels: Labels = {}, delta = 1): void {
         let key = labelKey(labels);
         if (!this.values.has(key) && this.values.size >= MAX_METRIC_SERIES) {
             key = OVERFLOW_LABEL_KEY;
         }
-        this.values.set(
-            key,
-            (
-                this.values.get(key) ?? 0
-            ) + delta,
-        );
+        this.values.set(key, (this.values.get(key) ?? 0) + delta);
     }
 
     render(): string[] {
@@ -62,8 +56,7 @@ class GaugeMetric {
     constructor(
         readonly name: string,
         readonly help: string,
-    ) {
-    }
+    ) {}
 
     set(value: number, labels: Labels = {}): void {
         const key = labelKey(labels);
@@ -78,12 +71,7 @@ class GaugeMetric {
         if (!this.values.has(key) && this.values.size >= MAX_METRIC_SERIES) {
             key = OVERFLOW_LABEL_KEY;
         }
-        this.values.set(
-            key,
-            (
-                this.values.get(key) ?? 0
-            ) + delta,
-        );
+        this.values.set(key, (this.values.get(key) ?? 0) + delta);
     }
 
     dec(labels: Labels = {}, delta = 1): void {
@@ -117,8 +105,7 @@ class HistogramMetric {
         readonly name: string,
         readonly help: string,
         private readonly buckets: number[],
-    ) {
-    }
+    ) {}
 
     observe(value: number, labels: Labels = {}): void {
         let key = labelKey(labels);

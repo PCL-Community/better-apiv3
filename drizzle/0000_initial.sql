@@ -568,6 +568,15 @@ CREATE TABLE "project_repo_configs"
             BETWEEN 1 AND 50)
 );
 --> statement-breakpoint
+CREATE TABLE "repo_keyrings"
+(
+    "project_id"   uuid          NOT NULL,
+    "format"       "repo_format" NOT NULL,
+    "sha256"       text          NOT NULL,
+    "bytes_base64" text          NOT NULL,
+    CONSTRAINT "repo_keyrings_project_id_format_sha256_pk" PRIMARY KEY ("project_id", "format", "sha256")
+);
+--> statement-breakpoint
 CREATE TABLE "repo_packages"
 (
     "id"                   uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
@@ -846,6 +855,8 @@ CREATE TABLE "object_mirror_states"
     "verified_at"     timestamp with time zone,
     "error_code"      text,
     "attempts"        integer                  DEFAULT 0         NOT NULL,
+    "job_id"          uuid,
+    "generation"      integer,
     "next_retry_at"   timestamp with time zone,
     "updated_at"      timestamp with time zone DEFAULT now()     NOT NULL,
     CONSTRAINT "object_mirror_states_object_key_mirror_id_pk" PRIMARY KEY ("object_key", "mirror_id"),
@@ -1006,6 +1017,14 @@ CREATE TABLE "project_delegations"
     CONSTRAINT "delegation_digest" UNIQUE ("project_id", "digest")
 );
 --> statement-breakpoint
+CREATE TABLE "unsigned_nightly_receipts"
+(
+    "id"         uuid PRIMARY KEY NOT NULL,
+    "channel_id" uuid             NOT NULL,
+    "digest"     text             NOT NULL,
+    "commit"     text             NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "release_drafts"
 (
     "id"           uuid PRIMARY KEY         DEFAULT gen_random_uuid() NOT NULL,
@@ -1014,27 +1033,33 @@ CREATE TABLE "release_drafts"
     "version"      text                                               NOT NULL,
     "translations" jsonb                                              NOT NULL,
     "revision"     integer                  DEFAULT 1                 NOT NULL,
+    "created_at"   timestamp with time zone DEFAULT now()             NOT NULL,
     "updated_at"   timestamp with time zone DEFAULT now()             NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "distribution_jobs"
 (
-    "plan_id"        uuid                                       NOT NULL,
-    "destination"    text                                       NOT NULL,
-    "arch"           text                     DEFAULT 'all'     NOT NULL,
-    "state"          text                     DEFAULT 'pending' NOT NULL,
-    "withdrawn"      boolean                  DEFAULT false     NOT NULL,
-    "error"          text,
-    "publication_id" uuid,
-    "previous_id"    uuid,
-    "package_ids"    jsonb                    DEFAULT '[]'::jsonb NOT NULL,
-    "config_hash"    text,
-    "updated_at"     timestamp with time zone DEFAULT now()     NOT NULL,
+    "plan_id"                uuid                                       NOT NULL,
+    "destination"            text                                       NOT NULL,
+    "arch"                   text                     DEFAULT 'all'     NOT NULL,
+    "state"                  text                     DEFAULT 'pending' NOT NULL,
+    "withdrawn"              boolean                  DEFAULT false     NOT NULL,
+    "error"                  text,
+    "publication_id"         uuid,
+    "pending_publication_id" uuid,
+    "pending_hash"           text,
+    "retry_at"               timestamp with time zone,
+    "previous_id"            uuid,
+    "package_ids"            jsonb                    DEFAULT '[]'::jsonb NOT NULL,
+    "config_hash"            text,
+    "updated_at"             timestamp with time zone DEFAULT now()     NOT NULL,
     CONSTRAINT "distribution_jobs_plan_id_destination_arch_pk" PRIMARY KEY ("plan_id", "destination", "arch")
 );
 --> statement-breakpoint
 ALTER TABLE "announcement_translations"
     ADD CONSTRAINT "announcement_translations_announcement_id_announcements_id_fk" FOREIGN KEY ("announcement_id") REFERENCES "public"."announcements" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "repo_keyrings"
+    ADD CONSTRAINT "repo_keyrings_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "announcement_translations"
     ADD CONSTRAINT "announcement_translations_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user" ("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "announcements"
@@ -1173,6 +1198,8 @@ ALTER TABLE "automation_channels"
     ADD CONSTRAINT "automation_channels_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "automation_channels"
     ADD CONSTRAINT "automation_channels_current_plan_fk" FOREIGN KEY ("channel_id", "current_id") REFERENCES "public"."automation_plans" ("channel_id", "id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "unsigned_nightly_receipts"
+    ADD CONSTRAINT "unsigned_nightly_receipts_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "automation_files"
     ADD CONSTRAINT "automation_files_plan_id_automation_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."automation_plans" ("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "automation_files"
@@ -1271,6 +1298,7 @@ CREATE INDEX "object_mirror_states_state_idx" ON "object_mirror_states" USING bt
 CREATE INDEX "object_mirror_states_project_idx" ON "object_mirror_states" USING btree ("project_id");--> statement-breakpoint
 CREATE INDEX "object_mirror_states_project_key_idx" ON "object_mirror_states" USING btree ("project_id","object_key");--> statement-breakpoint
 CREATE INDEX "object_mirror_states_mirror_idx" ON "object_mirror_states" USING btree ("mirror_id");--> statement-breakpoint
+CREATE INDEX "object_mirror_states_job_idx" ON "object_mirror_states" USING btree ("job_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "storage_mirrors_project_name_idx" ON "storage_mirrors" USING btree ("project_id","name");--> statement-breakpoint
 CREATE INDEX "storage_mirrors_project_idx" ON "storage_mirrors" USING btree ("project_id");--> statement-breakpoint
 CREATE INDEX "storage_mirrors_group_idx" ON "storage_mirrors" USING btree ("project_id","group_name");--> statement-breakpoint

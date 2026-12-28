@@ -102,7 +102,8 @@ function compareResponseSchema(
         if (removedTypes.length > 0 || addedTypes.length > 0) {
             breaking.push(
                 `${location}: response type changed from "${formatTypeSet(baseTypes)}" to "${formatTypeSet(
-                    nextTypes)}"`,
+                    nextTypes,
+                )}"`,
             );
             return;
         }
@@ -148,25 +149,17 @@ function compareResponseSchema(
     }
 
     if (
-        baseTypes.has("object") &&
-        baseSchema.properties &&
-        typeof baseSchema.properties === "object"
+        baseTypes.has("object")
+        && baseSchema.properties
+        && typeof baseSchema.properties === "object"
     ) {
         const baseProps = baseSchema.properties as Record<string, JsonObject>;
-        const nextProps = (
-            nextSchema.properties ?? {}
-        ) as Record<string, JsonObject>;
+        const nextProps = (nextSchema.properties ?? {}) as Record<string, JsonObject>;
         const baseRequired = new Set(
-            Array.isArray(baseSchema.required)
-                ? (
-                    baseSchema.required as string[]
-                )
-                : [],
+            Array.isArray(baseSchema.required) ? (baseSchema.required as string[]) : [],
         );
         for (const [propName, propSchema] of Object.entries(baseProps)) {
-            if (!(
-                propName in nextProps
-            )) {
+            if (!(propName in nextProps)) {
                 if (baseRequired.has(propName)) {
                     breaking.push(`${location}.${propName}: required response field removed`);
                 }
@@ -222,7 +215,8 @@ function compareRequestSchema(
             if (removedTypes.length > 0) {
                 breaking.push(
                     `${location}: request type narrowed from "${formatTypeSet(baseTypes)}" to "${formatTypeSet(
-                        nextTypes)}"`,
+                        nextTypes,
+                    )}"`,
                 );
                 return;
             }
@@ -253,16 +247,10 @@ function compareRequestSchema(
     const nextTypes = normalizeTypes(nextSchema);
     if (nextTypes.has("object")) {
         const baseRequired = new Set(
-            Array.isArray(baseSchema?.required)
-                ? (
-                    baseSchema.required as string[]
-                )
-                : [],
+            Array.isArray(baseSchema?.required) ? (baseSchema.required as string[]) : [],
         );
         const nextRequired = Array.isArray(nextSchema.required)
-            ? (
-                nextSchema.required as string[]
-            )
+            ? (nextSchema.required as string[])
             : [];
         for (const field of nextRequired) {
             if (!baseRequired.has(field)) {
@@ -270,12 +258,8 @@ function compareRequestSchema(
             }
         }
 
-        const baseProps = (
-            baseSchema?.properties ?? {}
-        ) as Record<string, JsonObject>;
-        const nextProps = (
-            nextSchema.properties ?? {}
-        ) as Record<string, JsonObject>;
+        const baseProps = (baseSchema?.properties ?? {}) as Record<string, JsonObject>;
+        const nextProps = (nextSchema.properties ?? {}) as Record<string, JsonObject>;
         for (const [propName, baseProp] of Object.entries(baseProps)) {
             if (propName in nextProps) {
                 compareRequestSchema(
@@ -327,21 +311,13 @@ export function diffPublicOpenApi(baseDoc: OpenApiDocument, nextDoc: OpenApiDocu
 
             // Check newly added required parameters
             const baseParams = new Map<string, JsonObject>();
-            for (const param of
-            (
-                baseOp.parameters as JsonObject[] | undefined
-            ) ?? []) {
+            for (const param of (baseOp.parameters as JsonObject[] | undefined) ?? []) {
                 baseParams.set(`${String(param.in)}:${String(param.name)}`, param);
             }
-            for (const param of
-            (
-                nextOp.parameters as JsonObject[] | undefined
-            ) ?? []) {
+            for (const param of (nextOp.parameters as JsonObject[] | undefined) ?? []) {
                 const key = `${String(param.in)}:${String(param.name)}`;
                 const prev = baseParams.get(key);
-                if (param.required === true && (
-                    !prev || prev.required !== true
-                )) {
+                if (param.required === true && (!prev || prev.required !== true)) {
                     breaking.push(
                         `${method.toUpperCase()} ${pathKey}: newly required parameter ${key}`,
                     );
@@ -364,12 +340,8 @@ export function diffPublicOpenApi(baseDoc: OpenApiDocument, nextDoc: OpenApiDocu
             );
 
             // Check 2xx responses
-            const baseResponses = (
-                baseOp.responses ?? {}
-            ) as Record<string, JsonObject>;
-            const nextResponses = (
-                nextOp.responses ?? {}
-            ) as Record<string, JsonObject>;
+            const baseResponses = (baseOp.responses ?? {}) as Record<string, JsonObject>;
+            const nextResponses = (nextOp.responses ?? {}) as Record<string, JsonObject>;
             for (const [statusCode, baseResp] of Object.entries(baseResponses)) {
                 if (!statusCode.startsWith("2")) {
                     continue;
@@ -432,7 +404,8 @@ function parseArgs(argv: string[]): {
             const field = argv[++i];
             if (!field || !/^GET \/\S+ 2\d\d\.\S+$/.test(field)) {
                 throw new Error(
-                    "--remove-response-field requires a GET path, response code and field path");
+                    "--remove-response-field requires a GET path, response code and field path",
+                );
             }
             removedFields.add(field);
         } else if (arg === "--strict") {
@@ -478,8 +451,12 @@ async function main(): Promise<void> {
         if (!oldPath || currentDoc.paths?.[from]) {
             continue;
         }
-        if (Object.keys(oldPath).length !== 1 || !oldPath.get ||
-            baseDoc.paths?.[to] || !currentDoc.paths?.[to]?.get) {
+        if (
+            Object.keys(oldPath).length !== 1
+            || !oldPath.get
+            || baseDoc.paths?.[to]
+            || !currentDoc.paths?.[to]?.get
+        ) {
             throw new Error(`Expected a new GET ${to} replacing only GET ${from}`);
         }
         console.warn(`Declared breaking change: GET ${from} replaced by GET ${to}`);

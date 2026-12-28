@@ -6,10 +6,7 @@ export function safeFileName(fileName: string): string {
     return sanitized.slice(0, 128) || "artifact";
 }
 
-export function sparklePublicationKey(input: {
-    projectId: string;
-    sha256: string;
-}): string {
+export function sparklePublicationKey(input: { projectId: string; sha256: string }): string {
     return `sparkle/${input.projectId}/publications/${input.sha256}.xml`;
 }
 
@@ -41,17 +38,15 @@ export function repoSnapshotFileKey(input: {
 
 export function publicObjectUrl(objectKey: string): string | null {
     const base = getEnv().S3_PUBLIC_BASE_URL?.replace(/\/+$/, "");
-    return base
-        ? `${base}/${objectKey}`
-        : null;
+    return base ? `${base}/${objectKey}` : null;
 }
 
 export function isSafeObjectKey(value: string): boolean {
     return (
-        value.length > 0 &&
-        value.length <= 1024 &&
-        !value.startsWith("/") &&
-        !value.includes("..") &&
-        !value.includes("\\")
+        value.length > 0
+        && value.length <= 1024
+        && !value.startsWith("/")
+        && !value.includes("..")
+        && !value.includes("\\")
     );
 }

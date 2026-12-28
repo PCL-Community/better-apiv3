@@ -19,10 +19,6 @@ export function cacheMaxAgeUntil(
     if (!nextChangeAt) {
         return defaultMaxAge;
     }
-    const remainingSeconds = Math.floor(
-        (
-            nextChangeAt.getTime() - now.getTime()
-        ) / 1000,
-    );
+    const remainingSeconds = Math.floor((nextChangeAt.getTime() - now.getTime()) / 1000);
     return Math.max(0, Math.min(defaultMaxAge, remainingSeconds));
 }

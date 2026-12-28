@@ -1,4 +1,5 @@
 import { announcementStateValues, platformValues } from "@/infrastructure/db/schema/enums";
+import { packageFormatPattern, slugPattern } from "@/modules/projects/identifiers";
 import { z } from "@hono/zod-openapi";
 
 const slugSchema = z
@@ -6,24 +7,23 @@ const slugSchema = z
     .trim()
     .min(1)
     .max(63)
-    .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, "必须是小写字母、数字或连字符");
+    .regex(slugPattern, "必须是小写字母、数字或连字符");
 
 const packageSchema = z
     .string()
     .trim()
     .min(1)
     .max(32)
-    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "必须是小写字母、数字或连字符");
+    .regex(packageFormatPattern, "必须是小写字母、数字或连字符");
 
 export const AnnouncementStateSchema = z.enum(announcementStateValues).openapi("AnnouncementState");
 
 export const AnnouncementActionSchema = z
     .object({
         label: z.string().trim().min(1).max(40),
-        url: z.url().refine(
-            (value) => value.startsWith("https://"),
-            { message: "只允许 HTTPS 链接" },
-        ),
+        url: z
+            .url()
+            .refine((value) => value.startsWith("https://"), { message: "只允许 HTTPS 链接" }),
     })
     .openapi("AnnouncementAction");
 

@@ -38,10 +38,10 @@ export function parseSigningPublicKey(input: string, scheme: ManifestScheme): Pa
         key = isPem(trimmed)
             ? createPublicKey(trimmed)
             : createPublicKey({
-                key: Buffer.from(trimmed, "base64"),
-                format: "der",
-                type: "spki",
-            });
+                  key: Buffer.from(trimmed, "base64"),
+                  format: "der",
+                  type: "spki",
+              });
     } catch {
         throw new Error("无法解析公钥，请使用 PEM 或 base64 SPKI DER");
     }

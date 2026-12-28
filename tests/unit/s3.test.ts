@@ -5,34 +5,22 @@ import { expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
 
-vi.mock(
-    "@/infrastructure/env",
-    () => (
-        {
-            getEnv: () => (
-                {
-                    S3_ENDPOINT: "https://storage.invalid",
-                    S3_REGION: "test",
-                    S3_BUCKET: "objects",
-                    S3_ACCESS_KEY_ID: "test",
-                    S3_SECRET_ACCESS_KEY: "test",
-                }
-            ),
-        }
-    ),
-);
+vi.mock("@/infrastructure/env", () => ({
+    getEnv: () => ({
+        S3_ENDPOINT: "https://storage.invalid",
+        S3_REGION: "test",
+        S3_BUCKET: "objects",
+        S3_ACCESS_KEY_ID: "test",
+        S3_SECRET_ACCESS_KEY: "test",
+    }),
+}));
 
-vi.mock(
-    "@aws-sdk/client-s3",
-    async (importOriginal) => (
-        {
-            ...await importOriginal<typeof import("@aws-sdk/client-s3")>(),
-            S3Client: class {
-                send = send;
-            },
-        }
-    ),
-);
+vi.mock("@aws-sdk/client-s3", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@aws-sdk/client-s3")>()),
+    S3Client: class {
+        send = send;
+    },
+}));
 
 it("cancels an object body that stalls after the headers arrive", async () => {
     const controller = new AbortController();

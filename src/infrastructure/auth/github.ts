@@ -101,9 +101,7 @@ export const githubClient: GitHubClient = {
             );
         }
 
-        const data = (
-            await response.json()
-        ) as {
+        const data = (await response.json()) as {
             id?: number | string;
             login?: string;
             name?: string | null;
@@ -145,9 +143,7 @@ export const githubClient: GitHubClient = {
         if (!response.ok) {
             throw new GitHubApiError(502, "GITHUB_ORG_QUERY_FAILED", "组织成员查询失败", false);
         }
-        const data = (
-            await response.json()
-        ) as { state?: "active" | "pending" };
+        const data = (await response.json()) as { state?: "active" | "pending" };
         return data.state ?? null;
     },
 
@@ -170,9 +166,7 @@ export const githubClient: GitHubClient = {
         if (!response.ok) {
             throw new GitHubApiError(502, "GITHUB_TEAM_QUERY_FAILED", "Team 成员查询失败", false);
         }
-        const data = (
-            await response.json()
-        ) as { state?: "active" | "pending" };
+        const data = (await response.json()) as { state?: "active" | "pending" };
         return data.state ?? null;
     },
 };

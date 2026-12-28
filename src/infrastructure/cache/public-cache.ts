@@ -40,11 +40,9 @@ class PublicL1Cache {
         this.store.delete(key);
         this.store.set(key, entry);
         return {
-            value: (
-                typeof entry.payload === "string"
-                    ? JSON.parse(entry.payload)
-                    : { ...entry.payload }
-            ) as T,
+            value: (typeof entry.payload === "string"
+                ? JSON.parse(entry.payload)
+                : { ...entry.payload }) as T,
             softExpiresAt: entry.softExpiresAt,
             hardExpiresAt: entry.hardExpiresAt,
         };
@@ -59,11 +57,9 @@ class PublicL1Cache {
 
         this.delete(key);
         while (
-            this.store.size >= MAX_L1_ENTRIES ||
-            (
-                this.totalBytes + sizeBytes > MAX_L1_BYTES && this.store.size > 0
-            )
-            ) {
+            this.store.size >= MAX_L1_ENTRIES
+            || (this.totalBytes + sizeBytes > MAX_L1_BYTES && this.store.size > 0)
+        ) {
             const oldestKey = this.store.keys().next().value;
             if (!oldestKey) {
                 break;
@@ -72,13 +68,13 @@ class PublicL1Cache {
         }
 
         const snapshot = JSON.parse(serialized);
-        const flat = snapshot !== null && typeof snapshot === "object" && !Array.isArray(snapshot)
-                     && Object.values(snapshot).every((item) => item === null || typeof item
-                                                                !== "object");
+        const flat =
+            snapshot !== null
+            && typeof snapshot === "object"
+            && !Array.isArray(snapshot)
+            && Object.values(snapshot).every((item) => item === null || typeof item !== "object");
         this.store.set(key, {
-            payload: flat
-                ? snapshot
-                : serialized,
+            payload: flat ? snapshot : serialized,
             softExpiresAt,
             hardExpiresAt,
             sizeBytes,
@@ -130,28 +126,24 @@ export function isTransientInfraError(error: unknown): boolean {
     if (error instanceof DrizzleQueryError) {
         error = error.cause;
     }
-    if (!(
-        error instanceof Error
-    ) || error instanceof ApiError) {
+    if (!(error instanceof Error) || error instanceof ApiError) {
         return false;
     }
     const message = error.message.toLowerCase();
-    const code = (
-                     error as { code?: string }
-                 ).code ?? "";
+    const code = (error as { code?: string }).code ?? "";
     return (
-        code === "ECONNREFUSED" ||
-        code === "ETIMEDOUT" ||
-        code === "ECONNRESET" ||
-        code === "57P01" ||
-        code === "57P02" ||
-        code === "57P03" ||
-        code === "08000" ||
-        code === "08003" ||
-        code === "08006" ||
-        message.includes("connection terminated") ||
-        message.includes("timeout exceeded") ||
-        message.includes("connect econnrefused")
+        code === "ECONNREFUSED"
+        || code === "ETIMEDOUT"
+        || code === "ECONNRESET"
+        || code === "57P01"
+        || code === "57P02"
+        || code === "57P03"
+        || code === "08000"
+        || code === "08003"
+        || code === "08006"
+        || message.includes("connection terminated")
+        || message.includes("timeout exceeded")
+        || message.includes("connect econnrefused")
     );
 }
 
@@ -174,17 +166,13 @@ export async function getOrLoadCached<T>(input: CacheRequest<T>): Promise<CacheR
     const l1 = getL1();
     const now = Date.now();
 
-    const l1Hit = input.cacheable === false
-        ? null
-        : l1.get<T>(input.key);
+    const l1Hit = input.cacheable === false ? null : l1.get<T>(input.key);
     if (l1Hit && now <= l1Hit.softExpiresAt && input.isUsable?.(l1Hit.value) !== false) {
         metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "hit_l1" });
         return { value: l1Hit.value, stale: false };
     }
 
-    const pendingKey = input.cacheable === false
-        ? `bypass:${input.key}`
-        : input.key;
+    const pendingKey = input.cacheable === false ? `bypass:${input.key}` : input.key;
     const pending = pendingLoads.get(pendingKey);
     if (pending) {
         metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "coalesced" });
@@ -202,9 +190,7 @@ async function loadPublicValue<T>(
     const metrics = getMetrics();
     const l1 = getL1();
     const graceSeconds = input.staleGraceSeconds ?? getEnv().PUBLIC_CACHE_STALE_GRACE_SECONDS;
-    const redis = input.cacheable === false
-        ? null
-        : getActiveRedis();
+    const redis = input.cacheable === false ? null : getActiveRedis();
     if (redis) {
         try {
             const raw = await redis.get(input.key);
@@ -261,8 +247,10 @@ async function loadPublicValue<T>(
         return { value: fresh, stale: false };
     } catch (error) {
         if (
-            stale && Date.now() <= stale.hardExpiresAt &&
-            input.isUsable?.(stale.value) !== false && isTransientInfraError(error)
+            stale
+            && Date.now() <= stale.hardExpiresAt
+            && input.isUsable?.(stale.value) !== false
+            && isTransientInfraError(error)
         ) {
             metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "stale_fallback" });
             getLogger().warn(
@@ -285,7 +273,8 @@ export async function getNamespaceVersion(namespaceKey: string): Promise<string 
     const key = `${namespaceKey}:${localVersion}`;
     let version = pendingVersions.get(key);
     if (!version) {
-        version = redis.get(namespaceKey)
+        version = redis
+            .get(namespaceKey)
             .then((remote) => `${remote ?? "0"}:${localVersion}`)
             .catch(() => null)
             .finally(() => {
@@ -304,9 +293,7 @@ export async function bumpNamespaceVersion(
 ): Promise<void> {
     const cache = getL1();
     const { localNamespaceVersions, pendingVersions } = cache;
-    const nextLocal = (
-                          localNamespaceVersions.get(namespaceKey) ?? 0
-                      ) + 1;
+    const nextLocal = (localNamespaceVersions.get(namespaceKey) ?? 0) + 1;
     localNamespaceVersions.set(namespaceKey, nextLocal);
     cache.deleteByPrefix(localPrefix);
     const redis = getActiveRedis();

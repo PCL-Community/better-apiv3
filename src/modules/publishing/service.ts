@@ -16,11 +16,7 @@ async function loadRelease(
         .from(releases)
         .where(and(eq(releases.projectId, projectId), eq(releases.id, releaseId)))
         .limit(1);
-    const [release] = await (
-        lock
-            ? query.for(lock)
-            : query
-    );
+    const [release] = await (lock ? query.for(lock) : query);
     if (!release) {
         throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
     }
@@ -43,17 +39,16 @@ export async function listReleaseNotes(
                 tx,
             );
             const release = await loadRelease(projectId, releaseId, tx);
-            const rows = await tx.select()
+            const rows = await tx
+                .select()
                 .from(releaseNotes)
                 .where(eq(releaseNotes.releaseId, releaseId));
-            const items = rows.map((row) => (
-                {
-                    releaseId,
-                    locale: row.locale,
-                    notesMarkdown: row.notesMarkdown,
-                    updatedAt: row.updatedAt.toISOString(),
-                }
-            ));
+            const items = rows.map((row) => ({
+                releaseId,
+                locale: row.locale,
+                notesMarkdown: row.notesMarkdown,
+                updatedAt: row.updatedAt.toISOString(),
+            }));
             if (release.notes && !items.some((item) => item.locale === project.defaultLocale)) {
                 items.push({
                     releaseId,

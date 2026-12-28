@@ -21,6 +21,7 @@ const PublicParamsSchema = z.object({
 });
 
 const appcastQuerySchema = z.object({
+    release_id: z.uuid().optional(),
     arch: z.enum(archValues).optional(),
     package_format: z
         .string()
@@ -81,9 +82,10 @@ const sparkleNotesHtmlRoute = createRoute({
     request: {
         params: PublicParamsSchema.extend({
             releaseId: z.uuid(),
-            file: z.string()
+            file: z
+                .string()
                 .endsWith(".html")
-                .refine(file => !!normalizeProjectLocale(file.slice(0, -5))),
+                .refine((file) => !!normalizeProjectLocale(file.slice(0, -5))),
         }),
     },
     responses: {
@@ -102,113 +104,90 @@ function digest(bytes: Uint8Array): string {
 export function createSparklePublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
-    app.openapi(
-        appcastRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const params = c.req.param();
-                const org = params.org!;
-                const project = params.project!;
-                const channel = params.channel!;
-                const parsedQuery = appcastQuerySchema.safeParse(c.req.query());
-                if (!parsedQuery.success) {
-                    throw ApiError.badRequest("VALIDATION_ERROR", "查询参数不合法");
-                }
-                const pub = await getPublicSparkleAppcast({
-                    org,
-                    project,
-                    channel,
-                    arch: parsedQuery.data.arch ?? null,
-                    packageFormat: parsedQuery.data.package_format ?? null,
-                });
-                const xmlPath = `/v3/${org}/${project}/sparkle/publications/${pub.sha256}.xml`;
-                const headers: Record<string, string> = {
-                    "content-type": "application/xml; charset=utf-8",
-                    "content-digest": `sha-256=:${Buffer.from(
-                        pub.sha256,
-                        "hex",
-                    ).toString("base64")}:`,
-                    etag: `"${pub.sha256}"`,
-                    "cache-control": `public, max-age=${pub.maxAge}, must-revalidate`,
-                    "x-content-type-options": "nosniff",
-                    link: [
-                        `<${xmlPath}.mldsa>; rel="signature"; type="application/octet-stream"`,
-                        `<${xmlPath}.rsa>; rel="signature"; type="application/octet-stream"`,
-                    ].join(", "),
-                };
-                if (pub.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.body(pub.bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
+    app.openapi(appcastRoute, (async (c: Context<AppEnv>) => {
+        const params = c.req.param();
+        const org = params.org!;
+        const project = params.project!;
+        const channel = params.channel!;
+        const parsedQuery = appcastQuerySchema.safeParse(c.req.query());
+        if (!parsedQuery.success) {
+            throw ApiError.badRequest("VALIDATION_ERROR", "查询参数不合法");
+        }
+        const pub = await getPublicSparkleAppcast({
+            org,
+            project,
+            channel,
+            releaseId: parsedQuery.data.release_id,
+            arch: parsedQuery.data.arch ?? null,
+            packageFormat: parsedQuery.data.package_format ?? null,
+        });
+        const xmlPath = `/v3/${org}/${project}/sparkle/publications/${pub.sha256}.xml`;
+        const headers: Record<string, string> = {
+            "content-type": "application/xml; charset=utf-8",
+            "content-digest": `sha-256=:${Buffer.from(pub.sha256, "hex").toString("base64")}:`,
+            etag: `"${pub.sha256}"`,
+            "cache-control": "public, no-cache, must-revalidate",
+            "x-content-type-options": "nosniff",
+            link: [
+                `<${xmlPath}.mldsa>; rel="signature"; type="application/octet-stream"`,
+                `<${xmlPath}.rsa>; rel="signature"; type="application/octet-stream"`,
+            ].join(", "),
+        };
+        if (pub.stale) {
+            headers.warning = '110 - "Response is Stale"';
+        }
+        return c.body(pub.bytes as Uint8Array<ArrayBuffer>, 200, headers);
+    }) as never);
 
-    app.openapi(
-        sparkleObjectRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const params = c.req.param();
-                const org = params.org!;
-                const project = params.project!;
-                const file = params.file!;
-                const sha256 = file.slice(0, 64);
-                const suffix = file.endsWith(".mldsa")
-                    ? "mldsa"
-                    : file.endsWith(".rsa")
-                        ? "rsa"
-                        : null;
-                const obj = await getPublicSparkleObject({ org, project, sha256, suffix });
-                const headers: Record<string, string> = {
-                    "content-type": obj.contentType,
-                    "cache-control": "public, max-age=31536000, immutable",
-                    "x-content-type-options": "nosniff",
-                    etag: `"${sha256}${suffix
-                        ? `.${suffix}`
-                        : ".xml"}"`,
-                    "content-digest": digest(obj.bytes),
-                };
-                if (obj.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.body(obj.bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
+    app.openapi(sparkleObjectRoute, (async (c: Context<AppEnv>) => {
+        const params = c.req.param();
+        const org = params.org!;
+        const project = params.project!;
+        const file = params.file!;
+        const sha256 = file.slice(0, 64);
+        const suffix = file.endsWith(".mldsa") ? "mldsa" : file.endsWith(".rsa") ? "rsa" : null;
+        const obj = await getPublicSparkleObject({ org, project, sha256, suffix });
+        const headers: Record<string, string> = {
+            "content-type": obj.contentType,
+            "cache-control": "public, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+            etag: `"${sha256}${suffix ? `.${suffix}` : ".xml"}"`,
+            "content-digest": digest(obj.bytes),
+        };
+        if (obj.stale) {
+            headers.warning = '110 - "Response is Stale"';
+        }
+        return c.body(obj.bytes as Uint8Array<ArrayBuffer>, 200, headers);
+    }) as never);
 
-    app.openapi(
-        sparkleNotesHtmlRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const params = c.req.param();
-                const org = params.org!;
-                const project = params.project!;
-                const releaseId = params.releaseId!;
-                const file = params.file!;
-                const locale = file.replace(/\.html$/, "");
-                const notes = await getPublicSparkleNotesHtml({
-                    org,
-                    project,
-                    releaseId,
-                    locale,
-                });
-                const bytes = new TextEncoder().encode(notes.html);
-                const headers: Record<string, string> = {
-                    "content-type": "text/html; charset=utf-8",
-                    "content-language": notes.locale,
-                    "cache-control": "public, max-age=300, stale-while-revalidate=60",
-                    "x-content-type-options": "nosniff",
-                    "content-security-policy":
-                        "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-                    etag: `"${createHash("sha256").update(bytes).digest("hex")}"`,
-                };
-                if (notes.stale) {
-                    headers.warning = "110 - \"Response is Stale\"";
-                }
-                return c.body(bytes as Uint8Array<ArrayBuffer>, 200, headers);
-            }
-        ) as never,
-    );
+    app.openapi(sparkleNotesHtmlRoute, (async (c: Context<AppEnv>) => {
+        const params = c.req.param();
+        const org = params.org!;
+        const project = params.project!;
+        const releaseId = params.releaseId!;
+        const file = params.file!;
+        const locale = file.replace(/\.html$/, "");
+        const notes = await getPublicSparkleNotesHtml({
+            org,
+            project,
+            releaseId,
+            locale,
+        });
+        const bytes = new TextEncoder().encode(notes.html);
+        const headers: Record<string, string> = {
+            "content-type": "text/html; charset=utf-8",
+            "content-language": notes.locale,
+            "cache-control": "public, max-age=300, stale-while-revalidate=60",
+            "x-content-type-options": "nosniff",
+            "content-security-policy":
+                "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            etag: `"${createHash("sha256").update(bytes).digest("hex")}"`,
+        };
+        if (notes.stale) {
+            headers.warning = '110 - "Response is Stale"';
+        }
+        return c.body(bytes as Uint8Array<ArrayBuffer>, 200, headers);
+    }) as never);
 
     return app;
 }

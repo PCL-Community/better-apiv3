@@ -66,16 +66,21 @@ describe("Sparkle XML builder & HTML sanitizer", () => {
         const signed = buildSparkleReleaseAppcastXml({ ...baseInput, edSignature });
         expect(signed.xml).toContain(`sparkle:edSignature="${edSignature}"`);
         expect(signed.sha256).not.toBe(run1.sha256);
-        expect(() => buildSparkleReleaseAppcastXml({
-            ...baseInput, edSignature: Buffer.alloc(65).toString("base64"),
-        })).toThrow();
+        expect(() =>
+            buildSparkleReleaseAppcastXml({
+                ...baseInput,
+                edSignature: Buffer.alloc(65).toString("base64"),
+            }),
+        ).toThrow();
         expect(run1.xml).toContain(
-            "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>");
+            "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>",
+        );
         expect(run1.xml).toContain("<sparkle:criticalUpdate />");
         expect(run1.xml).toContain(
-            "<sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>");
+            "<sparkle:phasedRolloutInterval>21600</sparkle:phasedRolloutInterval>",
+        );
         expect(run1.xml).toContain("<apiv3:mirrors>");
-        expect(run1.xml).toContain("apiv3:appleTeamId=\"ABCD123456\"");
+        expect(run1.xml).toContain('apiv3:appleTeamId="ABCD123456"');
         expect(run1.xml).toContain("]]&gt;");
 
         const x64 = buildSparkleReleaseAppcastXml({
@@ -94,8 +99,8 @@ describe("Sparkle XML builder & HTML sanitizer", () => {
             ],
         });
         expect(x64.xml).not.toContain("<sparkle:hardwareRequirements>");
-        expect(x64.xml).toContain("<sparkle:releaseNotesLink xml:lang=\"en-US\">");
-        expect(x64.xml).toContain("<sparkle:releaseNotesLink xml:lang=\"zh-CN\">");
+        expect(x64.xml).toContain('<sparkle:releaseNotesLink xml:lang="en-US">');
+        expect(x64.xml).toContain('<sparkle:releaseNotesLink xml:lang="zh-CN">');
     });
 
     it("builds pause appcast with zero items and sanitizes dangerous HTML in release notes", () => {
@@ -115,7 +120,7 @@ describe("Sparkle XML builder & HTML sanitizer", () => {
         expect(pause.xml).not.toContain("<item>");
         expect(pause.xml).not.toContain("SUPublicEDKey");
         expect(pause.xml).not.toContain("sparkle:edSignature");
-        expect(pause.xml).toContain("kind=\"pause\"");
+        expect(pause.xml).toContain('kind="pause"');
 
         const html = renderSafeSparkleReleaseNotesHtml({
             title: "Demo App",
@@ -125,15 +130,15 @@ describe("Sparkle XML builder & HTML sanitizer", () => {
                 "# Release 2.1.0",
                 "",
                 "<script>alert(1)</script>",
-                "<iframe src=\"https://evil.test\"></iframe>",
-                "<a href=\"javascript:alert(1)\">Click</a>",
-                "<img src=\"https://cdn.example.com/a.png\" onerror=\"alert(1)\" />",
+                '<iframe src="https://evil.test"></iframe>',
+                '<a href="javascript:alert(1)">Click</a>',
+                '<img src="https://cdn.example.com/a.png" onerror="alert(1)" />',
             ].join("\n"),
         });
         expect(html).toContain("Content-Security-Policy");
         expect(html).not.toContain("<script");
         expect(html).not.toContain("<iframe");
-        expect(html).not.toContain("href=\"javascript:");
+        expect(html).not.toContain('href="javascript:');
         expect(html).not.toContain("onerror");
     });
 });

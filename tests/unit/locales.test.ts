@@ -18,9 +18,13 @@ describe("project language tags", () => {
     it("prefers the matching script and the project default for missing translations", () => {
         const supported = ["zh-CN", "de", "zh-TW", "en-US"];
         expect(negotiateLocale({ query: "zh-Hant-HK", supported }).locale).toBe("zh-TW");
-        expect(selectTranslationLocale({
-            requestedLocale: "pt-BR", availableLocales: supported, projectDefaultLocale: "de",
-        })).toEqual({ locale: "de", fallbackUsed: true });
+        expect(
+            selectTranslationLocale({
+                requestedLocale: "pt-BR",
+                availableLocales: supported,
+                projectDefaultLocale: "de",
+            }),
+        ).toEqual({ locale: "de", fallbackUsed: true });
     });
 });
 
@@ -57,6 +61,20 @@ describe("locale negotiation", () => {
                 defaultLocale: "zh-CN",
             }).locale,
         ).toBe("ja-JP");
+    });
+
+    it("retains the requested language when no project language matches", () => {
+        const project = { supported: ["zh-CN", "en-US"], defaultLocale: "zh-CN" };
+        expect(negotiateLocale({ ...project, query: "fr-FR", acceptLanguage: "fr-FR" })).toEqual({
+            requestedLocale: "fr-FR",
+            locale: "zh-CN",
+            fallbackUsed: true,
+        });
+        expect(negotiateLocale(project)).toEqual({
+            requestedLocale: "zh-CN",
+            locale: "zh-CN",
+            fallbackUsed: false,
+        });
     });
 
     it("falls back to the project default", () => {

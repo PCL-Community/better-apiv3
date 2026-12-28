@@ -9,7 +9,7 @@ import { resolveSession } from "./session";
 import type { AuthSession } from "./types";
 
 export async function getServerSession(): Promise<AuthSession | null> {
-    return getE2ESession() ?? await resolveSession(getAuth(), await headers());
+    return getE2ESession() ?? (await resolveSession(getAuth(), await headers()));
 }
 
 export async function requireServerSession(): Promise<AuthSession> {

@@ -1,7 +1,8 @@
 import { getDb } from "@/infrastructure/db";
 import { auditLogs } from "@/infrastructure/db/schema";
+import { listOrganizationAuditLogs } from "@/modules/audit/service";
 import { createPublicApp } from "@/server/public-app";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createTestAdminApp, jsonHeaders, makeSession } from "../helpers/app";
@@ -45,6 +46,26 @@ describe("organizations API", () => {
         await seedOrganizations();
     });
 
+    it("paginates across a transaction without losing sub-millisecond timestamps", async () => {
+        await getDb()
+            .insert(auditLogs)
+            .values(
+                Array.from({ length: 65 }, () => ({
+                    organizationId: ORG_A,
+                    action: "announcement.translation_updated",
+                    createdAt: sql`'2026-12-27T12:01:41.589826Z'::timestamptz`,
+                })),
+            );
+        const full = await listOrganizationAuditLogs(ownerId, ORG_A, { limit: 100 });
+        const first = await listOrganizationAuditLogs(ownerId, ORG_A, { limit: 50 });
+        const rest = await listOrganizationAuditLogs(ownerId, ORG_A, {
+            limit: 50,
+            cursor: first.nextCursor!,
+        });
+        expect(rest.items).toHaveLength(15);
+        expect([...first.items, ...rest.items]).toEqual(full.items);
+    });
+
     it("lists only organizations the user can access", async () => {
         const app = createTestAdminApp(
             makeSession({ userId: ownerId, name: "Owner", email: "owner@example.com" }),
@@ -53,9 +74,7 @@ describe("organizations API", () => {
         const response = await app.request("/api/v3/organizations");
         expect(response.status).toBe(200);
 
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             items: Array<{ id: string; role: string }>;
         };
         expect(body.items).toHaveLength(1);
@@ -75,9 +94,7 @@ describe("organizations API", () => {
         });
 
         expect(response.status).toBe(403);
-        const body = (
-            await response.json()
-        ) as { code: string };
+        const body = (await response.json()) as { code: string };
         expect(body.code).toBe("INSUFFICIENT_ROLE");
     });
 
@@ -93,9 +110,7 @@ describe("organizations API", () => {
         });
 
         expect(response.status).toBe(200);
-        const body = (
-            await response.json()
-        ) as { name: string };
+        const body = (await response.json()) as { name: string };
         expect(body.name).toBe("Acme Rebuilt");
 
         const auditRows = await getDb()
@@ -120,9 +135,7 @@ describe("organizations API", () => {
         expect(response.status).toBe(400);
         expect(response.headers.get("content-type")).toContain("application/problem+json");
 
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             code: string;
             errors?: Array<{ path: string; message: string }>;
         };
@@ -139,9 +152,7 @@ describe("organizations API", () => {
         expect(response.status).toBe(404);
         expect(response.headers.get("content-type")).toContain("application/problem+json");
 
-        const body = (
-            await response.json()
-        ) as { code: string };
+        const body = (await response.json()) as { code: string };
         expect(body.code).toBe("ORGANIZATION_NOT_FOUND");
     });
 
@@ -152,9 +163,7 @@ describe("organizations API", () => {
 
         const listResponse = await app.request(`/api/v3/organizations/${ORG_A}/members`);
         expect(listResponse.status).toBe(200);
-        const listBody = (
-            await listResponse.json()
-        ) as {
+        const listBody = (await listResponse.json()) as {
             items: Array<{ userId: string; effectiveRole: string | null }>;
         };
         expect(listBody.items.map((item) => item.userId)).toContain(viewerId);
@@ -169,9 +178,7 @@ describe("organizations API", () => {
         );
 
         expect(updateResponse.status).toBe(200);
-        const updateBody = (
-            await updateResponse.json()
-        ) as {
+        const updateBody = (await updateResponse.json()) as {
             effectiveRole: string;
             explicitRole: string;
         };
@@ -191,9 +198,7 @@ describe("organizations API", () => {
         });
 
         expect(response.status).toBe(409);
-        const body = (
-            await response.json()
-        ) as { code: string };
+        const body = (await response.json()) as { code: string };
         expect(body.code).toBe("LAST_OWNER");
     });
 
@@ -227,9 +232,7 @@ describe("organizations API", () => {
         const response = await app.request("/api/v3/organizations");
         expect(response.status).toBe(200);
 
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             items: Array<{ id: string; role: string }>;
         };
         expect(body.items).toHaveLength(1);
@@ -260,9 +263,7 @@ describe("organizations API", () => {
         });
 
         expect(response.status).toBe(201);
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             userId: string;
             effectiveRole: string;
         };
@@ -282,9 +283,7 @@ describe("organizations API", () => {
         });
 
         expect(response.status).toBe(404);
-        const body = (
-            await response.json()
-        ) as { code: string };
+        const body = (await response.json()) as { code: string };
         expect(body.code).toBe("GITHUB_ACCOUNT_NOT_FOUND");
     });
 
@@ -305,9 +304,7 @@ describe("organizations API", () => {
         });
 
         expect(createResponse.status).toBe(201);
-        const created = (
-            await createResponse.json()
-        ) as {
+        const created = (await createResponse.json()) as {
             id: string;
             githubOrgSlug: string;
             githubTeamSlug: string;
@@ -317,9 +314,7 @@ describe("organizations API", () => {
 
         const listResponse = await app.request(`/api/v3/organizations/${ORG_A}/access-rules`);
         expect(listResponse.status).toBe(200);
-        const list = (
-            await listResponse.json()
-        ) as { items: Array<{ id: string }> };
+        const list = (await listResponse.json()) as { items: Array<{ id: string }> };
         expect(list.items.some((item) => item.id === created.id)).toBe(true);
 
         const deleteResponse = await app.request(
@@ -328,11 +323,9 @@ describe("organizations API", () => {
         );
         expect(deleteResponse.status).toBe(204);
 
-        const afterDelete = (
-            await (
-                await app.request(`/api/v3/organizations/${ORG_A}/access-rules`)
-            ).json()
-        ) as { items: Array<{ id: string }> };
+        const afterDelete = (await (
+            await app.request(`/api/v3/organizations/${ORG_A}/access-rules`)
+        ).json()) as { items: Array<{ id: string }> };
         expect(afterDelete.items.some((item) => item.id === created.id)).toBe(false);
     });
 
@@ -374,9 +367,7 @@ describe("organizations API", () => {
         const response = await app.request("/api/v3/openapi.json");
         expect(response.status).toBe(200);
 
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             openapi: string;
             components?: { securitySchemes?: { cookieAuth?: unknown } };
         };
@@ -389,9 +380,7 @@ describe("organizations API", () => {
         const response = await publicApp.request("/v3/openapi.json");
 
         expect(response.status).toBe(200);
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             openapi: string;
             paths: Record<string, unknown>;
         };

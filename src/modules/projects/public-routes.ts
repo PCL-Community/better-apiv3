@@ -87,21 +87,17 @@ export function createProjectPublicRoutes() {
                 defaultLocale: row.project.defaultLocale,
                 supportedLocales: row.project.supportedLocales,
             },
-            channels: channels.map((channel) => (
-                {
-                    slug: channel.slug,
-                    name: channel.name,
-                }
-            )),
-            targets: targets.map((target) => (
-                {
-                    platform: target.platform,
-                    arch: target.arch,
-                    packageFormat: target.packageFormat,
-                    delivery: target.delivery,
-                    label: target.label,
-                }
-            )),
+            channels: channels.map((channel) => ({
+                slug: channel.slug,
+                name: channel.name,
+            })),
+            targets: targets.map((target) => ({
+                platform: target.platform,
+                arch: target.arch,
+                packageFormat: target.packageFormat,
+                delivery: target.delivery,
+                label: target.label,
+            })),
         };
 
         return c.json(payload, 200, {

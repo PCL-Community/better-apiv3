@@ -1,9 +1,9 @@
 # Automated channel publishing
 
-An administrator provisions the GitHub Apps and two
-independent [HSM signers](../../signer/README.md) once. A maintainer with an authorized device can
-then approve a release from **Releases**. Scheduled channels follow the same build and verification
-steps without an operator or GitHub Release.
+An administrator provisions the GitHub Apps and two independent
+[HSM signers](../../signer/README.md) once. A maintainer with an authorized device can then approve
+a release from **Releases**. Scheduled channels follow the same build and verification steps without
+an operator or GitHub Release.
 
 ## Server setup
 
@@ -98,29 +98,29 @@ file formats supported by the application.
 ```yaml
 version: 1
 build:
-  workflow: build.yml
-  reusableWorkflows: [ ]
-  followUps: [ notify.yml ]
-  versionFile: project.json
-  basePointer: /version/base
-  codePointer: /version/code
+    workflow: build.yml
+    reusableWorkflows: []
+    followUps: [notify.yml]
+    versionFile: project.json
+    basePointer: /version/base
+    codePointer: /version/code
 channels:
-  stable: stable
-  beta: beta
-  nightly: nightly
+    stable: stable
+    beta: beta
+    nightly: nightly
 platforms:
-  windows:
-    architectures: [ x64, arm64 ]
-    packages: [ portable, zip ]
-    direct: portable
-  linux:
-    architectures: [ x64, arm64 ]
-    packages: [ tar-gz, deb, rpm ]
-    direct: tar-gz
-  macos:
-    architectures: [ x64, arm64 ]
-    packages: [ macos-app, dmg ]
-    direct: macos-app
+    windows:
+        architectures: [x64, arm64]
+        packages: [portable, zip]
+        direct: portable
+    linux:
+        architectures: [x64, arm64]
+        packages: [tar-gz, deb, rpm]
+        direct: tar-gz
+    macos:
+        architectures: [x64, arm64]
+        packages: [macos-app, dmg]
+        direct: macos-app
 ```
 
 The example assumes a JSON file such as `{"version":{"base":"2.15.1","code":524}}`. Omit `followUps`
@@ -149,19 +149,18 @@ A retry leaves successful workflows and the published version in place. Reimport
 after changing workflow inputs. Use non-secret inputs only.
 
 For scheduled publication, open **Build and release** and enter a five-field cron expression and
-IANA time zone such as `17 3 * * *`
-and `Asia/Shanghai`. Configure the signers with the file and pointers declared above and the
-`nightly` suffix. Respect their minimum publication interval. The first nightly uses the source JSON
-at the protected commit. After a stable release the worker reuses its version and code, supplying
-the signed stable head and index to the signers for verification. A base of `1.2.3`, code `501` and
-commit starting with `abcdef123456` produce `1.2.3-nightly.abcdef123456` with code `501`. Treat the
-first 12 lowercase hex characters as text, including leading zeros. The signed index contains the
-full commit. The worker skips unchanged commits, rejects diverging history and never publishes a
-GitHub Release for a scheduled channel.
+IANA time zone such as `17 3 * * *` and `Asia/Shanghai`. Configure the signers with the file and
+pointers declared above and the `nightly` suffix. Respect their minimum publication interval. The
+first nightly uses the source JSON at the protected commit. After a stable release the worker reuses
+its version and code, supplying the signed stable head and index to the signers for verification. A
+base of `1.2.3`, code `501` and commit starting with `abcdef123456` produce
+`1.2.3-nightly.abcdef123456` with code `501`. Treat the first 12 lowercase hex characters as text,
+including leading zeros. The signed index contains the full commit. The worker skips unchanged
+commits, rejects diverging history and never publishes a GitHub Release for a scheduled channel.
 
 Under **Signing keys**, choose **Export policies** and a suitable expiry date. Check the channel
-identifiers and key fingerprints on both offline root devices. Follow
-the [delegation procedure](../../signer/README.md#delegate-a-channel) to produce the client trust
+identifiers and key fingerprints on both offline root devices. Follow the
+[delegation procedure](../../signer/README.md#delegate-a-channel) to produce the client trust
 bundle. Register its JSON and both independently verified root fingerprints under **Signing keys**.
 Provision the two signers and embed the initial trusted roots and delegation in the client build.
 Set matching lifetimes and renewal windows on all three hosts. Renew the delegation before expiry.
@@ -174,12 +173,9 @@ corresponding head and index. Cache the verified set together.
 
 The entry workflow must support `workflow_dispatch` with string inputs `plan_id`, `plan_sha256`,
 `expected_sha`, `channel`, `version`, `version_code` and `build_spec`. The last field is a JSON
-object with
-`attempt`, `targets`, `github`, `repositories` and `sparkle`. For a Sparkle release, use the
-assigned
-`macBuildNumber` as `CFBundleVersion` for every architecture, including Nightly. Each target has
-`platform`, `arch` and
-`packageFormat`. Set the workflow run name to
+object with `attempt`, `targets`, `github`, `repositories` and `sparkle`. For a Sparkle release, use
+the assigned `macBuildNumber` as `CFBundleVersion` for every architecture, including Nightly. Each
+target has `platform`, `arch` and `packageFormat`. Set the workflow run name to
 `apiv3-${{ inputs.plan_id }}-${{ fromJSON(inputs.build_spec).attempt }}` so the worker can recover a
 dispatch if the response is lost. Check the branch, protection status, commit and version before
 building. The worker and signers expect the first run attempt. Grant `id-token: write` only to the
@@ -205,8 +201,8 @@ body with its exact `Content-Length`. Construct a UTF-8 metadata object with the
 
 Set `publish` for GitHub attachments. Omit `target` for attachments without a direct update target.
 Each direct target must occur exactly once. Set `X-Artifact-Metadata` to unpadded Base64URL of the
-original metadata bytes. Request
-a [GitHub OIDC token](https://docs.github.com/en/actions/reference/security/oidc) with audience
+original metadata bytes. Request a
+[GitHub OIDC token](https://docs.github.com/en/actions/reference/security/oidc) with audience
 `apiv3:v1:{plan_id}:{plan_sha256}:{sha256(metadata bytes)}` and send it as a Bearer token. Send no
 browser cookies or Origin header. Keep the metadata identical on retries. A 503 response with
 `RUN_RECOVERY_PENDING` means the worker is confirming the workflow run ID. Retry with a fresh OIDC
@@ -219,9 +215,8 @@ RPM packages before calculating their digests. For a native Sparkle archive, inc
 ## Operations
 
 Open **Releases**, choose **Publish a new release**, select a channel and enter the version and
-localized release notes. Saving a draft does not allocate a version code. **Publish release**
-signs the proposal on the authorized browser. Wait for the release details page before closing the
-tab.
+localized release notes. Saving a draft does not allocate a version code. **Publish release** signs
+the proposal on the authorized browser. Wait for the release details page before closing the tab.
 
 The worker waits for required mirrors and includes verified mirror URLs in the update index.
 Register every enabled mirror prefix on each signer. Each signer verifies the build identity,

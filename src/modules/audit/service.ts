@@ -4,7 +4,7 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
 import { decodeCursor, encodeCursor } from "@/lib/cursor";
 import { requireOrganizationRole } from "@/modules/access/service";
-import { and, desc, eq, gte, lt, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AuditLogListDto, AuditLogQueryInput } from "./schemas";
@@ -75,12 +75,8 @@ export async function listOrganizationAuditLogs(
         if (!decoded) {
             throw ApiError.badRequest("INVALID_CURSOR", "游标无效");
         }
-        const cursorDate = new Date(decoded.createdAt);
         conditions.push(
-            or(
-                lt(auditLogs.createdAt, cursorDate),
-                and(eq(auditLogs.createdAt, cursorDate), lt(auditLogs.id, decoded.id)),
-            )!,
+            sql`(${auditLogs.createdAt}, ${auditLogs.id}) < (${decoded.createdAt}::timestamptz, ${decoded.id}::uuid)`,
         );
     }
 
@@ -88,6 +84,7 @@ export async function listOrganizationAuditLogs(
     const rows = await db
         .select({
             log: auditLogs,
+            cursorTime: sql<string>`to_char(${auditLogs.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
             actorName: user.name,
             actorEmail: user.email,
         })
@@ -98,33 +95,29 @@ export async function listOrganizationAuditLogs(
         .limit(limit + 1);
 
     const hasMore = rows.length > limit;
-    const page = hasMore
-        ? rows.slice(0, limit)
-        : rows;
+    const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page.at(-1);
 
     return {
-        items: page.map((row) => (
-            {
-                id: row.log.id,
-                organizationId: row.log.organizationId,
-                actorUserId: row.log.actorUserId,
-                actorName: row.actorName ?? null,
-                actorEmail: row.actorEmail ?? null,
-                action: row.log.action,
-                targetType: row.log.targetType,
-                targetId: row.log.targetId,
-                metadata: row.log.metadata,
-                requestId: row.log.requestId,
-                createdAt: row.log.createdAt.toISOString(),
-            }
-        )),
+        items: page.map((row) => ({
+            id: row.log.id,
+            organizationId: row.log.organizationId,
+            actorUserId: row.log.actorUserId,
+            actorName: row.actorName ?? null,
+            actorEmail: row.actorEmail ?? null,
+            action: row.log.action,
+            targetType: row.log.targetType,
+            targetId: row.log.targetId,
+            metadata: row.log.metadata,
+            requestId: row.log.requestId,
+            createdAt: row.log.createdAt.toISOString(),
+        })),
         nextCursor:
             hasMore && last
                 ? encodeCursor({
-                    createdAt: last.log.createdAt.toISOString(),
-                    id: last.log.id,
-                })
+                      createdAt: last.cursorTime,
+                      id: last.log.id,
+                  })
                 : null,
     };
 }

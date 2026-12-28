@@ -3,17 +3,11 @@ function hasPgCode(error: unknown, code: string): boolean {
         return false;
     }
 
-    if ("code" in error && (
-        error as { code?: unknown }
-    ).code === code) {
+    if ("code" in error && (error as { code?: unknown }).code === code) {
         return true;
     }
 
-    return "cause" in error
-        ? hasPgCode((
-            error as { cause?: unknown }
-        ).cause, code)
-        : false;
+    return "cause" in error ? hasPgCode((error as { cause?: unknown }).cause, code) : false;
 }
 
 export function isUniqueViolation(error: unknown): boolean {

@@ -1,6 +1,6 @@
-import {check, sleep} from "k6";
+import { check, sleep } from "k6";
 import http from "k6/http";
-import {Counter} from "k6/metrics";
+import { Counter } from "k6/metrics";
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:3000";
 const SESSION_COOKIE = __ENV.SESSION_COOKIE || "";
@@ -39,24 +39,21 @@ export const options = {
 };
 
 function authHeaders() {
-    return {Accept: "application/json", Cookie: SESSION_COOKIE};
+    return { Accept: "application/json", Cookie: SESSION_COOKIE };
 }
 
 export function adminReads() {
-    const auditRes = http.get(
-        `${BASE_URL}/api/v3/organizations/${ORG_ID}/audit-logs?limit=25`,
-        {
-            headers: authHeaders(),
-            tags: {endpoint: "admin_audit"},
-        },
-    );
+    const auditRes = http.get(`${BASE_URL}/api/v3/organizations/${ORG_ID}/audit-logs?limit=25`, {
+        headers: authHeaders(),
+        tags: { endpoint: "admin_audit" },
+    });
     check(auditRes, {
         "audit logs 200": (r) => r.status === 200,
     });
 
     const jobRes = http.get(JOB_URL, {
         headers: authHeaders(),
-        tags: {endpoint: "admin_jobs"},
+        tags: { endpoint: "admin_jobs" },
     });
     check(jobRes, {
         "job detail 200": (r) => r.status === 200 && r.json("id") === JOB_ID,
@@ -67,27 +64,20 @@ export function adminReads() {
 
 export function sseProbe() {
     // Open SSE stream with a bounded timeout to verify concurrent slot accounting & cleanup
-    const res = http.get(
-        `${JOB_URL}/events`,
-        {
-            headers: {
-                ...authHeaders(),
-                Accept: "text/event-stream",
-            },
-            timeout: "5s",
-            responseCallback: http.expectedStatuses(200, 429),
-            tags: {endpoint: "admin_sse"},
+    const res = http.get(`${JOB_URL}/events`, {
+        headers: {
+            ...authHeaders(),
+            Accept: "text/event-stream",
         },
-    );
+        timeout: "5s",
+        responseCallback: http.expectedStatuses(200, 429),
+        tags: { endpoint: "admin_sse" },
+    });
     const snapshot = res.status === 200 && res.body.includes("event: snapshot");
-    snapshots.add(snapshot
-        ? 1
-        : 0);
+    snapshots.add(snapshot ? 1 : 0);
     check(res, {
         "sse returns 200 or 429 (cap enforced)": (r) =>
-            snapshot || (
-                         r.status === 429 && r.json("code") === "RATE_LIMITED"
-                     ),
+            snapshot || (r.status === 429 && r.json("code") === "RATE_LIMITED"),
     });
     sleep(1);
 }

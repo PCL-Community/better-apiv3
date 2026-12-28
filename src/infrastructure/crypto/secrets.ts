@@ -26,7 +26,8 @@ export function encryptSecret(plaintext: string): string {
     const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
     return `${PREFIX}${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString(
-        "base64url")}`;
+        "base64url",
+    )}`;
 }
 
 export function decryptSecret(ciphertext: string): string {
@@ -114,7 +115,9 @@ export function resolveMirrorCredentials(input: {
     if (!input.credentialsEncrypted) {
         return { username: "", password: "" };
     }
-    const parsed = JSON.parse(decryptSecret(input.credentialsEncrypted)) as Partial<MirrorCredentials>;
+    const parsed = JSON.parse(
+        decryptSecret(input.credentialsEncrypted),
+    ) as Partial<MirrorCredentials>;
     return {
         username: parsed.username ?? "",
         password: parsed.password ?? "",

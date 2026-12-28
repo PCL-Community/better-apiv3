@@ -47,8 +47,12 @@ function validateMirror(kind: string, endpoint: string | null, publicBaseUrl: st
         throw ApiError.badRequest("MIRROR_URL_INVALID", "public_base_url 格式不合法");
     }
     assertSafeHostnameSyntax(parsedPublic.hostname);
-    if (parsedPublic.username || parsedPublic.password || parsedPublic.search
-        || parsedPublic.hash) {
+    if (
+        parsedPublic.username
+        || parsedPublic.password
+        || parsedPublic.search
+        || parsedPublic.hash
+    ) {
         throw ApiError.badRequest("MIRROR_URL_INVALID", "公开地址不可包含凭据、查询参数或片段");
     }
     if (kind === "http" && endpoint) {
@@ -60,7 +64,7 @@ function validateMirror(kind: string, endpoint: string | null, publicBaseUrl: st
 
     if (kind === "ftp") {
         if (!endpoint) {
-            throw ApiError.badRequest("MIRROR_ENDPOINT_REQUIRED", "FTP 镜像必须提供 endpoint");
+            throw ApiError.badRequest("MIRROR_ENDPOINT_REQUIRED", "请填写 FTPS 或 SFTP 同步地址");
         }
         if (!endpoint.startsWith("ftps://") && !endpoint.startsWith("sftp://")) {
             throw ApiError.badRequest("MIRROR_ENDPOINT_INSECURE", "只允许 ftps:// 或 sftp://");
@@ -85,25 +89,33 @@ export async function probeHttpMirror(
     validateMirror("http", null, url);
     const target = new URL(url);
     try {
-        const addresses = await lookup(target.hostname.replace(/^\[|\]$/g, ""), { all: true });
-        if (!addresses.length || addresses.some(row => isBlockedIpAddress(row.address))) {
+        const addresses = await lookup(target.hostname.replace(/^\[|]$/g, ""), { all: true });
+        if (!addresses.length || addresses.some((row) => isBlockedIpAddress(row.address))) {
             throw ApiError.badRequest("MIRROR_HOST_BLOCKED", "只支持公网地址");
         }
         return await new Promise<number>((resolve, reject) => {
-            const req = request(target, {
-                method: "HEAD", agent: false, signal: AbortSignal.timeout(5000),
-                family: addresses[0]!.family,
-                lookup: (_host, _options, callback) =>
-                    callback(null, addresses[0]!.address, addresses[0]!.family),
-            }, response => {
-                response.resume();
-                resolve(response.statusCode!);
-            });
+            const req = request(
+                target,
+                {
+                    method: "HEAD",
+                    agent: false,
+                    signal: AbortSignal.timeout(5000),
+                    family: addresses[0]!.family,
+                    lookup: (_host, _options, callback) =>
+                        callback(null, addresses[0]!.address, addresses[0]!.family),
+                },
+                (response) => {
+                    response.resume();
+                    resolve(response.statusCode!);
+                },
+            );
             req.on("error", reject);
             req.end();
         });
     } catch (error) {
-        if (error instanceof ApiError) {throw error;}
+        if (error instanceof ApiError) {
+            throw error;
+        }
         throw ApiError.unavailable(
             "MIRROR_PROBE_FAILED",
             "无法连接镜像，请核对公开地址和 HTTPS 证书",
@@ -119,9 +131,9 @@ function endpointTargetChanged(previous: string | null, next: string): boolean {
         const prevUrl = new URL(previous);
         const nextUrl = new URL(next);
         return (
-            prevUrl.protocol !== nextUrl.protocol ||
-            prevUrl.hostname.toLowerCase() !== nextUrl.hostname.toLowerCase() ||
-            prevUrl.port !== nextUrl.port
+            prevUrl.protocol !== nextUrl.protocol
+            || prevUrl.hostname.toLowerCase() !== nextUrl.hostname.toLowerCase()
+            || prevUrl.port !== nextUrl.port
         );
     } catch {
         return true;
@@ -139,11 +151,14 @@ export async function listStorageMirrors(
         .from(storageMirrors)
         .where(eq(storageMirrors.projectId, projectId))
         .orderBy(storageMirrors.priority, storageMirrors.createdAt);
-    const summaries = await getDb().select({
-        id: objectMirrorStates.mirrorId,
-        state: objectMirrorStates.state,
-        scheduled: sql<boolean>`${objectMirrorStates.nextRetryAt} is not null`,
-    }).from(objectMirrorStates).where(eq(objectMirrorStates.projectId, projectId))
+    const summaries = await getDb()
+        .select({
+            id: objectMirrorStates.mirrorId,
+            state: objectMirrorStates.state,
+            scheduled: sql<boolean>`${objectMirrorStates.nextRetryAt} is not null`,
+        })
+        .from(objectMirrorStates)
+        .where(eq(objectMirrorStates.projectId, projectId))
         .groupBy(
             objectMirrorStates.mirrorId,
             objectMirrorStates.state,
@@ -152,18 +167,14 @@ export async function listStorageMirrors(
     const states = new Map<string, Set<string>>();
     for (const { id, state, scheduled } of summaries) {
         const seen = states.get(id) ?? new Set<string>();
-        seen.add(state === "failed" && scheduled
-            ? "retrying"
-            : state);
+        seen.add(state === "failed" && scheduled ? "retrying" : state);
         states.set(id, seen);
     }
     const priority = ["failed", "retrying", "syncing", "pending", "cancelled", "ready"] as const;
-    return rows.map(row => (
-        {
-            ...toMirrorDto(row),
-            syncStatus: priority.find(status => states.get(row.id)?.has(status)) ?? "idle",
-        }
-    ));
+    return rows.map((row) => ({
+        ...toMirrorDto(row),
+        syncStatus: priority.find((status) => states.get(row.id)?.has(status)) ?? "idle",
+    }));
 }
 
 export async function createStorageMirror(
@@ -178,9 +189,7 @@ export async function createStorageMirror(
 
     const rawEndpoint = input.endpoint ?? null;
     validateMirror(input.kind, rawEndpoint, input.publicBaseUrl);
-    const split = rawEndpoint
-        ? splitMirrorEndpoint(rawEndpoint)
-        : null;
+    const split = rawEndpoint ? splitMirrorEndpoint(rawEndpoint) : null;
 
     try {
         const created = await db.transaction(async (tx) => {
@@ -191,12 +200,8 @@ export async function createStorageMirror(
                     projectId,
                     name: input.name,
                     kind: input.kind,
-                    endpoint: split
-                        ? split.sanitizedEndpoint
-                        : null,
-                    endpointCredentialsEncrypted: split
-                        ? split.credentialsEncrypted
-                        : null,
+                    endpoint: split ? split.sanitizedEndpoint : null,
+                    endpointCredentialsEncrypted: split ? split.credentialsEncrypted : null,
                     publicBaseUrl: input.publicBaseUrl.replace(/\/+$/, ""),
                     groupName: input.groupName,
                     priority: input.priority ?? 100,
@@ -252,22 +257,24 @@ export async function updateStorageMirror(
         throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");
     }
 
-    const nextEndpoint = input.endpoint === undefined
-        ? current.endpoint
-        : input.endpoint;
+    const nextEndpoint = input.endpoint === undefined ? current.endpoint : input.endpoint;
     const nextPublicBaseUrl = (
-        input.publicBaseUrl === undefined
-            ? current.publicBaseUrl
-            : input.publicBaseUrl
+        input.publicBaseUrl === undefined ? current.publicBaseUrl : input.publicBaseUrl
     ).replace(/\/+$/, "");
     validateMirror(current.kind, nextEndpoint, nextPublicBaseUrl);
 
     try {
         const updated = await db.transaction(async (tx) => {
-            const [locked] = await tx.select().from(storageMirrors).where(and(
-                eq(storageMirrors.id, mirrorId), eq(storageMirrors.projectId, projectId),
-            )).for("update");
-            if (!locked) {throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");}
+            const [locked] = await tx
+                .select()
+                .from(storageMirrors)
+                .where(
+                    and(eq(storageMirrors.id, mirrorId), eq(storageMirrors.projectId, projectId)),
+                )
+                .for("update");
+            if (!locked) {
+                throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");
+            }
             const patch: Partial<typeof storageMirrors.$inferInsert> = { updatedAt: new Date() };
             if (input.name !== undefined) {
                 patch.name = input.name;
@@ -306,29 +313,50 @@ export async function updateStorageMirror(
             const [mirror] = await tx
                 .update(storageMirrors)
                 .set(patch)
-                .where(and(
-                    eq(storageMirrors.projectId, projectId),
-                    eq(storageMirrors.id, mirrorId),
-                ))
+                .where(
+                    and(eq(storageMirrors.projectId, projectId), eq(storageMirrors.id, mirrorId)),
+                )
                 .returning();
 
             if (!mirror) {
                 throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在");
             }
 
-            if (!mirror.enabled) {
-                await tx.update(objectMirrorStates).set({
-                    state: "cancelled", nextRetryAt: null, errorCode: "MIRROR_DISABLED",
-                    verifiedAt: null, updatedAt: new Date(),
-                }).where(eq(objectMirrorStates.mirrorId, mirrorId));
-            } else if (locked.endpoint !== mirror.endpoint || locked.publicBaseUrl
-                       !== mirror.publicBaseUrl ||
-                       !locked.enabled) {
-                await tx.update(objectMirrorStates).set({
-                    state: "failed", attempts: 0, errorCode: "MIRROR_RECHECK_REQUIRED",
-                    verifiedAt: null, nextRetryAt: new Date(), remoteSha256: null,
-                    remoteSize: null, remotePath: null,
-                }).where(eq(objectMirrorStates.mirrorId, mirrorId));
+            if (mirror.enabled) {
+                if (
+                    locked.endpoint !== mirror.endpoint
+                    || locked.publicBaseUrl !== mirror.publicBaseUrl
+                    || !locked.enabled
+                ) {
+                    await tx
+                        .update(objectMirrorStates)
+                        .set({
+                            state: "failed",
+                            attempts: 0,
+                            errorCode: "MIRROR_RECHECK_REQUIRED",
+                            jobId: null,
+                            generation: null,
+                            verifiedAt: null,
+                            nextRetryAt: new Date(),
+                            remoteSha256: null,
+                            remoteSize: null,
+                            remotePath: null,
+                        })
+                        .where(eq(objectMirrorStates.mirrorId, mirrorId));
+                }
+            } else {
+                await tx
+                    .update(objectMirrorStates)
+                    .set({
+                        state: "cancelled",
+                        nextRetryAt: null,
+                        errorCode: "MIRROR_DISABLED",
+                        jobId: null,
+                        generation: null,
+                        verifiedAt: null,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(objectMirrorStates.mirrorId, mirrorId));
             }
 
             await recordAudit(tx, {

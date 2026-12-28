@@ -8,9 +8,7 @@ export function normalizeProjectLocale(input: string | null | undefined): string
     }
     try {
         const [canonical] = Intl.getCanonicalLocales(tag);
-        return canonical && canonical.length <= 35
-            ? canonical
-            : null;
+        return canonical && canonical.length <= 35 ? canonical : null;
     } catch {
         return null;
     }

@@ -60,7 +60,7 @@ export function createPublishingPublicRoutes() {
             vary: "Accept-Language",
         };
         if (stale) {
-            headers.warning = "110 - \"Response is Stale\"";
+            headers.warning = '110 - "Response is Stale"';
         }
         return c.json(notes, 200, headers);
     });

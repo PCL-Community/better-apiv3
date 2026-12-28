@@ -90,12 +90,12 @@ async function channelInfo(db: Reader, channelId: string, projectId?: string) {
         .from(channels)
         .innerJoin(projects, eq(projects.id, channels.projectId))
         .leftJoin(buildProfiles, eq(buildProfiles.projectId, channels.projectId))
-        .where(and(
-            eq(channels.id, channelId),
-            projectId
-                ? eq(channels.projectId, projectId)
-                : undefined,
-        ));
+        .where(
+            and(
+                eq(channels.id, channelId),
+                projectId ? eq(channels.projectId, projectId) : undefined,
+            ),
+        );
     if (!row) {
         throw missing();
     }
@@ -146,9 +146,7 @@ export async function cancelPlan(tx: Tx, projectId: string, id: string) {
         .update(releases)
         .set({ state: "failed", reserved: cancelled.reserved })
         .where(eq(releases.id, id));
-    return cancelled.reserved
-        ? []
-        : releaseBuildFiles(tx, projectId, id);
+    return cancelled.reserved ? [] : releaseBuildFiles(tx, projectId, id);
 }
 
 export async function hasChannelAutomation(channelId: string) {
@@ -180,12 +178,12 @@ export function channelSettings(projectId: string, channelId?: string) {
         .from(channels)
         .innerJoin(projects, eq(projects.id, channels.projectId))
         .leftJoin(configs, eq(configs.channelId, channels.id))
-        .where(and(
-            eq(channels.projectId, projectId),
-            channelId
-                ? eq(channels.id, channelId)
-                : undefined,
-        ))
+        .where(
+            and(
+                eq(channels.projectId, projectId),
+                channelId ? eq(channels.id, channelId) : undefined,
+            ),
+        )
         .orderBy(channels.slug);
 }
 
@@ -213,7 +211,9 @@ export function releasePlans(projectId: string, filter?: { channelId?: string; i
             pastRuns: plans.pastRuns,
             paused: configs.paused,
             githubPublishedAt: plans.githubPublishedAt,
-            followUps: sql<Omit<FollowUp, "inputs">[]>`coalesce((select jsonb_agg(item - 'inputs' order by ord)
+            followUps: sql<
+                Omit<FollowUp, "inputs">[]
+            >`coalesce((select jsonb_agg(item - 'inputs' order by ord)
                 from jsonb_array_elements(${plans.followUps}) with ordinality as task(item,ord)), '[]'::jsonb)`,
             followUpAt: plans.followUpAt,
             destinations: sql<
@@ -258,12 +258,8 @@ export function releasePlans(projectId: string, filter?: { channelId?: string; i
         .where(
             and(
                 eq(releases.projectId, projectId),
-                filter?.channelId
-                    ? eq(plans.channelId, filter.channelId)
-                    : undefined,
-                filter?.id
-                    ? eq(plans.id, filter.id)
-                    : undefined,
+                filter?.channelId ? eq(plans.channelId, filter.channelId) : undefined,
+                filter?.id ? eq(plans.id, filter.id) : undefined,
             ),
         )
         .orderBy(desc(plans.createdAt));
@@ -348,9 +344,7 @@ async function checkHistory(settings: AutomationSettings, previous: string, curr
             return;
         }
     } catch (error) {
-        if (!(
-            error instanceof GitHubError && error.status === 404
-        )) {
+        if (!(error instanceof GitHubError && error.status === 404)) {
             throw error;
         }
     }
@@ -362,23 +356,25 @@ async function checkHistory(settings: AutomationSettings, previous: string, curr
 
 function sourceVersion(settings: AutomationSettings) {
     const schedule = settings.schedule;
-    return schedule && [
-        schedule.versionFile,
-        schedule.basePointer,
-        schedule.codePointer,
-        schedule.suffix,
-    ];
+    return (
+        schedule && [
+            schedule.versionFile,
+            schedule.basePointer,
+            schedule.codePointer,
+            schedule.suffix,
+        ]
+    );
 }
 
 function changedSource(previous: AutomationSettings, input: AutomationSettings) {
     return (
-        previous.repositoryId !== input.repositoryId ||
-        previous.repository !== input.repository ||
-        previous.ref !== input.ref ||
-        previous.workflow !== input.workflow ||
-        !!previous.github !== !!input.github ||
-        !isDeepStrictEqual(sourceVersion(previous), sourceVersion(input)) ||
-        !isDeepStrictEqual(
+        previous.repositoryId !== input.repositoryId
+        || previous.repository !== input.repository
+        || previous.ref !== input.ref
+        || previous.workflow !== input.workflow
+        || !!previous.github !== !!input.github
+        || !isDeepStrictEqual(sourceVersion(previous), sourceVersion(input))
+        || !isDeepStrictEqual(
             previous.reusableWorkflows.toSorted(),
             input.reusableWorkflows.toSorted(),
         )
@@ -386,36 +382,40 @@ function changedSource(previous: AutomationSettings, input: AutomationSettings) 
 }
 
 function changedPolicy(previous: AutomationSettings, next: AutomationSettings) {
-    return changedSource(previous, next) ||
-           !isDeepStrictEqual(previous.targetIds.toSorted(), next.targetIds.toSorted()) ||
-           !isDeepStrictEqual(previous.approvalKeys.toSorted(), next.approvalKeys.toSorted()) ||
-           !isDeepStrictEqual(
-               (
-                   previous.repositories ?? []
-               ).toSorted(),
-               (
-                   next.repositories ?? []
-               ).toSorted(),
-           ) ||
-           previous.lifetimeHours !== next.lifetimeHours || previous.renewHours !== next.renewHours
-           ||
-           !!previous.sparkle !== !!next.sparkle || !!previous.mirrors !== !!next.mirrors;
+    return (
+        changedSource(previous, next)
+        || !isDeepStrictEqual(previous.targetIds.toSorted(), next.targetIds.toSorted())
+        || !isDeepStrictEqual(previous.approvalKeys.toSorted(), next.approvalKeys.toSorted())
+        || !isDeepStrictEqual(
+            (previous.repositories ?? []).toSorted(),
+            (next.repositories ?? []).toSorted(),
+        )
+        || previous.lifetimeHours !== next.lifetimeHours
+        || previous.renewHours !== next.renewHours
+        || !!previous.sparkle !== !!next.sparkle
+        || !!previous.mirrors !== !!next.mirrors
+    );
 }
 
 export function servingConfig(config: AutomationChannel) {
     const live = config.liveSettings;
-    if (!live || (
-        live.epoch === config.settings.epoch && live.policyVersion === config.settings.policyVersion
-    )) {
+    if (
+        !live
+        || (live.epoch === config.settings.epoch
+            && live.policyVersion === config.settings.policyVersion)
+    ) {
         return config;
     }
     return { ...config, settings: { ...live, enabled: config.settings.enabled } };
 }
 
 export function headDeadline(config: AutomationChannel) {
-    if (!config.signedHead) {return Number.POSITIVE_INFINITY;}
-    return Date.parse(JSON.parse(Buffer.from(config.signedHead.payload, "base64")
-        .toString()).expiresAt);
+    if (!config.signedHead) {
+        return Number.POSITIVE_INFINITY;
+    }
+    return Date.parse(
+        JSON.parse(Buffer.from(config.signedHead.payload, "base64").toString()).expiresAt,
+    );
 }
 
 export function headExpired(config: AutomationChannel) {
@@ -440,9 +440,10 @@ export async function configure(
             .from(configs)
             .innerJoin(channels, eq(channels.id, configs.channelId))
             .where(and(eq(configs.channelId, channelId), eq(channels.projectId, projectId)));
-        if (prior?.lastCommit && (
-            changedSource(prior.settings, input) || !prior.settings.enabled
-        )) {
+        if (
+            prior?.lastCommit
+            && (changedSource(prior.settings, input) || !prior.settings.enabled)
+        ) {
             const { profile, channel } = await channelInfo(getDb(), channelId, projectId);
             if (!profile) {
                 throw ApiError.conflict("BUILD_SOURCE_REQUIRED", "请先关联代码仓库");
@@ -454,7 +455,8 @@ export async function configure(
     }
     const pending = await getDb().transaction(async (tx) => {
         let removed: { id: string }[] = [];
-        await tx.select({ id: projects.id })
+        await tx
+            .select({ id: projects.id })
             .from(projects)
             .where(eq(projects.id, projectId))
             .for("update");
@@ -470,15 +472,9 @@ export async function configure(
         }
         const targets = await targetsFor(tx, projectId, input);
         if (
-            input.enabled &&
-            (
-                (
-                    input.repositories?.length && !targets.some((t) => t.platform === "linux")
-                ) ||
-                (
-                    input.sparkle && !targets.some((t) => t.platform === "macos")
-                )
-            )
+            input.enabled
+            && ((input.repositories?.length && !targets.some((t) => t.platform === "linux"))
+                || (input.sparkle && !targets.some((t) => t.platform === "macos")))
         ) {
             throw conflict("分发设置缺少对应平台的更新目标");
         }
@@ -494,36 +490,39 @@ export async function configure(
         if (
             others.some(
                 (c) =>
-                    c.id !== channelId &&
-                    [c.settings, c.live].some(s => s && (
-                        s.keys.some((k) => input.keys.some((p) => p.keyid === k.keyid)) ||
-                        s.signerTokenHashes.some((h) => input.signerTokenHashes.includes(h))
-                    )),
+                    c.id !== channelId
+                    && [c.settings, c.live].some(
+                        (s) =>
+                            s
+                            && (s.keys.some((k) => input.keys.some((p) => p.keyid === k.keyid))
+                                || s.signerTokenHashes.some((h) =>
+                                    input.signerTokenHashes.includes(h),
+                                )),
+                    ),
             )
         ) {
             throw conflict("不同频道不能共用签名密钥或签名端令牌");
         }
-        const [old] = await tx.select()
+        const [old] = await tx
+            .select()
             .from(configs)
             .where(eq(configs.channelId, channelId))
             .for("update");
         if (old) {
             if (
-                old.lastCommit &&
-                input.enabled &&
-                input.schedule &&
-                (
-                    changedSource(old.settings, input) || !old.settings.enabled
-                ) &&
-                verifiedCommit !== old.lastCommit
+                old.lastCommit
+                && input.enabled
+                && input.schedule
+                && (changedSource(old.settings, input) || !old.settings.enabled)
+                && verifiedCommit !== old.lastCommit
             ) {
                 throw conflict("已发布版本发生变化，请刷新后重试");
             }
             if (
-                old.lastCommit &&
-                changedPolicy(old.settings, input) &&
-                input.epoch === old.settings.epoch &&
-                input.policyVersion <= old.settings.policyVersion
+                old.lastCommit
+                && changedPolicy(old.settings, input)
+                && input.epoch === old.settings.epoch
+                && input.policyVersion <= old.settings.policyVersion
             ) {
                 throw ApiError.conflict(
                     "BUILD_POLICY_UPDATE",
@@ -542,12 +541,10 @@ export async function configure(
                 throw conflict("发布期间不能修改频道配置");
             }
             if (
-                input.policyVersion < old.settings.policyVersion ||
-                input.epoch < old.settings.epoch ||
-                (
-                    input.epoch === old.settings.epoch &&
-                    input.keys.some((k) => !old.settings.keys.some((p) => p.keyid === k.keyid))
-                )
+                input.policyVersion < old.settings.policyVersion
+                || input.epoch < old.settings.epoch
+                || (input.epoch === old.settings.epoch
+                    && input.keys.some((k) => !old.settings.keys.some((p) => p.keyid === k.keyid)))
             ) {
                 throw conflict("更换密钥须提高密钥代次，不得回退策略版本");
             }
@@ -555,14 +552,14 @@ export async function configure(
                 .update(configs)
                 .set({
                     settings: input,
-                    liveSettings: old.currentId && old.liveSettings?.epoch === input.epoch &&
-                                  old.liveSettings.policyVersion === input.policyVersion
-                        ? input
-                        : old.liveSettings,
+                    liveSettings:
+                        old.currentId
+                        && old.liveSettings?.epoch === input.epoch
+                        && old.liveSettings.policyVersion === input.policyVersion
+                            ? input
+                            : old.liveSettings,
                     nextCheck: check,
-                    lastError: headExpired(old)
-                        ? "HEAD_EXPIRED"
-                        : null,
+                    lastError: headExpired(old) ? "HEAD_EXPIRED" : null,
                     updatedAt: new Date(),
                     revision: old.revision + 1,
                 })
@@ -617,14 +614,13 @@ async function expectedFields(db: Reader, config: AutomationChannel, projectId?:
         throw ApiError.conflict("BUILD_SOURCE_REQUIRED", "请先关联代码仓库");
     }
     checkProfile(profile, info.channel, settings);
-    const targets = (
-        await targetsFor(db, info.projectId, settings)
-    ).map(
-        ({ platform, arch, packageFormat }) => targetSchema.parse({
-            platform,
-            arch,
-            packageFormat,
-        }),
+    const targets = (await targetsFor(db, info.projectId, settings)).map(
+        ({ platform, arch, packageFormat }) =>
+            targetSchema.parse({
+                platform,
+                arch,
+                packageFormat,
+            }),
     );
     return {
         ...info,
@@ -636,9 +632,7 @@ async function expectedFields(db: Reader, config: AutomationChannel, projectId?:
         policyVersion: settings.policyVersion,
         epoch: settings.epoch,
         publishGithub: !!settings.github,
-        mode: settings.schedule
-            ? "scheduled"
-            : "manual",
+        mode: settings.schedule ? "scheduled" : "manual",
         targets,
         repositories: settings.repositories,
         sparkle: settings.sparkle,
@@ -665,14 +659,22 @@ function validateVersion(settings: AutomationSettings, version: string) {
 }
 
 export async function activationPending(db: Reader, config: AutomationChannel) {
-    const [plan] = await db.select({ id: plans.id }).from(plans).where(and(
-        eq(plans.channelId, config.channelId), eq(plans.revision, config.revision),
-        eq(plans.state, "failed"), isNull(plans.publishedAt),
-        sql`${plans.preparation} is not null and jsonb_array_length(${plans.signatures}) = 2
+    const [plan] = await db
+        .select({ id: plans.id })
+        .from(plans)
+        .where(
+            and(
+                eq(plans.channelId, config.channelId),
+                eq(plans.revision, config.revision),
+                eq(plans.state, "failed"),
+                isNull(plans.publishedAt),
+                sql`${plans.preparation} is not null and jsonb_array_length(${plans.signatures}) = 2
             and ${plans.head}::jsonb->>'operation' = 'publish'
             and (${plans.head}::jsonb->>'sequence')::int = ${config.sequence}
             and (${plans.head}::jsonb->>'expiresAt')::timestamptz > now()`,
-    )).limit(1);
+            ),
+        )
+        .limit(1);
     return !!plan;
 }
 
@@ -680,15 +682,20 @@ export async function requireActiveBaseline(
     db: Pick<Database, "select" | "selectDistinctOn">,
     a: Approval,
 ) {
-    if (!a.baselineRelease) {return;}
-    const [stable] = await db.select()
+    if (!a.baselineRelease) {
+        return;
+    }
+    const [stable] = await db
+        .select()
         .from(configs)
         .where(eq(configs.currentId, a.baselineRelease));
     const delegation = await currentDelegation(db, a.projectId, a.channelId);
-    if (!stable?.signedHead || stable.paused || headExpired(stable) ||
-        (
-            delegation && stable.delegationSha !== delegation.digest
-        )) {
+    if (
+        !stable?.signedHead
+        || stable.paused
+        || headExpired(stable)
+        || (delegation && stable.delegationSha !== delegation.digest)
+    ) {
         throw ApiError.conflict("BASELINE_ROTATING", "正式版授权正在切换，生效后会自动重试");
     }
 }
@@ -709,23 +716,21 @@ export async function propose(
     if (draft) {
         validateVersion(config.settings, draft.version);
         if (config.settings.repositories?.length && config.currentId) {
-            const [previous] = await db.select({ version: releases.version }).from(releases)
+            const [previous] = await db
+                .select({ version: releases.version })
+                .from(releases)
                 .where(eq(releases.id, config.currentId));
             if (previous) {
-                const parse = (version: string) => /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(
-                    version)
-                    ?.slice(1)
-                    .map(v => v === undefined
-                        ? Infinity
-                        : Number(v));
+                const parse = (version: string) =>
+                    /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/
+                        .exec(version)
+                        ?.slice(1)
+                        .map((v) => (v === undefined ? Infinity : Number(v)));
                 const before = parse(previous.version);
                 const after = parse(draft.version);
-                const change = before && after
-                    ? after.findIndex((value, i) => before[i] !== value)
-                    : -1;
-                if (before && after && (
-                    change < 0 || after[change]! < before[change]!
-                )) {
+                const change =
+                    before && after ? after.findIndex((value, i) => before[i] !== value) : -1;
+                if (before && after && (change < 0 || after[change]! < before[change]!)) {
                     throw ApiError.conflict(
                         "REPOSITORY_VERSION_ORDER",
                         "启用软件源的频道必须递增版本号，请将回退内容打包为更高版本",
@@ -735,11 +740,10 @@ export async function propose(
         }
     }
     const commit = await getHead(config.settings);
-    if (draft && (
-        (
-            draft.commit && draft.commit !== commit
-        ) || !!draft.id !== !!draft.draftRevision
-    )) {
+    if (
+        draft
+        && ((draft.commit && draft.commit !== commit) || !!draft.id !== !!draft.draftRevision)
+    ) {
         throw conflict("构建来源或草稿已变更，请刷新后重试");
     }
     if (schedule && config.lastCommit) {
@@ -777,43 +781,41 @@ export async function propose(
             .orderBy(desc(releases.versionCode))
             .limit(1);
         if (
-            stable &&
-            (
-                stable.paused ||
-                !stable.signedHead ||
-                Date.parse(
-                    JSON.parse(Buffer.from(stable.signedHead.payload, "base64")
-                        .toString()).expiresAt,
-                ) <= Date.now()
-            )
+            stable
+            && (stable.paused
+                || !stable.signedHead
+                || Date.parse(
+                    JSON.parse(Buffer.from(stable.signedHead.payload, "base64").toString())
+                        .expiresAt,
+                ) <= Date.now())
         ) {
             throw conflict("当前正式版已暂停或签名失效，无法作为定时构建的版本基准");
         }
         if (stable && delegation && stable.delegationSha !== delegation.digest) {
             throw ApiError.conflict("BASELINE_ROTATING", "正式版授权正在切换，生效后会自动重试");
         }
-        const source = stable ?? (
-            await getSourceVersion(config.settings, commit, schedule)
-        );
+        const source = stable ?? (await getSourceVersion(config.settings, commit, schedule));
         baselineRelease = stable?.id;
-        (
-            { version, versionCode } = scheduledVersion(source, schedule.suffix, commit)
-        );
+        ({ version, versionCode } = scheduledVersion(source, schedule.suffix, commit));
     } else {
         version = draft!.version;
-        versionCode =
-            await manualVersionCode(db, fields.projectId, baselineCode, draft!.versionCode);
+        versionCode = await manualVersionCode(
+            db,
+            fields.projectId,
+            baselineCode,
+            draft!.versionCode,
+        );
     }
     const now = Date.now();
     const [counter] = fields.sparkle
-        ? await db.select().from(platformCounters)
-            .where(eq(platformCounters.projectId, fields.projectId))
+        ? await db
+              .select()
+              .from(platformCounters)
+              .where(eq(platformCounters.projectId, fields.projectId))
         : [];
     const data = approvalSchema.parse({
         macBuildNumber: fields.sparkle
-            ? (
-                  counter?.macBuild ?? Math.max(10000, baselineCode)
-              ) + 1
+            ? (counter?.macBuild ?? Math.max(10000, baselineCode)) + 1
             : undefined,
         id: draft?.id ?? crypto.randomUUID(),
         draftRevision: draft?.draftRevision,
@@ -842,23 +844,22 @@ export async function enqueue(
     request:
         | { projectId: string; userId: string; approvalKey: string; approvalSig: string }
         | {
-        revision: number;
-    },
+              revision: number;
+          },
 ) {
-    const manual = "userId" in request
-        ? request
-        : undefined;
+    const manual = "userId" in request ? request : undefined;
     const a = parseApproval(approval);
     if (
-        JSON.stringify(a) !== approval ||
-        a.channelId !== channelId ||
-        Date.parse(a.issuedAt) > Date.now() + 30000 ||
-        Date.parse(a.issuedAt) < Date.now() - 300_000 ||
-        Date.parse(a.expiresAt) !== Date.parse(a.issuedAt) + 2 * HOUR
+        JSON.stringify(a) !== approval
+        || a.channelId !== channelId
+        || Date.parse(a.issuedAt) > Date.now() + 30000
+        || Date.parse(a.issuedAt) < Date.now() - 300_000
+        || Date.parse(a.expiresAt) !== Date.parse(a.issuedAt) + 2 * HOUR
     ) {
         throw conflict("授权内容或时间不符");
     }
-    return getDb().transaction(async (tx) => {
+    const pending: { id: string }[] = [];
+    const result = await getDb().transaction(async (tx) => {
         const [project] = await tx
             .select({ defaultLocale: projects.defaultLocale, locales: projects.supportedLocales })
             .from(projects)
@@ -877,27 +878,19 @@ export async function enqueue(
         }
         const { baselineCode, ...fields } = await expectedFields(tx, config, manual?.projectId);
         if (
-            !!config.settings.schedule === !!manual ||
-            (
-                "revision" in request && request.revision !== config.revision
-            ) ||
-            JSON.stringify(approvalSchema.parse({ ...a, ...fields })) !== approval
+            !!config.settings.schedule === !!manual
+            || ("revision" in request && request.revision !== config.revision)
+            || JSON.stringify(approvalSchema.parse({ ...a, ...fields })) !== approval
         ) {
             throw conflict("计划与频道授权不符");
         }
         if (manual) {
             validateVersion(config.settings, a.version);
             if (
-                a.baselineRelease ||
-                (
-                    a.translations &&
-                    (
-                        (
-                            a.translations[project.defaultLocale] ?? ""
-                        ) !== a.changes ||
-                        Object.keys(a.translations).some((l) => !project.locales.includes(l))
-                    )
-                )
+                a.baselineRelease
+                || (a.translations
+                    && ((a.translations[project.defaultLocale] ?? "") !== a.changes
+                        || Object.keys(a.translations).some((l) => !project.locales.includes(l))))
             ) {
                 throw conflict("请检查发布语言和默认说明");
             }
@@ -912,25 +905,31 @@ export async function enqueue(
         if (duplicate?.approval === approval) {
             return a.id;
         }
-        if (!manual && await activationPending(tx, config)) {return null;}
+        if (!manual && (await activationPending(tx, config))) {
+            return null;
+        }
         if (a.baselineRelease) {
             await requireActiveBaseline(tx, a);
         }
         if (fields.sparkle) {
-            const [counter] = await tx.select().from(platformCounters)
+            const [counter] = await tx
+                .select()
+                .from(platformCounters)
                 .where(eq(platformCounters.projectId, a.projectId));
-            const macBuild = (
-                                 counter?.macBuild ?? Math.max(10000, baselineCode)
-                             ) + 1;
-            if (a.macBuildNumber !== macBuild) {throw conflict("构建号已变化，请重新发布");}
-            await tx.insert(platformCounters).values({ projectId: a.projectId, macBuild })
+            const macBuild = (counter?.macBuild ?? Math.max(10000, baselineCode)) + 1;
+            if (a.macBuildNumber !== macBuild) {
+                throw conflict("构建号已变化，请重新发布");
+            }
+            await tx
+                .insert(platformCounters)
+                .values({ projectId: a.projectId, macBuild })
                 .onConflictDoUpdate({ target: platformCounters.projectId, set: { macBuild } });
         } else if (a.macBuildNumber !== undefined) {
             throw conflict("未启用原生更新");
         }
         if (
-            !manual &&
-            (
+            !manual
+            && (
                 await tx
                     .select()
                     .from(plans)
@@ -960,25 +959,34 @@ export async function enqueue(
             if (!consumed.length) {
                 throw staleDraft();
             }
-        } else if ((
-            await tx.select().from(releaseDrafts).where(eq(releaseDrafts.id, a.id))
-        ).length) {
+        } else if (
+            (await tx.select().from(releaseDrafts).where(eq(releaseDrafts.id, a.id))).length
+        ) {
             throw staleDraft();
         }
         if (manual) {
-            await tx
-                .update(releases)
-                .set({ reserved: false })
+            const expired = await tx
+                .select({ id: plans.id })
+                .from(plans)
+                .innerJoin(releases, eq(plans.id, releases.id))
                 .where(
                     and(
                         eq(releases.projectId, a.projectId),
                         eq(releases.version, a.version),
                         eq(releases.state, "failed"),
-                        sql`exists (select 1 from ${plans} where ${plans.id}=${releases.id} and ${plans.publishedAt} is null
-                    and ${plans.preparation} is null and jsonb_array_length(${plans.signatures})=0
-                    and (${plans.approval}::jsonb->>'expiresAt')::timestamptz <= now())`,
+                        eq(releases.reserved, true),
+                        eq(plans.state, "failed"),
+                        isNull(plans.publishedAt),
+                        isNull(plans.preparation),
+                        sql`jsonb_array_length(${plans.signatures}) = 0`,
+                        sql`(${plans.approval}::jsonb->>'expiresAt')::timestamptz <= now()`,
                     ),
-                );
+                )
+                .for("update");
+            for (const { id } of expired) {
+                await tx.update(releases).set({ reserved: false }).where(eq(releases.id, id));
+                pending.push(...(await releaseBuildFiles(tx, a.projectId, id)));
+            }
         }
         const inserted = await tx
             .insert(releases)
@@ -988,9 +996,7 @@ export async function enqueue(
                 projectId: a.projectId,
                 state: "processing",
                 versionCode: a.versionCode,
-                versionCommit: manual
-                    ? null
-                    : a.commit,
+                versionCommit: manual ? null : a.commit,
                 version: a.version,
                 notes: a.changes,
                 createdBy: manual?.userId,
@@ -1000,20 +1006,17 @@ export async function enqueue(
         if (!inserted.length) {
             throw conflict("版本或版本码已存在");
         }
-        const notes = Object.entries(a.translations ?? { [project.defaultLocale]: a.changes })
-            .filter(
-                ([, v]) => v.trim(),
-            );
+        const notes = Object.entries(
+            a.translations ?? { [project.defaultLocale]: a.changes },
+        ).filter(([, v]) => v.trim());
         if (notes.length) {
             await tx.insert(releaseNotes).values(
-                notes.map(([locale, notesMarkdown]) => (
-                    {
-                        releaseId: a.id,
-                        locale,
-                        notesMarkdown,
-                        updatedBy: manual?.userId,
-                    }
-                )),
+                notes.map(([locale, notesMarkdown]) => ({
+                    releaseId: a.id,
+                    locale,
+                    notesMarkdown,
+                    updatedBy: manual?.userId,
+                })),
             );
         }
         await tx.insert(plans).values({
@@ -1025,9 +1028,7 @@ export async function enqueue(
             approvedBy: manual?.userId,
             approvalKey: manual?.approvalKey,
             approvalSig: manual?.approvalSig,
-            scheduledCommit: manual
-                ? null
-                : a.commit,
+            scheduledCommit: manual ? null : a.commit,
         });
         await recordAudit(tx, {
             organizationId: a.orgId,
@@ -1039,6 +1040,8 @@ export async function enqueue(
         });
         return a.id;
     });
+    await cleanupPendingObjects(pending);
+    return result;
 }
 
 export function headBytes(plan: AutomationPlan, config: AutomationChannel, at: number) {
@@ -1055,11 +1058,10 @@ export function headBytes(plan: AutomationPlan, config: AutomationChannel, at: n
             ? config.paused
                 ? "pause"
                 : "renew"
-            : !plan.preparation && (
-                a.publishGithub || a.repositories?.length || a.sparkle || a.mirrors
-            )
-                ? "prepare"
-                : "publish",
+            : !plan.preparation
+                && (a.publishGithub || a.repositories?.length || a.sparkle || a.mirrors)
+              ? "prepare"
+              : "publish",
         releaseId: plan.id,
         authorizationSha256: sha256(plan.approval),
         issuedAt: new Date(at).toISOString(),

@@ -155,8 +155,9 @@ export const sparklePublications = pgTable(
         targetId: uuid("target_id")
             .notNull()
             .references(() => projectTargets.id, { onDelete: "no action" }),
-        releaseId: uuid("release_id")
-            .references(() => automationPlans.id, { onDelete: "set null" }),
+        releaseId: uuid("release_id").references(() => automationPlans.id, {
+            onDelete: "set null",
+        }),
         kind: publicationKind("kind").default("release").notNull(),
         deploymentSequence: integer("deployment_sequence").notNull(),
         publicationSequence: integer("publication_sequence").notNull(),
@@ -205,8 +206,11 @@ export const sparklePublications = pgTable(
             sql`${table.publicationSequence}
             > 0`,
         ),
-        check("sparkle_publications_sha256", sql`${table.sha256}
-        ~ '^[0-9a-f]{64}$'`),
+        check(
+            "sparkle_publications_sha256",
+            sql`${table.sha256}
+        ~ '^[0-9a-f]{64}$'`,
+        ),
     ],
 );
 
@@ -236,10 +240,16 @@ export const sparkleSignatures = pgTable(
             foreignColumns: [projects.organizationId, projects.id],
             name: "sparkle_signatures_project_fk",
         }).onDelete("cascade"),
-        check("sparkle_signatures_scheme", sql`${table.scheme}
-        IN ('ml-dsa-87', 'rsa-4096')`),
-        check("sparkle_signatures_key_id_format", sql`${table.keyId}
-        ~ '^[0-9a-f]{64}$'`),
+        check(
+            "sparkle_signatures_scheme",
+            sql`${table.scheme}
+        IN ('ml-dsa-87', 'rsa-4096')`,
+        ),
+        check(
+            "sparkle_signatures_key_id_format",
+            sql`${table.keyId}
+        ~ '^[0-9a-f]{64}$'`,
+        ),
     ],
 );
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-const {readFileSync, writeFileSync} = require("node:fs");
-const {createHash} = require("node:crypto");
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 
 function parsePackets(bytes) {
     const packets = [];
@@ -8,40 +8,13 @@ function parsePackets(bytes) {
     while (offset < bytes.length) {
         const header = bytes[offset];
         offset += 1;
-        if ((
-                header & 0x80
-            ) === 0) {
+        if ((header & 0x80) === 0) {
             throw new Error("invalid packet header");
         }
         let tag;
         let bodyLen;
-        if ((
-                header & 0x40
-            ) !== 0) {
-            tag = header & 0x3f;
-            const l0 = bytes[offset];
-            offset += 1;
-            if (l0 < 192) {
-                bodyLen = l0;
-            } else if (l0 < 224) {
-                bodyLen =
-                    (
-                        (
-                            l0 - 192
-                        ) << 8
-                    ) + bytes[offset] + 192;
-                offset += 1;
-            } else if (l0 === 255) {
-                bodyLen = bytes.readUInt32BE(offset);
-                offset += 4;
-            } else {
-                throw new Error("unsupported partial length");
-            }
-        } else {
-            tag =
-                (
-                    header >> 2
-                ) & 0x0f;
+        if ((header & 0x40) === 0) {
+            tag = (header >> 2) & 0x0f;
             const lenType = header & 0x03;
             if (lenType === 0) {
                 bodyLen = bytes[offset];
@@ -55,8 +28,23 @@ function parsePackets(bytes) {
             } else {
                 bodyLen = bytes.length - offset;
             }
+        } else {
+            tag = header & 0x3f;
+            const l0 = bytes[offset];
+            offset += 1;
+            if (l0 < 192) {
+                bodyLen = l0;
+            } else if (l0 < 224) {
+                bodyLen = ((l0 - 192) << 8) + bytes[offset] + 192;
+                offset += 1;
+            } else if (l0 === 255) {
+                bodyLen = bytes.readUInt32BE(offset);
+                offset += 4;
+            } else {
+                throw new Error("unsupported partial length");
+            }
         }
-        packets.push({tag, body: bytes.subarray(offset, offset + bodyLen)});
+        packets.push({ tag, body: bytes.subarray(offset, offset + bodyLen) });
         offset += bodyLen;
     }
     return packets;
@@ -105,9 +93,7 @@ function extractCleartext(text) {
         if (line === "-----BEGIN PGP SIGNATURE-----") {
             break;
         }
-        out.push(line.startsWith("- ")
-            ? line.slice(2)
-            : line);
+        out.push(line.startsWith("- ") ? line.slice(2) : line);
     }
     return out.join("\n");
 }
@@ -139,9 +125,7 @@ function main() {
         process.stderr.write("sqv shim: missing keyring or input\n");
         process.exit(2);
     }
-    const signature = signatureFile
-        ? readFileSync(signatureFile, "utf8")
-        : "";
+    const signature = signatureFile ? readFileSync(signatureFile, "utf8") : "";
     const inputText = readFileSync(input, "utf8");
     const combined = `${signature}\n${inputText}`;
     if (combined.includes("INVALID SIGNATURE")) {

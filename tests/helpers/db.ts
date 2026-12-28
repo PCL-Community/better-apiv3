@@ -159,11 +159,7 @@ export async function createProject(input: {
     const [row] = await getDb()
         .insert(projects)
         .values({
-            ...(
-                input.id
-                    ? { id: input.id }
-                    : {}
-            ),
+            ...(input.id ? { id: input.id } : {}),
             organizationId: input.organizationId,
             slug: input.slug,
             name: input.name ?? input.slug,

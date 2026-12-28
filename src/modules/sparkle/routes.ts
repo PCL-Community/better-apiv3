@@ -160,10 +160,7 @@ export function createSparkleRoutes() {
     app.openapi(getConfigRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId } = c.req.valid("param");
-        return c.json(
-            { config: await getSparkleConfig(session.user.id, orgId, projectId) },
-            200,
-        );
+        return c.json({ config: await getSparkleConfig(session.user.id, orgId, projectId) }, 200);
     });
 
     app.openapi(upsertConfigRoute, async (c) => {
@@ -203,12 +200,7 @@ export function createSparkleRoutes() {
         const { channelId } = c.req.valid("query");
         return c.json(
             {
-                items: await listSparklePublications(
-                    session.user.id,
-                    orgId,
-                    projectId,
-                    channelId,
-                ),
+                items: await listSparklePublications(session.user.id, orgId, projectId, channelId),
             },
             200,
         );
@@ -223,40 +215,35 @@ export function createSparkleRoutes() {
         );
     });
 
-    app.openapi(
-        getPublicationContentRoute,
-        (
-            async (c: {
-                get: (key: "session") => { user: { id: string } };
-                req: { param: () => Record<string, string> };
-                body: (
-                    data: Uint8Array<ArrayBuffer>,
-                    status: number,
-                    headers: Record<string, string>,
-                ) => Response;
-            }) => {
-                const session = c.get("session");
-                const params = c.req.param();
-                const orgId = params.orgId!;
-                const projectId = params.projectId!;
-                const publicationId = params.publicationId!;
-                if (!orgId || !projectId || !publicationId) {
-                    throw ApiError.badRequest("VALIDATION_ERROR", "路径参数无效");
-                }
-                const content = await getSparklePublicationContent(
-                    session.user.id,
-                    orgId,
-                    projectId,
-                    publicationId,
-                );
-                return c.body(content.bytes as Uint8Array<ArrayBuffer>, 200, {
-                    "content-type": content.contentType,
-                    "x-manifest-sha256": content.sha256,
-                    "cache-control": "no-store",
-                });
-            }
-        ) as never,
-    );
+    app.openapi(getPublicationContentRoute, (async (c: {
+        get: (key: "session") => { user: { id: string } };
+        req: { param: () => Record<string, string> };
+        body: (
+            data: Uint8Array<ArrayBuffer>,
+            status: number,
+            headers: Record<string, string>,
+        ) => Response;
+    }) => {
+        const session = c.get("session");
+        const params = c.req.param();
+        const orgId = params.orgId!;
+        const projectId = params.projectId!;
+        const publicationId = params.publicationId!;
+        if (!orgId || !projectId || !publicationId) {
+            throw ApiError.badRequest("VALIDATION_ERROR", "路径参数无效");
+        }
+        const content = await getSparklePublicationContent(
+            session.user.id,
+            orgId,
+            projectId,
+            publicationId,
+        );
+        return c.body(content.bytes as Uint8Array<ArrayBuffer>, 200, {
+            "content-type": content.contentType,
+            "x-manifest-sha256": content.sha256,
+            "cache-control": "no-store",
+        });
+    }) as never);
 
     app.openapi(listPointersRoute, async (c) => {
         const session = c.get("session");

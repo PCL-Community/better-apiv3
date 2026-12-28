@@ -63,9 +63,7 @@ describe("projects API", () => {
         });
 
         expect(response.status).toBe(201);
-        const body = (
-            await response.json()
-        ) as {
+        const body = (await response.json()) as {
             id: string;
             slug: string;
             defaultLocale: string;
@@ -79,9 +77,7 @@ describe("projects API", () => {
             `/api/v3/organizations/${ORG_A}/projects/${body.id}/channels`,
         );
         expect(channels.status).toBe(200);
-        const channelBody = (
-            await channels.json()
-        ) as { items: Array<{ slug: string }> };
+        const channelBody = (await channels.json()) as { items: Array<{ slug: string }> };
         expect(channelBody.items.map((item) => item.slug)).toEqual(["stable"]);
     });
 
@@ -105,11 +101,7 @@ describe("projects API", () => {
             body,
         });
         expect(duplicate.status).toBe(409);
-        expect((
-            (
-                await duplicate.json()
-            ) as { code: string }
-        ).code).toBe("PROJECT_SLUG_CONFLICT");
+        expect(((await duplicate.json()) as { code: string }).code).toBe("PROJECT_SLUG_CONFLICT");
     });
 
     it("forbids viewers from creating projects", async () => {
@@ -139,11 +131,9 @@ describe("projects API", () => {
             packageFormat: "portable",
         });
 
-        expect((
-            await app.request(path, { method: "POST", headers: jsonHeaders, body })
-        ).status).toBe(
-            201,
-        );
+        expect(
+            (await app.request(path, { method: "POST", headers: jsonHeaders, body })).status,
+        ).toBe(201);
 
         const duplicate = await app.request(path, {
             method: "POST",
@@ -151,11 +141,7 @@ describe("projects API", () => {
             body,
         });
         expect(duplicate.status).toBe(409);
-        expect((
-            (
-                await duplicate.json()
-            ) as { code: string }
-        ).code).toBe("TARGET_EXISTS");
+        expect(((await duplicate.json()) as { code: string }).code).toBe("TARGET_EXISTS");
     });
 
     it.each([
@@ -217,16 +203,22 @@ describe("projects API", () => {
             projectId,
             slug: "beta",
         });
-        await getDb().insert(releaseDrafts).values({
-            projectId, channelId, version: "1.0.0", translations: { "en-US": "Beta notes" },
-        });
+        await getDb()
+            .insert(releaseDrafts)
+            .values({
+                projectId,
+                channelId,
+                version: "1.0.0",
+                translations: { "en-US": "Beta notes" },
+            });
         const response = await createTestAdminApp(editorSession).request(
             `/api/v3/organizations/${ORG_A}/projects/${projectId}/channels/${channelId}`,
             { method: "DELETE", headers: jsonHeaders },
         );
         expect(response.status).toBe(409);
-        expect(await getDb().select().from(releaseDrafts))
-            .toMatchObject([{ channelId, version: "1.0.0" }]);
+        expect(await getDb().select().from(releaseDrafts)).toMatchObject([
+            { channelId, version: "1.0.0" },
+        ]);
     });
 
     it("keeps at least one channel", async () => {
@@ -246,16 +238,12 @@ describe("projects API", () => {
                 body: JSON.stringify({ slug: "beta", name: "测试版" }),
             },
         );
-        const beta = (
-            await created.json()
-        ) as { id: string };
+        const beta = (await created.json()) as { id: string };
 
         const list = await app.request(
             `/api/v3/organizations/${ORG_A}/projects/${project.id}/channels`,
         );
-        const channels = (
-            await list.json()
-        ) as { items: Array<{ id: string; slug: string }> };
+        const channels = (await list.json()) as { items: Array<{ id: string; slug: string }> };
         expect(channels.items).toHaveLength(2);
 
         const betaDelete = await app.request(
@@ -270,11 +258,7 @@ describe("projects API", () => {
             { method: "DELETE", headers: jsonHeaders },
         );
         expect(lastDelete.status).toBe(409);
-        expect((
-            (
-                await lastDelete.json()
-            ) as { code: string }
-        ).code).toBe("LAST_CHANNEL");
+        expect(((await lastDelete.json()) as { code: string }).code).toBe("LAST_CHANNEL");
     });
 
     it("requires maintainer for locale changes", async () => {

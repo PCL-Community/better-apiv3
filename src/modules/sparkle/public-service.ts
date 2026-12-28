@@ -1,6 +1,7 @@
 import { getNamespaceVersion, getOrLoadCached } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
+    automationChannels,
     automationPlans,
     channels,
     channelSparklePointers,
@@ -16,7 +17,7 @@ import { normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import { readObjectBytes } from "@/infrastructure/storage/s3";
 import { getPublicProjectBySlugs } from "@/modules/projects/queries";
 import { publicReleaseNotes } from "@/modules/publishing/public-notes";
-import { and, eq, gt, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 
 import { renderSafeSparkleReleaseNotesHtml } from "./xml";
 
@@ -25,128 +26,86 @@ export async function getPublicSparkleAppcast(input: {
     project: string;
     channel: string;
     arch?: string | null;
+    releaseId?: string;
     packageFormat?: string | null;
 }) {
-    const ns = await getNamespaceVersion(`pub:ns:sparkle:${input.org}:${input.project}`);
-    const cacheKey = [
-        `pub:sparkle:ptr:${input.org}:${input.project}:${input.channel}`,
-        `v${ns}`,
-        input.arch ?? "auto",
-        input.packageFormat ?? "auto",
-    ].join(":");
-
-    const { value, stale } = await getOrLoadCached({
-        kind: "manifest_pointer",
-        cacheable: ns !== null,
-        key: cacheKey,
-        ttlSeconds: 60,
-        loader: async () => {
-            const db = getDb();
-            const projectRow = await getPublicProjectBySlugs(db, input.org, input.project);
-            if (!projectRow) {
-                throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
-            }
-            const [config] = await db
-                .select()
-                .from(projectSparkleConfigs)
-                .where(eq(projectSparkleConfigs.projectId, projectRow.project.id))
-                .limit(1);
-            if (!config || !config.enabled) {
-                throw ApiError.notFound("SPARKLE_NOT_ENABLED", "该项目未启用 Sparkle Appcast");
-            }
-            const [channel] = await db
-                .select()
-                .from(channels)
-                .where(
-                    and(
-                        eq(channels.projectId, projectRow.project.id),
-                        eq(channels.slug, input.channel),
-                    ),
-                )
-                .limit(1);
-            if (!channel) {
-                throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
-            }
-            const pointers = await db
-                .select({
-                    pointer: channelSparklePointers,
-                    publication: sparklePublications,
-                    target: projectTargets,
-                })
-                .from(channelSparklePointers)
-                .innerJoin(
-                    sparklePublications,
-                    eq(channelSparklePointers.publicationId, sparklePublications.id),
-                )
-                .innerJoin(projectTargets, eq(channelSparklePointers.targetId, projectTargets.id))
-                .where(
-                    and(
-                        eq(channelSparklePointers.channelId, channel.id),
-                        eq(sparklePublications.state, "verified"),
-                        gt(sparklePublications.expiresAt, new Date()),
-                        isNotNull(sparklePublications.publishedAt),
-                        eq(projectTargets.platform, "macos"),
-                        eq(projectTargets.delivery, "direct"),
-                        ...(
-                            input.arch
-                                ? [
-                                    eq(
-                                        projectTargets.arch,
-                                        input.arch as "x64" | "arm64" | "universal",
-                                    ),
-                                ]
-                                : []
-                        ),
-                        ...(
-                            input.packageFormat
-                                ? [eq(projectTargets.packageFormat, input.packageFormat)]
-                                : []
-                        ),
-                    ),
-                );
-            if (pointers.length === 0) {
-                throw ApiError.notFound("NO_DEPLOYMENT", "当前频道没有可用的 Sparkle Appcast");
-            }
-            let selected = pointers[0]!;
-            if (pointers.length > 1) {
-                const universal = pointers.find((item) => item.target.arch === "universal");
-                if (universal) {
-                    selected = universal;
-                } else {
-                    throw ApiError.badRequest(
-                        "VALIDATION_ERROR",
-                        "存在多个 macOS 架构目标，请指定 arch 或 package_format 查询参数",
-                    );
-                }
-            }
-            let bytes: Uint8Array;
-            try {
-                bytes = await readObjectBytes({ key: selected.publication.objectKey });
-            } catch {
-                throw ApiError.unavailable("MANIFEST_UNAVAILABLE", "Sparkle Appcast 暂时不可用");
-            }
-            return {
-                expiresAt: selected.publication.expiresAt.getTime(),
-                id: selected.publication.id,
-                sha256: selected.publication.sha256,
-                bytesBase64: Buffer.from(bytes).toString("base64"),
-            };
-        },
-    });
-
-    const remaining = value.expiresAt - Date.now();
-    if (!(
-        remaining > 0
-    )) {
+    const db = getDb();
+    const projectRow = await getPublicProjectBySlugs(db, input.org, input.project);
+    if (!projectRow) {
+        throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
+    }
+    const [config] = await db
+        .select()
+        .from(projectSparkleConfigs)
+        .where(eq(projectSparkleConfigs.projectId, projectRow.project.id));
+    if (!config?.enabled) {
+        throw ApiError.notFound("SPARKLE_NOT_ENABLED", "该项目未启用 Sparkle Appcast");
+    }
+    const [channel] = await db
+        .select()
+        .from(channels)
+        .where(
+            and(eq(channels.projectId, projectRow.project.id), eq(channels.slug, input.channel)),
+        );
+    if (!channel) {
+        throw ApiError.notFound("CHANNEL_NOT_FOUND", "频道不存在");
+    }
+    const pointers = await db
+        .selectDistinctOn([channelSparklePointers.targetId], {
+            publication: sparklePublications,
+            arch: projectTargets.arch,
+            paused: automationChannels.paused,
+        })
+        .from(channelSparklePointers)
+        .innerJoin(
+            automationChannels,
+            eq(automationChannels.channelId, channelSparklePointers.channelId),
+        )
+        .innerJoin(projectTargets, eq(projectTargets.id, channelSparklePointers.targetId))
+        .innerJoin(
+            sparklePublications,
+            input.releaseId
+                ? and(
+                      eq(sparklePublications.channelId, channelSparklePointers.channelId),
+                      eq(sparklePublications.targetId, channelSparklePointers.targetId),
+                      eq(sparklePublications.releaseId, input.releaseId),
+                  )
+                : eq(sparklePublications.id, channelSparklePointers.publicationId),
+        )
+        .where(
+            and(
+                eq(channelSparklePointers.channelId, channel.id),
+                eq(sparklePublications.state, "verified"),
+                isNotNull(sparklePublications.publishedAt),
+                eq(projectTargets.platform, "macos"),
+                eq(projectTargets.delivery, "direct"),
+                input.arch
+                    ? eq(projectTargets.arch, input.arch as "x64" | "arm64" | "universal")
+                    : undefined,
+                input.packageFormat
+                    ? eq(projectTargets.packageFormat, input.packageFormat)
+                    : undefined,
+            ),
+        )
+        .orderBy(channelSparklePointers.targetId, desc(sparklePublications.publicationSequence));
+    const selected =
+        pointers.length <= 1 ? pointers[0] : pointers.find((item) => item.arch === "universal");
+    if (!selected && pointers.length) {
+        throw ApiError.badRequest(
+            "VALIDATION_ERROR",
+            "存在多个 macOS 架构目标，请指定 arch 或 package_format 查询参数",
+        );
+    }
+    if (
+        !selected
+        || selected.publication.expiresAt <= new Date()
+        || (selected.paused && selected.publication.kind !== "pause")
+    ) {
         throw ApiError.notFound("NO_DEPLOYMENT", "当前频道没有可用的 Sparkle Appcast");
     }
-    return {
-        maxAge: Math.min(60, Math.floor(remaining / 1000)),
-        id: value.id,
-        sha256: value.sha256,
-        bytes: new Uint8Array(Buffer.from(value.bytesBase64, "base64")),
-        stale,
-    };
+    const { id, sha256 } = selected.publication;
+    const { bytes, stale } = await getPublicSparkleObject({ ...input, sha256, suffix: null });
+    return { id, sha256, bytes, stale };
 }
 
 export async function getPublicSparkleObject(input: {
@@ -155,8 +114,9 @@ export async function getPublicSparkleObject(input: {
     sha256: string;
     suffix: "mldsa" | "rsa" | null;
 }) {
-    const cacheKey = `pub:sparkle:obj:${input.org}:${input.project}:${input.sha256}:${input.suffix
-                                                                                      ?? "xml"}`;
+    const cacheKey = `pub:sparkle:obj:${input.org}:${input.project}:${input.sha256}:${
+        input.suffix ?? "xml"
+    }`;
     const { value, stale } = await getOrLoadCached({
         kind: "manifest_object",
         key: cacheKey,
@@ -184,9 +144,7 @@ export async function getPublicSparkleObject(input: {
                 throw ApiError.notFound("MANIFEST_NOT_FOUND", "Sparkle Appcast 不存在");
             }
             if (input.suffix) {
-                const scheme = input.suffix === "mldsa"
-                    ? "ml-dsa-87"
-                    : "rsa-4096";
+                const scheme = input.suffix === "mldsa" ? "ml-dsa-87" : "rsa-4096";
                 const [sig] = await db
                     .select()
                     .from(sparkleSignatures)
@@ -315,11 +273,8 @@ export async function getPublicSparkleNotesHtml(input: {
             const markdown = publicReleaseNotes(
                 projectRow.project,
                 release.notes,
-                noteRow
-                    ? [noteRow]
-                    : [],
-            )
-                .get(normalized);
+                noteRow ? [noteRow] : [],
+            ).get(normalized);
             if (!markdown) {
                 throw ApiError.notFound("RELEASE_NOTES_NOT_FOUND", "该语言的发布说明不存在");
             }

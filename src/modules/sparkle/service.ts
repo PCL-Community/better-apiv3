@@ -1,5 +1,5 @@
 import { invalidateChannelSparkleCache } from "@/infrastructure/cache/public-cache";
-import { getDb } from "@/infrastructure/db";
+import { type Database, getDb } from "@/infrastructure/db";
 import {
     artifacts,
     automationPlans,
@@ -27,7 +27,7 @@ import { getStorageBucket, putObject, readObjectBytes } from "@/infrastructure/s
 import { recordAudit, recordAuditSafe } from "@/modules/audit/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import { publicReleaseNotes } from "@/modules/publishing/public-notes";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
 import type {
@@ -129,8 +129,12 @@ export async function invalidateSparkleCacheForProject(
     });
 }
 
-export async function requireActiveSparkleKeys(projectId: string) {
-    const keys = await getDb()
+export async function requireActiveSparkleKeys(
+    projectId: string,
+    allowed?: { scheme: string; keyId: string }[] | null,
+    db: Pick<Database, "selectDistinctOn"> = getDb(),
+) {
+    const keys = await db
         .selectDistinctOn([signingKeys.scheme], {
             scheme: signingKeys.scheme,
             keyId: signingKeys.keyId,
@@ -141,12 +145,25 @@ export async function requireActiveSparkleKeys(projectId: string) {
                 eq(signingKeys.projectId, projectId),
                 eq(signingKeys.usage, "sparkle_feed"),
                 eq(signingKeys.state, "active"),
+                allowed
+                    ? inArray(
+                          signingKeys.keyId,
+                          allowed.map((key) => key.keyId),
+                      )
+                    : undefined,
             ),
         )
         .orderBy(signingKeys.scheme, desc(signingKeys.createdAt), desc(signingKeys.id));
     const mldsa = keys.find((key) => key.scheme === "ml-dsa-87");
     const rsa = keys.find((key) => key.scheme === "rsa-4096");
-    if (!mldsa || !rsa) {
+    if (
+        !mldsa
+        || !rsa
+        || (allowed
+            && !keys.every((key) =>
+                allowed.some((pin) => key.keyId === pin.keyId && key.scheme === pin.scheme),
+            ))
+    ) {
         throw ApiError.conflict(
             "SIGNING_KEYS_MISSING",
             "准备 Sparkle Feed 前必须为 sparkle_feed 用途的 ML-DSA-87 和 RSA-4096 各登记一把 active 公钥",
@@ -169,9 +186,7 @@ export async function getSparkleConfig(
         .from(projectSparkleConfigs)
         .where(eq(projectSparkleConfigs.projectId, projectId))
         .limit(1);
-    return row
-        ? toConfigDto(row)
-        : null;
+    return row ? toConfigDto(row) : null;
 }
 
 export async function upsertSparkleConfig(
@@ -268,9 +283,7 @@ export async function getSparkleArtifactMetadata(
         .from(sparkleArtifactMetadata)
         .where(eq(sparkleArtifactMetadata.artifactId, artifactId))
         .limit(1);
-    return meta
-        ? toMetadataDto(meta)
-        : null;
+    return meta ? toMetadataDto(meta) : null;
 }
 
 export async function buildSparkleXmlArtifacts(input: {
@@ -309,12 +322,14 @@ export async function buildSparkleXmlArtifacts(input: {
         .from(automationPlans)
         .innerJoin(releases, eq(releases.id, automationPlans.id))
         .innerJoin(channels, eq(channels.id, automationPlans.channelId))
-        .where(and(
-            eq(automationPlans.id, input.releaseId),
-            eq(automationPlans.channelId, input.channelId),
-            eq(releases.projectId, input.projectId),
-            eq(channels.projectId, input.projectId),
-        ))
+        .where(
+            and(
+                eq(automationPlans.id, input.releaseId),
+                eq(automationPlans.channelId, input.channelId),
+                eq(releases.projectId, input.projectId),
+                eq(channels.projectId, input.projectId),
+            ),
+        )
         .limit(1);
     if (!source) {
         throw ApiError.notFound("RELEASE_NOT_FOUND", "频道中没有该版本");
@@ -343,10 +358,12 @@ export async function buildSparkleXmlArtifacts(input: {
     const [target] = await db
         .select()
         .from(projectTargets)
-        .where(and(
-            eq(projectTargets.projectId, input.projectId),
-            eq(projectTargets.id, input.targetId),
-        ))
+        .where(
+            and(
+                eq(projectTargets.projectId, input.projectId),
+                eq(projectTargets.id, input.targetId),
+            ),
+        )
         .limit(1);
     if (!target || target.platform !== "macos" || target.delivery !== "direct") {
         throw ApiError.conflict("SPARKLE_TARGET_INVALID", "目标不是 macOS direct");
@@ -391,13 +408,11 @@ export async function buildSparkleXmlArtifacts(input: {
     const externalNotesLinks =
         config.notesMode === "external_html"
             ? Array.from(notesMap.keys())
-                .sort()
-                .map((locale) => (
-                    {
-                        locale,
-                        url: `${appOrigin}/v3/${projectRow.org.slug}/${projectRow.project.slug}/sparkle/notes/${release.id}/${locale}.html`,
-                    }
-                ))
+                  .sort()
+                  .map((locale) => ({
+                      locale,
+                      url: `${appOrigin}/v3/${projectRow.org.slug}/${projectRow.project.slug}/sparkle/notes/${release.id}/${locale}.html`,
+                  }))
             : [];
 
     const mirrors: Array<{ url: string; sha256: string }> = [];
@@ -474,11 +489,7 @@ export async function listSparklePublications(
         .where(
             and(
                 eq(sparklePublications.projectId, projectId),
-                ...(
-                    channelId
-                        ? [eq(sparklePublications.channelId, channelId)]
-                        : []
-                ),
+                ...(channelId ? [eq(sparklePublications.channelId, channelId)] : []),
             ),
         )
         .orderBy(
@@ -565,15 +576,13 @@ export async function listSparkleChannelPointers(
             eq(channelSparklePointers.publicationId, sparklePublications.id),
         )
         .where(eq(channelSparklePointers.channelId, channelId));
-    return rows.map((row) => (
-        {
-            channelId: row.pointer.channelId,
-            targetId: row.pointer.targetId,
-            publicationId: row.pointer.publicationId,
-            updatedAt: row.pointer.updatedAt.toISOString(),
-            publication: toPublicationDto(row.publication),
-        }
-    ));
+    return rows.map((row) => ({
+        channelId: row.pointer.channelId,
+        targetId: row.pointer.targetId,
+        publicationId: row.pointer.publicationId,
+        updatedAt: row.pointer.updatedAt.toISOString(),
+        publication: toPublicationDto(row.publication),
+    }));
 }
 
 export async function verifySparklePublication(
@@ -626,9 +635,7 @@ export async function verifySparklePublication(
         throw ApiError.conflict("SIGNATURE_POLICY_INVALID", "Sparkle 发布记录缺少签名策略");
     }
 
-    const provided = new Map(
-        signatures.map((sig) => [`${sig.scheme}:${sig.keyId}`, sig]),
-    );
+    const provided = new Map(signatures.map((sig) => [`${sig.scheme}:${sig.keyId}`, sig]));
     const metrics = getMetrics();
 
     for (const requirement of required) {
@@ -718,9 +725,7 @@ export async function verifySparklePublication(
 
     for (const requirement of required) {
         const providedSignature = provided.get(`${requirement.scheme}:${requirement.keyId}`)!;
-        const suffix = requirement.scheme === "ml-dsa-87"
-            ? "mldsa"
-            : "rsa";
+        const suffix = requirement.scheme === "ml-dsa-87" ? "mldsa" : "rsa";
         await putObject({
             bucket: getStorageBucket(),
             key: sparkleSignatureKey({ projectId, sha256: publication.sha256, suffix }),
@@ -784,10 +789,11 @@ export async function getSparkleOverview(
     await requireProjectRole(userId, organizationId, projectId, "viewer");
     const db = getDb();
     const [rows, versions, files] = await Promise.all([
-        db.select({
-            publication: sparklePublications,
-            pointerUpdatedAt: channelSparklePointers.updatedAt,
-        })
+        db
+            .select({
+                publication: sparklePublications,
+                pointerUpdatedAt: channelSparklePointers.updatedAt,
+            })
             .from(sparklePublications)
             .leftJoin(
                 channelSparklePointers,
@@ -798,52 +804,59 @@ export async function getSparkleOverview(
                 desc(sparklePublications.createdAt),
                 desc(sparklePublications.publicationSequence),
             ),
-        db.select({ id: releases.id, version: releases.version, versionCode: releases.versionCode })
+        db
+            .select({
+                id: releases.id,
+                version: releases.version,
+                versionCode: releases.versionCode,
+            })
             .from(releases)
             .innerJoin(automationPlans, eq(automationPlans.id, releases.id))
             .where(eq(releases.projectId, projectId))
             .orderBy(desc(releases.createdAt), desc(releases.id)),
-        db.select({
-            id: artifacts.id,
-            releaseId: artifacts.releaseId,
-            releaseVersion: releases.version,
-            fileName: artifacts.fileName,
-            sha256: artifacts.sha256,
-            size: artifacts.size,
-            targetId: artifacts.targetId,
-            metadataId: sparkleArtifactMetadata.artifactId,
-            target: {
-                id: projectTargets.id,
-                platform: projectTargets.platform,
-                arch: projectTargets.arch,
-                packageFormat: projectTargets.packageFormat,
-                delivery: projectTargets.delivery,
-            },
-        })
+        db
+            .select({
+                id: artifacts.id,
+                releaseId: artifacts.releaseId,
+                releaseVersion: releases.version,
+                fileName: artifacts.fileName,
+                sha256: artifacts.sha256,
+                size: artifacts.size,
+                targetId: artifacts.targetId,
+                metadataId: sparkleArtifactMetadata.artifactId,
+                target: {
+                    id: projectTargets.id,
+                    platform: projectTargets.platform,
+                    arch: projectTargets.arch,
+                    packageFormat: projectTargets.packageFormat,
+                    delivery: projectTargets.delivery,
+                },
+            })
             .from(artifacts)
             .innerJoin(releases, eq(artifacts.releaseId, releases.id))
             .innerJoin(automationPlans, eq(automationPlans.id, releases.id))
             .innerJoin(projectTargets, eq(artifacts.targetId, projectTargets.id))
             .leftJoin(sparkleArtifactMetadata, eq(artifacts.id, sparkleArtifactMetadata.artifactId))
-            .where(and(
-                eq(artifacts.projectId, projectId),
-                eq(projectTargets.platform, "macos"),
-                eq(projectTargets.delivery, "direct"),
-            ))
+            .where(
+                and(
+                    eq(artifacts.projectId, projectId),
+                    eq(projectTargets.platform, "macos"),
+                    eq(projectTargets.delivery, "direct"),
+                ),
+            )
             .orderBy(desc(artifacts.createdAt)),
     ]);
     const now = new Date();
     return {
-        publications: rows.map(({ publication, pointerUpdatedAt }) => (
-            {
-                ...toPublicationDto(publication),
-                pointerUpdatedAt: pointerUpdatedAt?.toISOString() ?? null,
-                expired: publication.expiresAt <= now,
-            }
-        )),
+        publications: rows.map(({ publication, pointerUpdatedAt }) => ({
+            ...toPublicationDto(publication),
+            pointerUpdatedAt: pointerUpdatedAt?.toISOString() ?? null,
+            expired: publication.expiresAt <= now,
+        })),
         releases: versions,
-        artifacts: files.map(({ metadataId, ...file }) => (
-            { ...file, configured: metadataId !== null }
-        )),
+        artifacts: files.map(({ metadataId, ...file }) => ({
+            ...file,
+            configured: metadataId !== null,
+        })),
     };
 }

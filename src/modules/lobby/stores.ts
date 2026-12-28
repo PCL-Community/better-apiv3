@@ -30,8 +30,7 @@ function heartbeatKey(serviceId: string): string {
 }
 
 export class RedisHeartbeatStore implements HeartbeatStore {
-    constructor(private readonly redis: Redis) {
-    }
+    constructor(private readonly redis: Redis) {}
 
     async set(serviceId: string, heartbeat: HeartbeatRecord, ttlSeconds: number): Promise<void> {
         await this.redis.set(
@@ -133,9 +132,7 @@ export function getHeartbeatStore(): HeartbeatStore {
     }
 
     const redis = getRedis();
-    store = redis
-        ? new RedisHeartbeatStore(redis)
-        : unavailableStore;
+    store = redis ? new RedisHeartbeatStore(redis) : unavailableStore;
     return store;
 }
 

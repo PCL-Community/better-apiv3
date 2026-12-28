@@ -49,21 +49,32 @@ describe("job recovery", () => {
         const first = await enqueue();
         const { jobId } = first;
         await claimJob(first);
-        await getDb().update(jobs).set({ leaseExpiresAt: new Date(0) }).where(eq(jobs.id, jobId));
+        await getDb()
+            .update(jobs)
+            .set({ leaseExpiresAt: new Date(0) })
+            .where(eq(jobs.id, jobId));
         expect(await recoverStaleJobs()).toBe(1);
         const second = { jobId, generation: 2, workerId: "worker-b" };
         expect(await claimJob(second)).toMatchObject({ attempt: 2 });
         expect(await markJobCancelled(first)).toBe(false);
-        const attempts = await getDb().select().from(jobAttempts)
-            .where(eq(jobAttempts.jobId, jobId)).orderBy(jobAttempts.attempt);
+        const attempts = await getDb()
+            .select()
+            .from(jobAttempts)
+            .where(eq(jobAttempts.jobId, jobId))
+            .orderBy(jobAttempts.attempt);
         expect(attempts).toMatchObject([
             { state: "retrying", finishedAt: expect.any(Date) },
             { state: "running", finishedAt: null },
         ]);
         expect(await completeJob(second)).toBe(true);
-        expect(await failJob({
-            ...second, retryable: true, errorCode: "LATE", errorMessage: "late result",
-        })).toBe(false);
+        expect(
+            await failJob({
+                ...second,
+                retryable: true,
+                errorCode: "LATE",
+                errorMessage: "late result",
+            }),
+        ).toBe(false);
         expect(await getJobById(getDb(), jobId)).toMatchObject({ state: "succeeded" });
     });
 
@@ -72,7 +83,10 @@ describe("job recovery", () => {
         const { jobId } = first;
         await claimJob(first);
         await cancelJob({ jobId, projectId });
-        await getDb().update(jobs).set({ leaseExpiresAt: new Date(0) }).where(eq(jobs.id, jobId));
+        await getDb()
+            .update(jobs)
+            .set({ leaseExpiresAt: new Date(0) })
+            .where(eq(jobs.id, jobId));
         await recoverStaleJobs();
         expect(await getJobById(getDb(), jobId)).toMatchObject({ state: "cancelled" });
         expect(await takeDispatchBatch()).toEqual([]);

@@ -29,13 +29,11 @@ const repoSchema = z.object({
     disabled: z.boolean(),
 });
 type Repo = z.infer<typeof repoSchema>;
-const toOption = (r: Repo) => (
-    {
-        repository: r.full_name,
-        repositoryId: r.id,
-        defaultBranch: r.default_branch,
-    }
-);
+const toOption = (r: Repo) => ({
+    repository: r.full_name,
+    repositoryId: r.id,
+    defaultBranch: r.default_branch,
+});
 const noAccess = () =>
     ApiError.forbidden(
         "GITHUB_REPOSITORY_ACCESS",
@@ -79,7 +77,7 @@ async function githubId(userId: string) {
 async function githubLogin(token: string, id: string, signal?: AbortSignal) {
     const actor = z
         .object({ id: z.int(), login: z.string().min(1) })
-        .parse(await githubRequest(token, "/user/" + id, "GET", undefined, signal));
+        .parse(await githubRequest(token, `/user/${id}`, "GET", undefined, signal));
     if (String(actor.id) !== id) {
         throw noAccess();
     }
@@ -124,13 +122,9 @@ async function discover(build: AppIdentity, userId: string) {
     }
     const installations = z
         .array(installationSchema)
-        .parse(await githubRequest(
-            jwt,
-            "/app/installations?per_page=11",
-            "GET",
-            undefined,
-            signal,
-        ));
+        .parse(
+            await githubRequest(jwt, "/app/installations?per_page=11", "GET", undefined, signal),
+        );
     const options: ReturnType<typeof toOption>[] = [];
     let truncated = installations.length > 10;
     let discoveryError: string | undefined;
@@ -195,9 +189,7 @@ async function discover(build: AppIdentity, userId: string) {
             }
             discoveryError = failure.code;
             truncated = true;
-            if (signal.aborted || (
-                error instanceof GitHubError && error.status === 429
-            )) {
+            if (signal.aborted || (error instanceof GitHubError && error.status === 429)) {
                 break;
             }
         }
@@ -205,9 +197,7 @@ async function discover(build: AppIdentity, userId: string) {
     return {
         options: options.sort((a, b) => a.repository.localeCompare(b.repository)),
         truncated,
-        discoveryError: options.length
-            ? undefined
-            : discoveryError,
+        discoveryError: options.length ? undefined : discoveryError,
     };
 }
 
@@ -220,9 +210,8 @@ export async function repositoryOptions(userId: string) {
     const apps = { build: build.slug, release: release?.slug };
     try {
         return {
-            apps, ...(
-                await discover(build, userId)
-            ),
+            apps,
+            ...(await discover(build, userId)),
         };
     } catch (error) {
         const failure = repositoryError(error);
@@ -235,9 +224,7 @@ export async function repositoryOptions(userId: string) {
 
 async function access(userId: string, repository: string, github: boolean) {
     const apps = await readApps();
-    if (!apps || (
-        github && !apps.release
-    )) {
+    if (!apps || (github && !apps.release)) {
         throw ApiError.unavailable("GITHUB_APP_MISSING", "请先配置对应的 GitHub App");
     }
     const id = await githubId(userId);
@@ -245,13 +232,11 @@ async function access(userId: string, repository: string, github: boolean) {
     const installationId = await findInstallation(jwt, apps.build, repository, "build");
     const { token } = await mintToken(jwt, installationId, { metadata: "read" });
     const actor = await githubLogin(token, id);
-    const repo = repoSchema.parse(await githubRequest(token, "/repos/" + repository));
+    const repo = repoSchema.parse(await githubRequest(token, `/repos/${repository}`));
     if (
-        !readable(repo) ||
-        repo.full_name.toLowerCase() !== repository.toLowerCase() ||
-        !(
-            await manages(token, actor, repo)
-        )
+        !readable(repo)
+        || repo.full_name.toLowerCase() !== repository.toLowerCase()
+        || !(await manages(token, actor, repo))
     ) {
         throw noAccess();
     }
@@ -259,9 +244,7 @@ async function access(userId: string, repository: string, github: boolean) {
 }
 
 export async function authorizeRepository(userId: string, repository: string, github: boolean) {
-    return (
-        await access(userId, repository, github)
-    ).option;
+    return (await access(userId, repository, github)).option;
 }
 
 export async function protectedBranches(userId: string, repository: string) {

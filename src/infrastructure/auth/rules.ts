@@ -25,15 +25,15 @@ export function matchRule(rule: AccessRule, facts: RuleFacts): boolean {
             return rule.githubUserId === facts.githubUserId;
         case "github_org":
             return (
-                rule.githubOrgSlug !== null &&
-                facts.orgMemberships.get(rule.githubOrgSlug.toLowerCase()) === "active"
+                rule.githubOrgSlug !== null
+                && facts.orgMemberships.get(rule.githubOrgSlug.toLowerCase()) === "active"
             );
         case "github_team":
             return (
-                rule.githubOrgSlug !== null &&
-                rule.githubTeamSlug !== null &&
-                facts.teamMemberships.get(teamKey(rule.githubOrgSlug, rule.githubTeamSlug))
-                === "active"
+                rule.githubOrgSlug !== null
+                && rule.githubTeamSlug !== null
+                && facts.teamMemberships.get(teamKey(rule.githubOrgSlug, rule.githubTeamSlug))
+                    === "active"
             );
         default:
             return false;
@@ -45,9 +45,7 @@ export function evaluateRules(
     facts: RuleFacts,
     combinator: "any" | "all",
 ): { allowedByRules: boolean; evaluated: EvaluatedRule[] } {
-    const evaluated = rules.map((rule) => (
-        { rule, matched: matchRule(rule, facts) }
-    ));
+    const evaluated = rules.map((rule) => ({ rule, matched: matchRule(rule, facts) }));
     const allowedByRules =
         combinator === "all"
             ? evaluated.length > 0 && evaluated.every((item) => item.matched)

@@ -16,9 +16,8 @@ export function scheduledVersion(
     };
 }
 
-export const sha256 = (bytes: string | Uint8Array) => createHash("sha256")
-    .update(bytes)
-    .digest("hex");
+export const sha256 = (bytes: string | Uint8Array) =>
+    createHash("sha256").update(bytes).digest("hex");
 export const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export const workflow = z
     .string()
@@ -47,9 +46,9 @@ const approver = z
                 format: "der",
             });
             return (
-                key.asymmetricKeyType === "ec" &&
-                key.asymmetricKeyDetails?.namedCurve === "prime256v1" &&
-                key.export({ type: "spki", format: "der" }).toString("base64") === value
+                key.asymmetricKeyType === "ec"
+                && key.asymmetricKeyDetails?.namedCurve === "prime256v1"
+                && key.export({ type: "spki", format: "der" }).toString("base64") === value
             );
         } catch {
             return false;
@@ -65,9 +64,7 @@ export const publicKey = z
         try {
             const parsed = parseSigningPublicKey(
                 key.spkiBase64,
-                key.algorithm === "ml-dsa-87"
-                    ? "ml-dsa-87"
-                    : "rsa-4096",
+                key.algorithm === "ml-dsa-87" ? "ml-dsa-87" : "rsa-4096",
             );
             return parsed.keyId === key.keyid && parsed.derBase64 === key.spkiBase64;
         } catch {
@@ -88,6 +85,10 @@ export const fileSchema = z
         bytes: z.number().int().positive(),
         sha256: digest,
         publish: z.boolean(),
+        installerFor: z
+            .string()
+            .regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,195}\.zip$/)
+            .optional(),
         repository: z.enum(["apt", "rpm"]).optional(),
         sparkle: z.boolean().optional(),
         sparkleSignature: z.base64().length(88).optional(),
@@ -103,30 +104,32 @@ export const fileSchema = z
             })
             .optional(),
     })
-    .refine((f) => f.publish || f.target || f.repository || f.sparkle, "文件缺少发布用途")
     .refine(
         (f) =>
-            !!f.arch === !!(
-                         f.repository || f.sparkle
-                     ) &&
-            (
-                !f.repository ||
-                (
-                    !f.target && !f.sparkle && f.name.endsWith(f.repository === "apt"
-                                  ? ".deb"
-                                  : ".rpm")
-                )
-            ) &&
-            (
-                f.sparkle
-                    ? !!(
-            f.sparkleSignature &&
-            f.sparkleVersion &&
-            f.target?.platform === "macos" &&
-            f.target.arch === f.arch
-                    )
-                    : !f.sparkleSignature && !f.sparkleVersion
-            ),
+            f.installerFor
+                ? f.publish
+                  && !f.target
+                  && !f.repository
+                  && !f.sparkle
+                  && f.name === `${f.installerFor.slice(0, -4)}.dmg`
+                : f.publish || f.target || f.repository || f.sparkle,
+        "文件用途或关联安装包无效",
+    )
+    .refine(
+        (f) =>
+            !!f.arch === !!(f.repository || f.sparkle)
+            && (!f.repository
+                || (!f.target
+                    && !f.sparkle
+                    && f.name.endsWith(f.repository === "apt" ? ".deb" : ".rpm")))
+            && (f.sparkle
+                ? !!(
+                      f.sparkleSignature
+                      && f.sparkleVersion
+                      && f.target?.platform === "macos"
+                      && f.target.arch === f.arch
+                  )
+                : !f.sparkleSignature && !f.sparkleVersion),
         "分发文件信息不完整",
     );
 export type FileInfo = z.infer<typeof fileSchema>;
@@ -210,16 +213,12 @@ export const settingsSchema = z
     })
     .refine(
         (v) =>
-            new Set(v.keys.map((k) => k.algorithm)).size === 2 &&
-            new Set(v.signerTokenHashes).size === 2 &&
-            new Set([v.workflow, ...v.reusableWorkflows]).size === v.reusableWorkflows.length + 1 &&
-            new Set(v.targetIds).size === v.targetIds.length &&
-            v.renewHours < v.lifetimeHours &&
-            (
-                v.schedule
-                    ? !v.github
-                    : v.approvalKeys.length > 0
-            ),
+            new Set(v.keys.map((k) => k.algorithm)).size === 2
+            && new Set(v.signerTokenHashes).size === 2
+            && new Set([v.workflow, ...v.reusableWorkflows]).size === v.reusableWorkflows.length + 1
+            && new Set(v.targetIds).size === v.targetIds.length
+            && v.renewHours < v.lifetimeHours
+            && (v.schedule ? !v.github : v.approvalKeys.length > 0),
         "请检查双签密钥、令牌、目标和有效期，定时任务不得发布 GitHub",
     );
 export type AutomationSettings = z.infer<typeof settingsSchema>;
@@ -268,9 +267,9 @@ export function verifyApproval(data: string, key: string, signature: string, key
         format: "der",
     });
     if (
-        publicKey.asymmetricKeyType !== "ec" ||
-        publicKey.asymmetricKeyDetails?.namedCurve !== "prime256v1" ||
-        !verify(
+        publicKey.asymmetricKeyType !== "ec"
+        || publicKey.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+        || !verify(
             "sha256",
             Buffer.from(data),
             { key: publicKey, dsaEncoding: "ieee-p1363" },
@@ -313,11 +312,11 @@ export function verifyDsse(
         entry.algorithm === "ml-dsa-87"
             ? verify(null, input, key, sig)
             : verify(
-                "sha512",
-                input,
-                { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 64 },
-                sig,
-            );
+                  "sha512",
+                  input,
+                  { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 64 },
+                  sig,
+              );
     if (!valid) {
         throw ApiError.badRequest("SIGNATURE_INVALID", "频道签名无效");
     }

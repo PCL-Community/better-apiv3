@@ -7,16 +7,10 @@ export function repositorySource(
     const project = publicBase.split("/").slice(-2).join("-");
     const id = `better-apiv3-${project}`;
     return {
-        baseUrl: `${publicBase}/${format === "apt"
-            ? "deb"
-            : "rpm"}`,
+        baseUrl: `${publicBase}/${format === "apt" ? "deb" : "rpm"}`,
         channel,
-        component: format === "apt"
-            ? aptComponent
-            : null,
-        repoId: format === "rpm"
-            ? `${id}-${channel}`
-            : null,
+        component: format === "apt" ? aptComponent : null,
+        repoId: format === "rpm" ? `${id}-${channel}` : null,
         keyring: `/etc/apt/keyrings/${id}.gpg`,
     };
 }

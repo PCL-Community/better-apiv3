@@ -60,11 +60,13 @@ async function advance(p: AutomationPlan) {
         db
             .update(plans)
             .set({ error: null, nextTick: after(15), ...patch })
-            .where(and(
-                eq(plans.id, p.id),
-                eq(plans.state, p.state),
-                eq(plans.revision, config.revision),
-            ));
+            .where(
+                and(
+                    eq(plans.id, p.id),
+                    eq(plans.state, p.state),
+                    eq(plans.revision, config.revision),
+                ),
+            );
     if (config.revision !== p.revision) {
         throw conflict("频道设置已修改");
     }
@@ -72,10 +74,10 @@ async function advance(p: AutomationPlan) {
         throw ApiError.conflict("SIGNATURE_TIMEOUT", "等待签名超时");
     }
     if (
-        !p.publishedAt &&
-        !p.preparation &&
-        p.signatures.length !== 2 &&
-        Date.parse(a.expiresAt) <= Date.now()
+        !p.publishedAt
+        && !p.preparation
+        && p.signatures.length !== 2
+        && Date.parse(a.expiresAt) <= Date.now()
     ) {
         throw conflict("授权已过期，请重新发版");
     }
@@ -125,8 +127,8 @@ async function advance(p: AutomationPlan) {
             if (await runComplete(settings, p.runId, a.workflow, a.commit)) {
                 const mirrors = a.mirrors
                     ? await (
-                        await import("./distribution-worker")
-                    ).prepareMirrorsForIndex(p, settings)
+                          await import("./distribution-worker")
+                      ).prepareMirrorsForIndex(p, settings)
                     : {};
                 if (!mirrors) {
                     await update({ nextTick: after(20), attempts: 0 });
@@ -140,9 +142,9 @@ async function advance(p: AutomationPlan) {
         case "releasing": {
             const { prepareDistribution } = await import("./distribution-worker");
             if (
-                !p.head ||
-                p.signatures.length !== 2 ||
-                Date.parse(JSON.parse(p.head).expiresAt) <= Date.now()
+                !p.head
+                || p.signatures.length !== 2
+                || Date.parse(JSON.parse(p.head).expiresAt) <= Date.now()
             ) {
                 throw conflict("分发签名已失效");
             }
@@ -159,9 +161,7 @@ async function advance(p: AutomationPlan) {
                 );
                 return;
             }
-            if (!(
-                await prepareDistribution(p, settings)
-            )) {
+            if (!(await prepareDistribution(p, settings))) {
                 await update({ attempts: 0 });
                 return;
             }
@@ -186,32 +186,42 @@ async function advance(p: AutomationPlan) {
 
 async function runFollowUps() {
     const db = getDb();
-    const due = await db.select({
-        plan: plans, current: configs.currentId, paused: configs.paused,
-        enabled: sql<boolean>`(${configs.settings}->>'enabled')::boolean`,
-    })
-        .from(plans).innerJoin(configs, eq(configs.channelId, plans.channelId))
-        .where(lte(plans.followUpAt, new Date())).orderBy(plans.followUpAt).limit(20);
+    const due = await db
+        .select({
+            plan: plans,
+            current: configs.currentId,
+            paused: configs.paused,
+            enabled: sql<boolean>`(${configs.settings}->>'enabled')::boolean`,
+        })
+        .from(plans)
+        .innerJoin(configs, eq(configs.channelId, plans.channelId))
+        .where(lte(plans.followUpAt, new Date()))
+        .orderBy(plans.followUpAt)
+        .limit(20);
     for (const { plan, current, paused, enabled } of due) {
         const a = parseApproval(plan.approval);
         const tasks = plan.followUps;
-        const task = tasks.find(item => item.state === "waiting" || item.state === "running");
-        const save = (at: Date | null) => db.update(plans).set({ followUps: tasks, followUpAt: at })
-            .where(eq(plans.id, plan.id));
+        const task = tasks.find((item) => item.state === "waiting" || item.state === "running");
+        const save = (at: Date | null) =>
+            db.update(plans).set({ followUps: tasks, followUpAt: at }).where(eq(plans.id, plan.id));
         if (!task || !plan.publishedAt || !plan.githubPublishedAt) {
             await save(null);
             continue;
         }
         if (!enabled || paused || current !== plan.id) {
             for (const item of tasks) {
-                if (item.state === "waiting" || item.state === "running") {item.state = "skipped";}
+                if (item.state === "waiting" || item.state === "running") {
+                    item.state = "skipped";
+                }
             }
             await save(null);
             continue;
         }
         try {
             if (task.runId) {
-                if (await runComplete(a, task.runId, task.workflow)) {task.state = "completed";}
+                if (await runComplete(a, task.runId, task.workflow)) {
+                    task.state = "completed";
+                }
             } else if (task.request) {
                 const run = await recoverFollowUp(a, task.workflow, task.request);
                 if (!run) {
@@ -227,16 +237,15 @@ async function runFollowUps() {
                 await save(after(90));
                 try {
                     task.runId = await dispatch(a, task.workflow, {
-                        ...task.inputs, tag: "v" + a.version, apiv3_request: task.request,
+                        ...task.inputs,
+                        tag: `v${a.version}`,
+                        apiv3_request: task.request,
                     });
                 } catch (error) {
-                    if (error instanceof GitHubError && [
-                        401,
-                        403,
-                        404,
-                        422,
-                        429,
-                    ].includes(error.status)) {
+                    if (
+                        error instanceof GitHubError
+                        && [401, 403, 404, 422, 429].includes(error.status)
+                    ) {
                         delete task.request;
                         task.state = "waiting";
                     }
@@ -246,32 +255,24 @@ async function runFollowUps() {
             delete task.error;
             task.failures = 0;
         } catch (error) {
-            task.error = error instanceof ApiError
-                ? error.code
-                : reason(error);
-            task.failures = (
-                                task.failures ?? 0
-                            ) + 1;
-            if (task.failures >= 7 || (
-                                  error instanceof ApiError && error.status < 500
-                              ) ||
-                (
-                    error instanceof GitHubError && [401, 403, 404, 422].includes(error.status)
-                )) {
+            task.error = error instanceof ApiError ? error.code : reason(error);
+            task.failures = (task.failures ?? 0) + 1;
+            if (
+                task.failures >= 7
+                || (error instanceof ApiError && error.status < 500)
+                || (error instanceof GitHubError && [401, 403, 404, 422].includes(error.status))
+            ) {
                 task.state = "failed";
             }
         }
-        const next = tasks.find(item => item.state === "waiting" || item.state === "running");
-        await save(!next
-            ? null
-            : next !== task
-                ? new Date()
-                : after(Math.min(
-                    300,
-                    15 * 2 ** (
-                           task.failures ?? 0
-                       ),
-                )));
+        const next = tasks.find((item) => item.state === "waiting" || item.state === "running");
+        await save(
+            !next
+                ? null
+                : next !== task
+                  ? new Date()
+                  : after(Math.min(300, 15 * 2 ** (task.failures ?? 0))),
+        );
     }
 }
 
@@ -286,15 +287,13 @@ async function tick() {
         if (!c.settings.enabled) {
             continue;
         }
-        const renewing = !!(
-            c.renewAt && c.renewAt <= now && c.currentId
-        );
+        const renewing = !!(c.renewAt && c.renewAt <= now && c.currentId);
         try {
             const busy = await db
                 .select()
                 .from(plans)
                 .where(and(eq(plans.channelId, c.channelId), openPlan));
-            if (busy.length || await activationPending(db, c)) {
+            if (busy.length || (await activationPending(db, c))) {
                 continue;
             }
             if (renewing) {
@@ -310,30 +309,25 @@ async function tick() {
                     .update(configs)
                     .set({
                         nextCheck: nextCheck(c.settings.schedule),
-                        lastError: headExpired(c)
-                            ? "HEAD_EXPIRED"
-                            : null,
+                        lastError: headExpired(c) ? "HEAD_EXPIRED" : null,
                     })
-                    .where(and(
-                        eq(configs.channelId, c.channelId),
-                        eq(configs.revision, c.revision),
-                    ));
+                    .where(
+                        and(eq(configs.channelId, c.channelId), eq(configs.revision, c.revision)),
+                    );
             }
         } catch (e) {
             await db
                 .update(configs)
                 .set({
                     lastError: reason(e),
-                    nextCheck: renewing
-                        ? undefined
-                        : after(300),
-                    renewAt: renewing
-                        ? after(300)
-                        : undefined,
+                    nextCheck: renewing ? undefined : after(300),
+                    renewAt: renewing ? after(300) : undefined,
                 })
                 .where(and(eq(configs.channelId, c.channelId), eq(configs.revision, c.revision)));
-            getLogger()
-                .warn({ channelId: c.channelId, error: reason(e) }, "release schedule failed");
+            getLogger().warn(
+                { channelId: c.channelId, error: reason(e) },
+                "release schedule failed",
+            );
         }
     }
     const queued = await db
@@ -347,20 +341,14 @@ async function tick() {
             await advance(p);
         } catch (e) {
             const terminal =
-                p.attempts >= 6 ||
-                (
-                    e instanceof ApiError && e.status < 500
-                ) ||
-                (
-                    e instanceof GitHubError && [401, 403, 422].includes(e.status)
-                );
+                p.attempts >= 6
+                || (e instanceof ApiError && e.status < 500)
+                || (e instanceof GitHubError && [401, 403, 422].includes(e.status));
             await db.transaction(async (tx) => {
                 const updated = await tx
                     .update(plans)
                     .set({
-                        state: terminal
-                            ? "failed"
-                            : undefined,
+                        state: terminal ? "failed" : undefined,
                         error: reason(e),
                         scheduledCommit:
                             terminal && !p.publishedAt && !p.preparation
@@ -374,27 +362,30 @@ async function tick() {
                             eq(plans.id, p.id),
                             inArray(
                                 plans.state,
-                                p.state === "queued"
-                                    ? ["queued", "dispatching"]
-                                    : [p.state],
+                                p.state === "queued" ? ["queued", "dispatching"] : [p.state],
                             ),
                         ),
                     )
                     .returning({ id: plans.id });
                 if (updated.length && terminal && p.publishedAt) {
-                    await tx.update(configs)
+                    await tx
+                        .update(configs)
                         .set({ lastError: "HEAD_EXPIRED", renewAt: null })
-                        .where(and(
-                            eq(configs.currentId, p.id),
-                            sql`(convert_from(decode(${configs.signedHead}->>'payload', 'base64'), 'utf8')::jsonb->>'expiresAt')::timestamptz <= now()`,
-                        ));
+                        .where(
+                            and(
+                                eq(configs.currentId, p.id),
+                                sql`(convert_from(decode(${configs.signedHead}->>'payload', 'base64'), 'utf8')::jsonb->>'expiresAt')::timestamptz <= now()`,
+                            ),
+                        );
                 }
                 if (updated.length && terminal && !p.publishedAt) {
                     await tx.update(releases).set({ state: "failed" }).where(eq(releases.id, p.id));
                 }
             });
-            getLogger()
-                .warn({ planId: p.id, stage: p.state, error: reason(e) }, "release step failed");
+            getLogger().warn(
+                { planId: p.id, stage: p.state, error: reason(e) },
+                "release step failed",
+            );
         }
     }
 }
@@ -407,7 +398,9 @@ export async function automationTick() {
     const session = await pool.connect();
     let discard = true;
     try {
-        const { rows } = await session.query("select pg_try_advisory_lock(16304234, 1) as acquired");
+        const { rows } = await session.query(
+            "select pg_try_advisory_lock(16304234, 1) as acquired",
+        );
         if (!rows[0].acquired) {
             discard = false;
             return;
@@ -418,7 +411,9 @@ export async function automationTick() {
             await tick();
             await runFollowUps();
         } finally {
-            const result = await session.query("select pg_advisory_unlock(16304234, 1) as released");
+            const result = await session.query(
+                "select pg_advisory_unlock(16304234, 1) as released",
+            );
             discard = !result.rows[0]?.released;
         }
     } finally {
@@ -442,13 +437,12 @@ export async function controlPlan(
                 .where(eq(projects.id, projectId))
                 .for("update");
         }
-        const [saved] = await tx.select()
+        const [saved] = await tx
+            .select()
             .from(configs)
             .where(eq(configs.channelId, channelId))
             .for("update");
-        const c = saved && command === "pause"
-            ? servingConfig(saved)
-            : saved;
+        const c = saved && command === "pause" ? servingConfig(saved) : saved;
         const [p] = await tx
             .select()
             .from(plans)
@@ -459,44 +453,53 @@ export async function controlPlan(
         }
         const a = parseApproval(p.approval);
         if (command === "retry-follow-ups") {
-            if (p.followUpAt || !p.publishedAt || !p.githubPublishedAt || !c.settings.enabled ||
-                c.currentId !== p.id || c.paused || !p.followUps.some(task => task.state
-                                                                              === "failed")) {
+            if (
+                p.followUpAt
+                || !p.publishedAt
+                || !p.githubPublishedAt
+                || !c.settings.enabled
+                || c.currentId !== p.id
+                || c.paused
+                || !p.followUps.some((task) => task.state === "failed")
+            ) {
                 throw conflict("当前版本没有可以重试的发布后工作流");
             }
-            await tx.update(plans).set({
-                followUps: p.followUps.map(task => {
-                    if (task.state !== "failed") {return task;}
-                    const { workflow, inputs } = task;
-                    return task.error === "BUILD_FAILED" || !task.request
-                        ?
-                        { workflow, inputs, state: "waiting" as const }
-                        :
-                        {
-                            workflow,
-                            inputs,
-                            request: task.request,
-                            runId: task.runId,
-                            state: "running" as const,
-                        };
-                }),
-                followUpAt: new Date(),
-            }).where(eq(plans.id, p.id));
+            await tx
+                .update(plans)
+                .set({
+                    followUps: p.followUps.map((task) => {
+                        if (task.state !== "failed") {
+                            return task;
+                        }
+                        const { workflow, inputs } = task;
+                        return task.error === "BUILD_FAILED" || !task.request
+                            ? { workflow, inputs, state: "waiting" as const }
+                            : {
+                                  workflow,
+                                  inputs,
+                                  request: task.request,
+                                  runId: task.runId,
+                                  state: "running" as const,
+                              };
+                    }),
+                    followUpAt: new Date(),
+                })
+                .where(eq(plans.id, p.id));
         } else if (command === "pause") {
             const [active] = await tx
                 .select()
                 .from(plans)
                 .where(and(eq(plans.channelId, channelId), openPlan));
             if (
-                active ||
-                await activationPending(tx, c) ||
-                !c.settings.enabled ||
-                c.paused ||
-                headExpired(c) ||
-                c.currentId !== p.id ||
-                p.state !== "published" ||
-                c.settings.epoch !== a.epoch ||
-                c.settings.policyVersion !== a.policyVersion
+                active
+                || (await activationPending(tx, c))
+                || !c.settings.enabled
+                || c.paused
+                || headExpired(c)
+                || c.currentId !== p.id
+                || p.state !== "published"
+                || c.settings.epoch !== a.epoch
+                || c.settings.policyVersion !== a.policyVersion
             ) {
                 throw conflict("频道当前无法暂停推送");
             }
@@ -507,10 +510,9 @@ export async function controlPlan(
                     revision: c.revision,
                     signatures: [],
                     head: headBytes(p, { ...c, paused: true }, Date.now()),
-                    nextTick: new Date(Math.min(
-                        headDeadline(c),
-                        Date.now() + c.settings.lifetimeHours * HOUR,
-                    )),
+                    nextTick: new Date(
+                        Math.min(headDeadline(c), Date.now() + c.settings.lifetimeHours * HOUR),
+                    ),
                 })
                 .where(eq(plans.id, p.id));
             await tx
@@ -521,18 +523,14 @@ export async function controlPlan(
             removed = await cancelPlan(tx, projectId, p.id);
         } else {
             if (
-                p.state !== "failed" ||
-                p.revision !== c.revision ||
-                !c.settings.enabled ||
-                (
-                    p.publishedAt && c.currentId !== p.id
-                ) ||
-                (
-                    !p.publishedAt &&
-                    !p.preparation &&
-                    p.signatures.length !== 2 &&
-                    Date.parse(a.expiresAt) <= Date.now()
-                )
+                p.state !== "failed"
+                || p.revision !== c.revision
+                || !c.settings.enabled
+                || (p.publishedAt && c.currentId !== p.id)
+                || (!p.publishedAt
+                    && !p.preparation
+                    && p.signatures.length !== 2
+                    && Date.parse(a.expiresAt) <= Date.now())
             ) {
                 throw conflict("该计划已经失效");
             }
@@ -563,50 +561,30 @@ export async function controlPlan(
             const signing = !!head && p.signatures.length !== 2;
             const deadline = signing
                 ? new Date(
-                    p.publishedAt
-                        ? head.expiresAt
-                        : p.preparation
-                            ? JSON.parse(Buffer.from(p.preparation.payload, "base64")
-                                .toString()).expiresAt
+                      p.publishedAt
+                          ? head.expiresAt
+                          : p.preparation
+                            ? JSON.parse(Buffer.from(p.preparation.payload, "base64").toString())
+                                  .expiresAt
                             : a.expiresAt,
-                )
+                  )
                 : new Date();
             if (
-                (
-                    p.publishedAt && headExpired(c)
-                ) ||
-                (
-                    signing && deadline.getTime() <= Date.now()
-                ) ||
-                (
-                    head &&
-                    (
-                        (
-                            head.operation !== "prepare" && head.sequence !== c.sequence
-                        ) ||
-                        Date.parse(head.expiresAt) <= Date.now()
-                    )
-                )
+                (p.publishedAt && headExpired(c))
+                || (signing && deadline.getTime() <= Date.now())
+                || (head
+                    && ((head.operation !== "prepare" && head.sequence !== c.sequence)
+                        || Date.parse(head.expiresAt) <= Date.now()))
             ) {
                 throw ApiError.conflict("SIGNATURE_EXPIRED", "签名序号或有效期已失效");
             }
             await tx
                 .update(plans)
                 .set({
-                    state: rebuild
-                        ? "queued"
-                        : signing
-                            ? "signing"
-                            : "releasing",
-                    runId: rebuild
-                        ? null
-                        : p.runId,
-                    pastRuns: rebuild && p.runId
-                        ? [...p.pastRuns, p.runId]
-                        : p.pastRuns,
-                    buildNumber: rebuild
-                        ? p.buildNumber + 1
-                        : p.buildNumber,
+                    state: rebuild ? "queued" : signing ? "signing" : "releasing",
+                    runId: rebuild ? null : p.runId,
+                    pastRuns: rebuild && p.runId ? [...p.pastRuns, p.runId] : p.pastRuns,
+                    buildNumber: rebuild ? p.buildNumber + 1 : p.buildNumber,
                     nextTick: p.publishedAt
                         ? new Date(Math.min(headDeadline(c), deadline.getTime()))
                         : deadline,
@@ -618,7 +596,7 @@ export async function controlPlan(
         await recordAudit(tx, {
             organizationId: a.orgId,
             actorUserId: userId,
-            action: "automation." + command,
+            action: `automation.${command}`,
             targetType: "release",
             targetId: planId,
         });

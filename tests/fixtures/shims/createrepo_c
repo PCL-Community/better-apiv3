@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-const {createHash} = require("node:crypto");
-const {mkdirSync, readdirSync, readFileSync, writeFileSync} = require("node:fs");
-const {join} = require("node:path");
-const {gzipSync} = require("node:zlib");
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 const args = process.argv.slice(2);
 const workDir = args[args.length - 1];
@@ -20,24 +20,27 @@ try {
 }
 
 const repodataDir = join(workDir, "repodata");
-mkdirSync(repodataDir, {recursive: true});
+mkdirSync(repodataDir, { recursive: true });
 
-const primaryXml = Buffer.from([
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-    `<metadata xmlns="http://linux.duke.edu/metadata/common" packages="${packageNames.length}">`,
-    ...packageNames.map((name) => `<package><name>${name}</name></package>`),
-    "</metadata>",
-    "",
-].join("\n"), "utf8");
-const primaryGz = gzipSync(primaryXml, {level: 9});
+const primaryXml = Buffer.from(
+    [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        `<metadata xmlns="http://linux.duke.edu/metadata/common" packages="${packageNames.length}">`,
+        ...packageNames.map((name) => `<package><name>${name}</name></package>`),
+        "</metadata>",
+        "",
+    ].join("\n"),
+    "utf8",
+);
+const primaryGz = gzipSync(primaryXml, { level: 9 });
 const primarySha = createHash("sha256").update(primaryGz).digest("hex");
 const primaryName = `${primarySha}-primary.xml.gz`;
 writeFileSync(join(repodataDir, primaryName), primaryGz);
 
 const repomd = [
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-    "<repomd xmlns=\"http://linux.duke.edu/metadata/repo\">",
-    "  <data type=\"primary\">",
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<repomd xmlns="http://linux.duke.edu/metadata/repo">',
+    '  <data type="primary">',
     `    <location href="repodata/${primaryName}"/>`,
     `    <checksum type="sha256">${primarySha}</checksum>`,
     "  </data>",

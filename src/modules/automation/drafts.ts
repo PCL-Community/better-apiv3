@@ -21,11 +21,9 @@ export function draftsFor(projectId: string, id?: string) {
         .select({ ...getTableColumns(releaseDrafts), channelName: channels.name })
         .from(releaseDrafts)
         .innerJoin(channels, eq(releaseDrafts.channelId, channels.id))
-        .where(and(eq(releaseDrafts.projectId, projectId),
-            id
-                ? eq(releaseDrafts.id, id)
-                : undefined,
-        ))
+        .where(
+            and(eq(releaseDrafts.projectId, projectId), id ? eq(releaseDrafts.id, id) : undefined),
+        )
         .orderBy(desc(releaseDrafts.updatedAt));
 }
 
@@ -40,7 +38,7 @@ export function draftMatch(projectId: string, id: string, revision: number) {
 export const staleDraft = () => ApiError.conflict("DRAFT_STALE", "草稿已变更或已发布，请刷新页面");
 
 export async function saveDraft(projectId: string, input: z.infer<typeof draftInput>) {
-    return getDb().transaction(async tx => {
+    return getDb().transaction(async (tx) => {
         const [project] = await tx
             .select({ locales: projects.supportedLocales })
             .from(projects)
@@ -48,24 +46,31 @@ export async function saveDraft(projectId: string, input: z.infer<typeof draftIn
             .where(and(eq(projects.id, projectId), eq(channels.id, input.channelId)))
             .for("share", { of: projects });
         const { id, revision, locales, ...data } = input;
-        if (!project || Object.keys(input.translations).some((l) => !project.locales.includes(l)) ||
-            (
-                locales && (
-                            locales.length !== project.locales.length
-                            || project.locales.some(l => !locales.includes(l))
-                        )
-            )) {
+        if (
+            !project
+            || Object.keys(input.translations).some((l) => !project.locales.includes(l))
+            || (locales
+                && (locales.length !== project.locales.length
+                    || project.locales.some((l) => !locales.includes(l))))
+        ) {
             throw ApiError.badRequest("DRAFT_INVALID", "请检查频道及更新日志语言");
         }
         if (id && revision) {
-            const [draft] = await tx.select().from(releaseDrafts)
-                .where(draftMatch(projectId, id, revision)).for("update");
+            const [draft] = await tx
+                .select()
+                .from(releaseDrafts)
+                .where(draftMatch(projectId, id, revision))
+                .for("update");
             if (!draft) {
                 throw staleDraft();
             }
-            const hidden = Object.fromEntries(Object.entries(draft.translations)
-                .filter(([locale]) => !project.locales.includes(locale)));
-            const [updated] = await tx.update(releaseDrafts)
+            const hidden = Object.fromEntries(
+                Object.entries(draft.translations).filter(
+                    ([locale]) => !project.locales.includes(locale),
+                ),
+            );
+            const [updated] = await tx
+                .update(releaseDrafts)
                 .set({
                     ...data,
                     translations: translations.parse({ ...hidden, ...data.translations }),
@@ -79,7 +84,10 @@ export async function saveDraft(projectId: string, input: z.infer<typeof draftIn
             }
             return updated;
         }
-        const [result] = await tx.insert(releaseDrafts).values({ ...data, projectId }).returning();
+        const [result] = await tx
+            .insert(releaseDrafts)
+            .values({ ...data, projectId })
+            .returning();
         return result;
     });
 }

@@ -123,8 +123,8 @@ export function acquireSseSlot(userId: string): () => void {
     const currentUser = state.userConnections.get(userId) ?? 0;
 
     if (
-        state.globalConnections >= env.SSE_MAX_GLOBAL_CONNECTIONS ||
-        currentUser >= env.SSE_MAX_USER_CONNECTIONS
+        state.globalConnections >= env.SSE_MAX_GLOBAL_CONNECTIONS
+        || currentUser >= env.SSE_MAX_USER_CONNECTIONS
     ) {
         throw ApiError.tooManyRequests("实时事件连接数已达上限，请稍后重试", 5);
     }
@@ -140,9 +140,7 @@ export function acquireSseSlot(userId: string): () => void {
         }
         released = true;
         state.globalConnections = Math.max(0, state.globalConnections - 1);
-        const count = (
-                          state.userConnections.get(userId) ?? 1
-                      ) - 1;
+        const count = (state.userConnections.get(userId) ?? 1) - 1;
         if (count <= 0) {
             state.userConnections.delete(userId);
         } else {

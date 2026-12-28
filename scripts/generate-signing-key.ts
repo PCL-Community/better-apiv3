@@ -5,9 +5,7 @@ import { join } from "node:path";
 
 function arg(name: string): string | undefined {
     const index = process.argv.indexOf(`--${name}`);
-    return index >= 0
-        ? process.argv[index + 1]
-        : undefined;
+    return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
 async function main(): Promise<void> {
@@ -15,15 +13,15 @@ async function main(): Promise<void> {
     const outDir = arg("out-dir") ?? ".";
     if (scheme !== "ml-dsa-87" && scheme !== "rsa-4096") {
         throw new Error(
-            "用法: bun run signing-key:generate -- --scheme ml-dsa-87|rsa-4096 --out-dir <dir>");
+            "用法: bun run signing-key:generate -- --scheme ml-dsa-87|rsa-4096 --out-dir <dir>",
+        );
     }
     const force = process.argv.includes("--force");
-    const writeFlag = force
-        ? "w"
-        : "wx";
-    const pair = scheme === "ml-dsa-87"
-        ? generateKeyPairSync("ml-dsa-87")
-        : generateKeyPairSync("rsa", { modulusLength: 4096 });
+    const writeFlag = force ? "w" : "wx";
+    const pair =
+        scheme === "ml-dsa-87"
+            ? generateKeyPairSync("ml-dsa-87")
+            : generateKeyPairSync("rsa", { modulusLength: 4096 });
     const publicDer = pair.publicKey.export({ type: "spki", format: "der" });
     const keyId = createHash("sha256").update(publicDer).digest("hex");
     await mkdir(outDir, { recursive: true, mode: 0o700 });
@@ -48,8 +46,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-    console.error(error instanceof Error
-        ? error.message
-        : error);
+    console.error(error instanceof Error ? error.message : error);
     process.exit(1);
 });

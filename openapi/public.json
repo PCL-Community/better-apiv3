@@ -43,10 +43,7 @@
                                 "type": "string"
                             }
                         },
-                        "required": [
-                            "slug",
-                            "name"
-                        ]
+                        "required": ["slug", "name"]
                     },
                     "project": {
                         "type": "object",
@@ -67,12 +64,7 @@
                                 }
                             }
                         },
-                        "required": [
-                            "slug",
-                            "name",
-                            "defaultLocale",
-                            "supportedLocales"
-                        ]
+                        "required": ["slug", "name", "defaultLocale", "supportedLocales"]
                     },
                     "channels": {
                         "type": "array",
@@ -86,10 +78,7 @@
                                     "type": "string"
                                 }
                             },
-                            "required": [
-                                "slug",
-                                "name"
-                            ]
+                            "required": ["slug", "name"]
                         }
                     },
                     "targets": {
@@ -99,53 +88,28 @@
                             "properties": {
                                 "platform": {
                                     "type": "string",
-                                    "enum": [
-                                        "windows",
-                                        "linux",
-                                        "macos"
-                                    ]
+                                    "enum": ["windows", "linux", "macos"]
                                 },
                                 "arch": {
                                     "type": "string",
-                                    "enum": [
-                                        "x64",
-                                        "arm64",
-                                        "universal"
-                                    ]
+                                    "enum": ["x64", "arm64", "universal"]
                                 },
                                 "packageFormat": {
                                     "type": "string"
                                 },
                                 "delivery": {
                                     "type": "string",
-                                    "enum": [
-                                        "direct",
-                                        "package_repo"
-                                    ]
+                                    "enum": ["direct", "package_repo"]
                                 },
                                 "label": {
-                                    "type": [
-                                        "string",
-                                        "null"
-                                    ]
+                                    "type": ["string", "null"]
                                 }
                             },
-                            "required": [
-                                "platform",
-                                "arch",
-                                "packageFormat",
-                                "delivery",
-                                "label"
-                            ]
+                            "required": ["platform", "arch", "packageFormat", "delivery", "label"]
                         }
                     }
                 },
-                "required": [
-                    "organization",
-                    "project",
-                    "channels",
-                    "targets"
-                ]
+                "required": ["organization", "project", "channels", "targets"]
             },
             "Problem": {
                 "type": "object",
@@ -183,19 +147,11 @@
                                     "type": "string"
                                 }
                             },
-                            "required": [
-                                "path",
-                                "message"
-                            ]
+                            "required": ["path", "message"]
                         }
                     }
                 },
-                "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "code"
-                ]
+                "required": ["type", "title", "status", "code"]
             },
             "PublicAnnouncementList": {
                 "type": "object",
@@ -207,20 +163,13 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "requestedLocale": {
                         "type": "string"
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor",
-                    "requestedLocale"
-                ]
+                "required": ["items", "nextCursor", "requestedLocale"]
             },
             "PublicAnnouncement": {
                 "type": "object",
@@ -286,10 +235,7 @@
                         "format": "uri"
                     }
                 },
-                "required": [
-                    "label",
-                    "url"
-                ]
+                "required": ["label", "url"]
             },
             "PublicAnnouncementDetail": {
                 "allOf": [
@@ -303,9 +249,7 @@
                                 "type": "string"
                             }
                         },
-                        "required": [
-                            "requestedLocale"
-                        ]
+                        "required": ["requestedLocale"]
                     }
                 ]
             },
@@ -316,24 +260,15 @@
                         "$ref": "#/components/schemas/LobbyStatus"
                     },
                     "observedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "validUntil": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "degradedReason": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "services": {
                         "type": "array",
@@ -342,23 +277,11 @@
                         }
                     }
                 },
-                "required": [
-                    "status",
-                    "observedAt",
-                    "validUntil",
-                    "degradedReason",
-                    "services"
-                ]
+                "required": ["status", "observedAt", "validUntil", "degradedReason", "services"]
             },
             "LobbyStatus": {
                 "type": "string",
-                "enum": [
-                    "operational",
-                    "degraded",
-                    "unavailable",
-                    "maintenance",
-                    "unknown"
-                ]
+                "enum": ["operational", "degraded", "unavailable", "maintenance", "unknown"]
             },
             "PublicLobbyService": {
                 "type": "object",
@@ -374,32 +297,17 @@
                     },
                     "status": {
                         "type": "string",
-                        "enum": [
-                            "operational",
-                            "degraded",
-                            "unavailable",
-                            "maintenance",
-                            "unknown"
-                        ]
+                        "enum": ["operational", "degraded", "unavailable", "maintenance", "unknown"]
                     },
                     "reason": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "observedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "validUntil": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -425,10 +333,7 @@
                         "format": "date-time"
                     }
                 },
-                "required": [
-                    "observedAt",
-                    "validUntil"
-                ]
+                "required": ["observedAt", "validUntil"]
             },
             "LobbyHeartbeat": {
                 "type": "object",
@@ -441,17 +346,11 @@
                         "maxLength": 200
                     }
                 },
-                "required": [
-                    "status"
-                ]
+                "required": ["status"]
             },
             "HeartbeatStatus": {
                 "type": "string",
-                "enum": [
-                    "operational",
-                    "degraded",
-                    "unavailable"
-                ]
+                "enum": ["operational", "degraded", "unavailable"]
             }
         },
         "parameters": {}
@@ -459,9 +358,7 @@
     "paths": {
         "/v3/health": {
             "get": {
-                "tags": [
-                    "System"
-                ],
+                "tags": ["System"],
                 "operationId": "getPublicHealth",
                 "summary": "公共 API 健康检查",
                 "responses": {
@@ -474,19 +371,14 @@
                                     "properties": {
                                         "status": {
                                             "type": "string",
-                                            "enum": [
-                                                "ok"
-                                            ]
+                                            "enum": ["ok"]
                                         },
                                         "time": {
                                             "type": "string",
                                             "format": "date-time"
                                         }
                                     },
-                                    "required": [
-                                        "status",
-                                        "time"
-                                    ]
+                                    "required": ["status", "time"]
                                 }
                             }
                         }
@@ -496,11 +388,22 @@
         },
         "/v3/ready": {
             "get": {
-                "tags": [
-                    "System"
-                ],
+                "tags": ["System"],
                 "operationId": "getPublicReadiness",
                 "summary": "公共 API 就绪探针",
+                "parameters": [
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": ["read", "deployment"],
+                            "description": "部署检查要求 PostgreSQL、Redis 和对象存储均可用，默认检查读取服务。"
+                        },
+                        "required": false,
+                        "description": "部署检查要求 PostgreSQL、Redis 和对象存储均可用，默认检查读取服务。",
+                        "name": "scope",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "所有必需依赖就绪",
@@ -511,54 +414,32 @@
                                     "properties": {
                                         "status": {
                                             "type": "string",
-                                            "enum": [
-                                                "ready",
-                                                "degraded"
-                                            ]
+                                            "enum": ["ready", "degraded"]
                                         },
                                         "checks": {
                                             "type": "object",
                                             "properties": {
                                                 "postgres": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "error"]
                                                 },
                                                 "redis": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "skipped",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "skipped", "error"]
                                                 },
                                                 "storage": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "skipped",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "skipped", "error"]
                                                 }
                                             },
-                                            "required": [
-                                                "postgres",
-                                                "redis",
-                                                "storage"
-                                            ]
+                                            "required": ["postgres", "redis", "storage"]
                                         },
                                         "time": {
                                             "type": "string",
                                             "format": "date-time"
                                         }
                                     },
-                                    "required": [
-                                        "status",
-                                        "checks",
-                                        "time"
-                                    ]
+                                    "required": ["status", "checks", "time"]
                                 }
                             }
                         }
@@ -572,54 +453,32 @@
                                     "properties": {
                                         "status": {
                                             "type": "string",
-                                            "enum": [
-                                                "ready",
-                                                "degraded"
-                                            ]
+                                            "enum": ["ready", "degraded"]
                                         },
                                         "checks": {
                                             "type": "object",
                                             "properties": {
                                                 "postgres": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "error"]
                                                 },
                                                 "redis": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "skipped",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "skipped", "error"]
                                                 },
                                                 "storage": {
                                                     "type": "string",
-                                                    "enum": [
-                                                        "ok",
-                                                        "skipped",
-                                                        "error"
-                                                    ]
+                                                    "enum": ["ok", "skipped", "error"]
                                                 }
                                             },
-                                            "required": [
-                                                "postgres",
-                                                "redis",
-                                                "storage"
-                                            ]
+                                            "required": ["postgres", "redis", "storage"]
                                         },
                                         "time": {
                                             "type": "string",
                                             "format": "date-time"
                                         }
                                     },
-                                    "required": [
-                                        "status",
-                                        "checks",
-                                        "time"
-                                    ]
+                                    "required": ["status", "checks", "time"]
                                 }
                             }
                         }
@@ -629,9 +488,7 @@
         },
         "/v3/{org}/{project}": {
             "get": {
-                "tags": [
-                    "Projects"
-                ],
+                "tags": ["Projects"],
                 "operationId": "getPublicProject",
                 "summary": "获取公开项目元数据",
                 "parameters": [
@@ -732,9 +589,7 @@
         },
         "/v3/{org}/{project}/channels/{channel}/head": {
             "get": {
-                "tags": [
-                    "Public Updates"
-                ],
+                "tags": ["Public Updates"],
                 "operationId": "getSignedChannelHead",
                 "summary": "获取频道双签声明",
                 "parameters": [
@@ -846,9 +701,7 @@
         },
         "/v3/{org}/{project}/delegations/{file}": {
             "get": {
-                "tags": [
-                    "Public Updates"
-                ],
+                "tags": ["Public Updates"],
                 "operationId": "getChannelDelegation",
                 "summary": "按摘要获取根签名授权",
                 "parameters": [
@@ -960,9 +813,7 @@
         },
         "/v3/{org}/{project}/indexes/{file}": {
             "get": {
-                "tags": [
-                    "Public Updates"
-                ],
+                "tags": ["Public Updates"],
                 "operationId": "getReleaseIndex",
                 "summary": "按摘要获取不可变更新索引",
                 "parameters": [
@@ -1074,9 +925,7 @@
         },
         "/v3/{org}/{project}/releases/{releaseId}/notes": {
             "get": {
-                "tags": [
-                    "Releases"
-                ],
+                "tags": ["Releases"],
                 "operationId": "getPublicReleaseNotes",
                 "summary": "获取本地化发布说明",
                 "parameters": [
@@ -1239,9 +1088,7 @@
         },
         "/v3/{org}/{project}/sparkle/{channel}/appcast.xml": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleAppcast",
                 "summary": "获取频道 Sparkle Appcast XML，Link 响应头提供 ML-DSA-87 和 RSA-4096 签名地址",
                 "parameters": [
@@ -1278,11 +1125,16 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "x64",
-                                "arm64",
-                                "universal"
-                            ]
+                            "format": "uuid"
+                        },
+                        "required": false,
+                        "name": "release_id",
+                        "in": "query"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "enum": ["x64", "arm64", "universal"]
                         },
                         "required": false,
                         "name": "arch",
@@ -1376,9 +1228,7 @@
         },
         "/v3/{org}/{project}/sparkle/publications/{file}": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleObject",
                 "summary": "获取不可变 Sparkle Appcast XML 或分离签名 (.mldsa / .rsa)",
                 "parameters": [
@@ -1488,9 +1338,7 @@
         },
         "/v3/{org}/{project}/sparkle/notes/{releaseId}/{file}": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleReleaseNotesHtml",
                 "summary": "获取净化后的 Sparkle HTML 发布说明",
                 "parameters": [
@@ -1608,9 +1456,7 @@
         },
         "/v3/{org}/{project}/deb/key.gpg": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptKeyBinary",
                 "summary": "获取 APT 二进制 OpenPGP 公钥环 (Signed-By)",
                 "parameters": [
@@ -1633,6 +1479,15 @@
                         "required": true,
                         "name": "project",
                         "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "required": false,
+                        "name": "sha256",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1711,9 +1566,7 @@
         },
         "/v3/{org}/{project}/deb/key.asc": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptKeyArmor",
                 "summary": "获取 APT ASCII-Armored OpenPGP 公钥环",
                 "parameters": [
@@ -1814,9 +1667,7 @@
         },
         "/v3/{org}/{project}/deb/dists/{channel}/Release": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptRelease",
                 "summary": "获取 APT Release 元数据索引",
                 "parameters": [
@@ -1927,9 +1778,7 @@
         },
         "/v3/{org}/{project}/deb/dists/{channel}/Release.gpg": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptReleaseGpg",
                 "summary": "获取 APT Release.gpg 分离 OpenPGP 签名",
                 "parameters": [
@@ -2040,9 +1889,7 @@
         },
         "/v3/{org}/{project}/deb/dists/{channel}/InRelease": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptInRelease",
                 "summary": "获取 APT InRelease 明文签名索引",
                 "parameters": [
@@ -2153,9 +2000,7 @@
         },
         "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptByHash",
                 "summary": "获取 APT 不可变 by-hash 索引文件",
                 "parameters": [
@@ -2201,10 +2046,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "binary-amd64",
-                                "binary-arm64"
-                            ]
+                            "enum": ["binary-amd64", "binary-arm64"]
                         },
                         "required": true,
                         "name": "binaryArch",
@@ -2213,10 +2055,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "SHA256",
-                                "SHA512"
-                            ]
+                            "enum": ["SHA256", "SHA512"]
                         },
                         "required": true,
                         "name": "algorithm",
@@ -2308,9 +2147,7 @@
         },
         "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/{file}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptPackagesIndex",
                 "summary": "获取 APT Packages / Packages.gz / Packages.xz 索引",
                 "parameters": [
@@ -2356,10 +2193,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "binary-amd64",
-                                "binary-arm64"
-                            ]
+                            "enum": ["binary-amd64", "binary-arm64"]
                         },
                         "required": true,
                         "name": "binaryArch",
@@ -2368,11 +2202,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "Packages",
-                                "Packages.gz",
-                                "Packages.xz"
-                            ]
+                            "enum": ["Packages", "Packages.gz", "Packages.xz"]
                         },
                         "required": true,
                         "name": "file",
@@ -2455,9 +2285,7 @@
         },
         "/v3/{org}/{project}/deb/pool/{component}/{prefix}/{pkg}/{fileName}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicAptPoolPackage",
                 "summary": "下载 APT .deb 安装包（CDN 302 不可变重定向）",
                 "parameters": [
@@ -2597,9 +2425,7 @@
         },
         "/v3/{org}/{project}/rpm/key.asc": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicRpmKeyArmor",
                 "summary": "获取 RPM Armored OpenPGP 公钥环（含仓库元数据与包体签名公钥）",
                 "parameters": [
@@ -2622,6 +2448,15 @@
                         "required": true,
                         "name": "project",
                         "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "required": false,
+                        "name": "sha256",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2700,9 +2535,7 @@
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepomd",
                 "summary": "获取 RPM repomd.xml 元数据入口",
                 "parameters": [
@@ -2739,10 +2572,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "x86_64",
-                                "aarch64"
-                            ]
+                            "enum": ["x86_64", "aarch64"]
                         },
                         "required": true,
                         "name": "arch",
@@ -2825,9 +2655,7 @@
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml.asc": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepomdAsc",
                 "summary": "获取 RPM repomd.xml.asc 单签 OpenPGP 签名",
                 "parameters": [
@@ -2864,10 +2692,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "x86_64",
-                                "aarch64"
-                            ]
+                            "enum": ["x86_64", "aarch64"]
                         },
                         "required": true,
                         "name": "arch",
@@ -2950,9 +2775,7 @@
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/{file}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepodataFile",
                 "summary": "获取不可变 RPM repodata 文件",
                 "parameters": [
@@ -2989,10 +2812,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "x86_64",
-                                "aarch64"
-                            ]
+                            "enum": ["x86_64", "aarch64"]
                         },
                         "required": true,
                         "name": "arch",
@@ -3084,9 +2904,7 @@
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/Packages/{fileName}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getPublicRpmPackage",
                 "summary": "下载 RPM .rpm 安装包（CDN 302 不可变重定向）",
                 "parameters": [
@@ -3123,10 +2941,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "x86_64",
-                                "aarch64"
-                            ]
+                            "enum": ["x86_64", "aarch64"]
                         },
                         "required": true,
                         "name": "arch",
@@ -3221,9 +3036,7 @@
         },
         "/v3/{org}/{project}/announcements": {
             "get": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "listPublicAnnouncements",
                 "summary": "列出当前公开公告",
                 "parameters": [
@@ -3270,11 +3083,7 @@
                     {
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "windows",
-                                "linux",
-                                "macos"
-                            ]
+                            "enum": ["windows", "linux", "macos"]
                         },
                         "required": false,
                         "name": "platform",
@@ -3391,9 +3200,7 @@
         },
         "/v3/{org}/{project}/announcements/{announcementId}": {
             "get": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "getPublicAnnouncement",
                 "summary": "获取单条公开公告",
                 "parameters": [
@@ -3515,9 +3322,7 @@
         },
         "/v3/{org}/{project}/lobby/status": {
             "get": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "getPublicLobbyStatus",
                 "summary": "获取项目大厅聚合状态",
                 "parameters": [
@@ -3621,9 +3426,7 @@
         },
         "/v3/{org}/{project}/lobby/services/{serviceSlug}/heartbeat": {
             "post": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "submitLobbyHeartbeat",
                 "summary": "提交大厅服务心跳",
                 "parameters": [

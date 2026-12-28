@@ -14,12 +14,10 @@ const credentials = z
     .strictObject({ build: identity, release: identity.optional() })
     .refine(
         ({ build, release }) =>
-            !release ||
-            (
-                release.appId !== build.appId &&
-                release.slug !== build.slug &&
-                release.privateKeyFile !== build.privateKeyFile
-            ),
+            !release
+            || (release.appId !== build.appId
+                && release.slug !== build.slug
+                && release.privateKeyFile !== build.privateKeyFile),
     );
 export type AppIdentity = z.infer<typeof identity>;
 
@@ -40,24 +38,18 @@ export async function githubRequest(
     signal?: AbortSignal,
 ): Promise<unknown> {
     const timeout = AbortSignal.timeout(25_000);
-    const r = await fetch("https://api.github.com" + path, {
+    const r = await fetch(`https://api.github.com${path}`, {
         method,
         headers: { ...headers(token), "content-type": "application/json" },
         redirect: "error",
-        body: body === undefined
-            ? undefined
-            : JSON.stringify(body),
-        signal: signal
-            ? AbortSignal.any([signal, timeout])
-            : timeout,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!r.ok) {
         await r.body?.cancel();
         throw new GitHubError(r.status);
     }
-    return r.status === 204
-        ? null
-        : r.json();
+    return r.status === 204 ? null : r.json();
 }
 
 export async function readApps() {

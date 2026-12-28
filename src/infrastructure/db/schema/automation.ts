@@ -118,7 +118,9 @@ export const automationPlans = pgTable(
         not in ('published','failed','cancelled')`),
         uniqueIndex("automation_scheduled_commit").on(t.channelId, t.scheduledCommit),
         index("automation_plans_tick").on(t.nextTick, t.state),
-        index("automation_follow_up_tick").on(t.followUpAt).where(sql`${t.followUpAt} is not null`),
+        index("automation_follow_up_tick")
+            .on(t.followUpAt)
+            .where(sql`${t.followUpAt} is not null`),
         index("automation_plans_index").on(t.indexSha),
     ],
 );
@@ -156,6 +158,15 @@ export const buildProfiles = pgTable("build_profiles", {
         .notNull(),
 });
 
+export const unsignedNightlyReceipts = pgTable("unsigned_nightly_receipts", {
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id")
+        .notNull()
+        .references(() => channels.id, { onDelete: "cascade" }),
+    digest: text("digest").notNull(),
+    commit: text("commit").notNull(),
+});
+
 export const releaseDrafts = pgTable(
     "release_drafts",
     {
@@ -169,21 +180,28 @@ export const releaseDrafts = pgTable(
         version: text("version").notNull(),
         translations: jsonb("translations").$type<Record<string, string>>().notNull(),
         revision: integer("revision").notNull().default(1),
+        createdAt: time("created_at").notNull().defaultNow(),
         updatedAt: time("updated_at").notNull().defaultNow(),
     },
     (t) => [index("release_drafts_project").on(t.projectId, t.updatedAt)],
 );
 
-export const projectDelegations = pgTable("project_delegations", {
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
-    revision: integer("revision").notNull(),
-    digest: text("digest").notNull(),
-    bundle: text("bundle").notNull(),
-    expiresAt: time("expires_at").notNull(),
-}, (t) => [
-    primaryKey({ columns: [t.projectId, t.revision] }),
-    unique("delegation_digest").on(t.projectId, t.digest),
-]);
+export const projectDelegations = pgTable(
+    "project_delegations",
+    {
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        revision: integer("revision").notNull(),
+        digest: text("digest").notNull(),
+        bundle: text("bundle").notNull(),
+        expiresAt: time("expires_at").notNull(),
+    },
+    (t) => [
+        primaryKey({ columns: [t.projectId, t.revision] }),
+        unique("delegation_digest").on(t.projectId, t.digest),
+    ],
+);
 
 export const platformCounters = pgTable("platform_counters", {
     projectId: uuid("project_id")

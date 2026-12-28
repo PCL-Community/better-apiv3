@@ -39,10 +39,12 @@ import {
     requireActiveSparkleKeys,
     verifySparklePublication,
 } from "@/modules/sparkle/service";
-import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { processBuildRepoSnapshot } from "../../../worker/processors/build-repo-snapshot";
 import { admitRepoPackage } from "../../../worker/processors/verify-repo-package";
+import { delegatedSparkleKeys } from "./delegations";
 import {
     type Approval,
     type AutomationSettings,
@@ -50,6 +52,7 @@ import {
     parseApproval,
     sha256,
 } from "./protocol";
+import type { describeRepositoryPackages } from "./repository-packages";
 import { planFiles } from "./signing";
 
 type SourceFile = Awaited<ReturnType<typeof planFiles>>[number];
@@ -94,6 +97,7 @@ function destinations(a: Approval, settings: AutomationSettings) {
 }
 
 type MirrorTarget = Pick<SourceFile, "objectKey" | "meta">;
+const optionalMirrorWaitMs = 60_000;
 
 async function resolveMirrorUrls(
     tx: Tx,
@@ -111,9 +115,7 @@ async function resolveMirrorUrls(
         throw new Error("未配置可用镜像");
     }
     const targets = files.filter((file) => file.meta.target);
-    if (!targets.length || (
-        signed && signed.size !== targets.length
-    )) {
+    if (!targets.length || (signed && signed.size !== targets.length)) {
         throw new Error("镜像清单与构建目标不匹配");
     }
     const states = await tx
@@ -129,23 +131,24 @@ async function resolveMirrorUrls(
             ),
         )
         .for("share");
-    const byKey = new Map(states.map((row) => [row.mirrorId + "/" + row.objectKey, row]));
+    const byKey = new Map(states.map((row) => [`${row.mirrorId}/${row.objectKey}`, row]));
     const urls: Record<string, string[]> = Object.create(null);
     let waiting = false;
     for (const { objectKey, meta } of targets) {
         const ready = new Set<string>();
+        let firstTransfer = false;
         const expected = signed?.get(meta.name);
         for (const mirror of mirrors) {
-            const url = mirror.publicBaseUrl.replace(/\/+$/, "") + "/" + objectKey;
-            const state = byKey.get(mirror.id + "/" + objectKey);
+            const url = `${mirror.publicBaseUrl.replace(/\/+$/, "")}/${objectKey}`;
+            const state = byKey.get(`${mirror.id}/${objectKey}`);
             if (
-                state?.state === "ready" &&
-                state.verifiedAt &&
-                state.objectSize === meta.bytes &&
-                state.objectSha256 === meta.sha256 &&
-                state.remoteSha256 === meta.sha256 &&
-                state.remoteSize === meta.bytes &&
-                url.startsWith("https://")
+                state?.state === "ready"
+                && state.verifiedAt
+                && state.objectSize === meta.bytes
+                && state.objectSha256 === meta.sha256
+                && state.remoteSha256 === meta.sha256
+                && state.remoteSize === meta.bytes
+                && url.startsWith("https://")
             ) {
                 ready.add(url);
                 if (signed && mirror.required && !expected?.includes(url)) {
@@ -155,35 +158,36 @@ async function resolveMirrorUrls(
                 if (mirror.required) {
                     throw new Error(`镜像 ${mirror.name} 已不可用`);
                 }
+            } else if (!mirror.required) {
+                if (
+                    state
+                    && ((state.state === "pending" && state.attempts === 0)
+                        || (state.state === "syncing" && state.attempts === 1))
+                    && Date.now() - state.updatedAt.getTime() < optionalMirrorWaitMs
+                ) {
+                    firstTransfer = true;
+                }
             } else if (state?.state === "ready") {
                 throw new Error(`镜像 ${mirror.name} 的校验记录与构建产物不一致`);
             } else if (
-                mirror.required &&
-                state?.state === "failed" &&
-                state.attempts >= getEnv().MIRROR_MAX_RETRIES
+                state?.state === "cancelled"
+                || (state?.state === "failed" && !state.nextRetryAt)
             ) {
                 throw new Error(`镜像 ${mirror.name} 同步失败，${state.errorCode}`);
-            } else if (
-                mirror.required ||
-                !state ||
-                state.state === "pending" ||
-                state.state === "syncing"
-            ) {
+            } else {
                 waiting = true;
             }
         }
-        if (signed && (
-            !expected || expected.some((url) => !ready.has(url))
-        )) {
+        if (signed && (!expected || expected.some((url) => !ready.has(url)))) {
             throw new Error("已签名索引中的镜像已停用、地址已变更或同步状态失效");
         }
         if (ready.size) {
             urls[meta.name] = Array.from(ready);
+        } else if (firstTransfer) {
+            waiting = true;
         }
     }
-    return waiting
-        ? null
-        : urls;
+    return waiting ? null : urls;
 }
 
 export async function verifyIndexMirrors(tx: Tx, plan: AutomationPlan) {
@@ -195,21 +199,20 @@ export async function verifyIndexMirrors(tx: Tx, plan: AutomationPlan) {
         throw new Error("镜像缺少已验证的更新索引");
     }
     const index = JSON.parse(plan.indexBytes) as {
-        targets: { name: string; mirrors?: string[] }[]
+        targets: { name: string; mirrors?: string[] }[];
     };
     const signed = new Map(index.targets.map((target) => [target.name, target.mirrors ?? []]));
-    const files = await tx.select()
+    const files = await tx
+        .select()
         .from(automationFiles)
         .where(and(eq(automationFiles.planId, a.id), eq(automationFiles.derived, false)));
     await resolveMirrorUrls(
         tx,
         a,
-        files.map((row) => (
-            {
-                objectKey: row.objectKey,
-                meta: fileSchema.parse(JSON.parse(row.metadata)),
-            }
-        )),
+        files.map((row) => ({
+            objectKey: row.objectKey,
+            meta: fileSchema.parse(JSON.parse(row.metadata)),
+        })),
         signed,
     );
 }
@@ -226,9 +229,7 @@ export async function prepareMirrorsForIndex(
         return {};
     }
     const db = getDb();
-    const files = (
-        await planFiles(plan.id)
-    ).filter((file) => file.meta.target);
+    const files = (await planFiles(plan.id)).filter((file) => file.meta.target);
     const jobKey = and(
         eq(distributionJobs.planId, plan.id),
         eq(distributionJobs.destination, "mirrors"),
@@ -253,7 +254,7 @@ export async function prepareMirrorsForIndex(
                             and(
                                 eq(objectMirrorStates.projectId, a.projectId),
                                 eq(objectMirrorStates.objectKey, objectKey),
-                                eq(objectMirrorStates.state, "failed"),
+                                inArray(objectMirrorStates.state, ["failed", "cancelled"]),
                             ),
                         );
                 }
@@ -276,9 +277,7 @@ export async function prepareMirrorsForIndex(
             .update(distributionJobs)
             .set({
                 state: "failed",
-                error: error instanceof Error
-                    ? error.message.slice(0, 512)
-                    : "镜像同步失败",
+                error: error instanceof Error ? error.message.slice(0, 512) : "镜像同步失败",
             })
             .where(jobKey);
         throw error;
@@ -286,11 +285,7 @@ export async function prepareMirrorsForIndex(
 }
 
 function repoArch(job: Destination) {
-    return job.destination === "apt"
-        ? null
-        : job.arch === "x64"
-            ? "x86_64"
-            : "aarch64";
+    return job.destination === "apt" ? null : job.arch === "x64" ? "x86_64" : "aarch64";
 }
 
 async function repoState(db: Pick<Database, "select">, a: Approval, job: Destination) {
@@ -301,12 +296,34 @@ async function repoState(db: Pick<Database, "select">, a: Approval, job: Destina
     const [config] = await db
         .select()
         .from(projectRepoConfigs)
-        .where(and(
-            eq(projectRepoConfigs.projectId, a.projectId),
-            eq(projectRepoConfigs.format, format),
-        ));
+        .where(
+            and(
+                eq(projectRepoConfigs.projectId, a.projectId),
+                eq(projectRepoConfigs.format, format),
+            ),
+        );
     if (!config?.enabled) {
         throw new Error(`${format.toUpperCase()} 软件源未启用`);
+    }
+    const [plan] = await db
+        .select({
+            bytes: automationPlans.indexBytes,
+            digest: automationPlans.indexSha,
+        })
+        .from(automationPlans)
+        .where(eq(automationPlans.id, a.id));
+    if (!plan?.bytes || sha256(plan.bytes) !== plan.digest) {
+        throw new Error("软件源缺少已验证的更新索引");
+    }
+    const index = JSON.parse(plan.bytes) as {
+        targets: { repositoryPackages?: Awaited<ReturnType<typeof describeRepositoryPackages>> }[];
+    };
+    const pins = index.targets
+        .flatMap((target) => target.repositoryPackages ?? [])
+        .filter((pkg) => pkg.repository === format);
+    const trust = pins[0];
+    if (!trust?.fingerprints.length || pins.some((p) => p.keySha256 !== trust.keySha256)) {
+        throw new Error("软件源密钥与已签名索引不匹配");
     }
     const arch = repoArch(job);
     const [pointer] = await db
@@ -329,27 +346,23 @@ async function repoState(db: Pick<Database, "select">, a: Approval, job: Destina
                 eq(channelRepoMemberships.format, format),
                 isNull(channelRepoMemberships.removedAt),
                 eq(repoPackages.state, "verified"),
-                arch
-                    ? eq(repoPackages.repoArch, arch)
-                    : undefined,
+                arch ? eq(repoPackages.repoArch, arch) : undefined,
             ),
         )
         .orderBy(desc(channelRepoMemberships.addedAt), repoPackages.id);
     const previousId = pointer?.publicationId ?? null;
-    const [channel] = await db.select({
-        paused: automationChannels.paused,
-        currentId: automationChannels.currentId,
-    })
-        .from(automationChannels).where(eq(automationChannels.channelId, a.channelId));
-    const pausedId = channel?.paused
-        ? channel.currentId
-        : null;
-    const configHash = sha256(JSON.stringify([
-        config,
-        pausedId,
-        packages.map((row) => row.pkg.id),
-    ]));
-    return { config, previousId, configHash, format, packages, arch, pausedId };
+    const [channel] = await db
+        .select({
+            paused: automationChannels.paused,
+            currentId: automationChannels.currentId,
+        })
+        .from(automationChannels)
+        .where(eq(automationChannels.channelId, a.channelId));
+    const pausedId = channel?.paused ? channel.currentId : null;
+    const configHash = sha256(
+        JSON.stringify([config, pausedId, packages.map((row) => row.pkg.id)]),
+    );
+    return { config, previousId, configHash, format, packages, arch, pausedId, trust };
 }
 
 async function reserve(
@@ -358,27 +371,80 @@ async function reserve(
     configHash: string,
     packageIds: string[],
     renewal: boolean,
+    paused: boolean,
 ) {
-    const reusable =
-        job.publicationId &&
-        job.previousId === previousId &&
-        job.configHash === configHash &&
-        JSON.stringify(job.packageIds) === JSON.stringify(packageIds);
-    if (reusable && !renewal) {
-        return job.publicationId!;
+    const db = getDb();
+    const pendingHash = sha256(JSON.stringify([previousId, configHash, packageIds, paused]));
+    const pendingId = renewal ? job.pendingPublicationId : job.publicationId;
+    const reusable = renewal
+        ? job.pendingHash === pendingHash
+        : job.previousId === previousId
+          && job.configHash === configHash
+          && JSON.stringify(job.packageIds) === JSON.stringify(packageIds);
+    if (pendingId && reusable) {
+        const [entry] =
+            job.destination === "sparkle"
+                ? await db
+                      .select({
+                          expires: sparklePublications.expiresAt,
+                          state: sparklePublications.state,
+                      })
+                      .from(sparklePublications)
+                      .where(eq(sparklePublications.id, pendingId))
+                : await db
+                      .select({
+                          expires: repoPublications.validUntil,
+                          state: repoPublications.state,
+                      })
+                      .from(repoPublications)
+                      .where(eq(repoPublications.id, pendingId));
+        if (
+            !entry
+            || (entry.expires
+                && entry.expires > new Date()
+                && ["awaiting_signature", "verified"].includes(entry.state))
+        ) {
+            return pendingId;
+        }
     }
     const publicationId = randomUUID();
-    if (!renewal) {
-        await getDb()
+    await db.transaction(async (tx) => {
+        const [saved] = await tx
             .update(distributionJobs)
-            .set({
-                previousId,
-                configHash,
-                publicationId,
-                packageIds,
-            })
-            .where(matches(job));
-    }
+            .set(
+                renewal
+                    ? { pendingPublicationId: publicationId, pendingHash }
+                    : { previousId, configHash, publicationId, packageIds },
+            )
+            .where(
+                and(matches(job), renewal ? eq(distributionJobs.retryAt, job.retryAt!) : undefined),
+            )
+            .returning({ id: distributionJobs.planId });
+        if (!saved) {
+            throw new Error("分发任务已发生变化");
+        }
+        if (!pendingId) {
+            return;
+        }
+        if (job.destination === "sparkle") {
+            await tx
+                .update(sparklePublications)
+                .set({ state: "rejected" })
+                .where(
+                    and(
+                        eq(sparklePublications.id, pendingId),
+                        isNull(sparklePublications.publishedAt),
+                    ),
+                );
+        } else {
+            await tx
+                .update(repoPublications)
+                .set({ state: "rejected", deleteAfterAt: new Date() })
+                .where(
+                    and(eq(repoPublications.id, pendingId), isNull(repoPublications.publishedAt)),
+                );
+        }
+    });
     return publicationId;
 }
 
@@ -390,30 +456,28 @@ async function prepareRepo(
     paused = false,
 ) {
     const db = getDb();
-    const { config, previousId, configHash, format, packages, arch, pausedId } = await repoState(
-        db,
-        a,
-        job,
-    );
-    const fingerprints = (
-        await requireActiveRepoOpenPgpKeys(a.projectId, format)
-    ).map(
-        (k) => k.fingerprint,
-    );
+    const { config, previousId, configHash, format, packages, arch, pausedId, trust } =
+        await repoState(db, a, job);
+    const fingerprints = (await requireActiveRepoOpenPgpKeys(a.projectId, format))
+        .map((k) => k.fingerprint.toUpperCase())
+        .filter((fp) => trust.fingerprints.includes(fp));
+    if (!fingerprints.length) {
+        throw new Error("已签名索引中的软件源密钥均已停用");
+    }
     const packageIds: string[] = [];
     const versions = new Set<string>();
     if (!renewal) {
-        const requested = new Set(a.targets.filter((t) => t.platform === "linux")
-            .map((t) => t.arch));
+        const requested = new Set(
+            a.targets.filter((t) => t.platform === "linux").map((t) => t.arch),
+        );
         for (const arch of requested) {
             if (job.arch !== "all" && job.arch !== arch) {
                 continue;
             }
-            const matches = files.filter((f) => f.meta.repository === format && f.meta.arch
-                                                === arch);
-            if ((
-                    arch !== "arm64" && arch !== "x64"
-                ) || matches.length !== 1) {
+            const matches = files.filter(
+                (f) => f.meta.repository === format && f.meta.arch === arch,
+            );
+            if ((arch !== "arm64" && arch !== "x64") || matches.length !== 1) {
                 throw new Error(`${format.toUpperCase()} ${arch} 缺少唯一的安装包`);
             }
             const { meta, objectKey } = matches[0]!;
@@ -433,15 +497,19 @@ async function prepareRepo(
         versions.add(a.id);
     }
     for (const { pkg } of packages) {
-        if (pkg.releaseId === pausedId || (
-            paused && pkg.releaseId === a.id
-        )) {continue;}
-        if (!a.targets.some(target => target.platform === "linux" &&
-                                      (
-                                          target.arch === "x64"
-                                              ? ["amd64", "x86_64"]
-                                              : ["arm64", "aarch64"]
-                                      ).includes(pkg.repoArch))) {
+        if (pkg.releaseId === pausedId || (paused && pkg.releaseId === a.id)) {
+            continue;
+        }
+        if (
+            !a.targets.some(
+                (target) =>
+                    target.platform === "linux"
+                    && (target.arch === "x64"
+                        ? ["amd64", "x86_64"]
+                        : ["arm64", "aarch64"]
+                    ).includes(pkg.repoArch),
+            )
+        ) {
             continue;
         }
         if (versions.size < config.maxVersionsPerChannel || versions.has(pkg.releaseId)) {
@@ -451,11 +519,9 @@ async function prepareRepo(
             }
         }
     }
-    const publicationId = await reserve(job, previousId, configHash, packageIds, renewal);
+    const publicationId = await reserve(job, previousId, configHash, packageIds, renewal, paused);
     const findEntry = async () =>
-        (
-            await db.select().from(repoPublications).where(eq(repoPublications.id, publicationId))
-        )[0];
+        (await db.select().from(repoPublications).where(eq(repoPublications.id, publicationId)))[0];
     let entry = await findEntry();
     if (!entry) {
         await processBuildRepoSnapshot({
@@ -467,11 +533,7 @@ async function prepareRepo(
                 channelId: a.channelId,
                 format,
                 repoArch: arch,
-                source: paused
-                    ? "withdrawal"
-                    : renewal
-                        ? "renewal"
-                        : "release",
+                source: paused ? "withdrawal" : renewal ? "renewal" : "release",
             },
         });
         entry = await findEntry();
@@ -491,12 +553,17 @@ async function prepareRepo(
             bytes,
             fingerprints,
         });
-        await verifyRepoPublication(a.orgId, a.projectId, publicationId, signatures);
+        await verifyRepoPublication(a.orgId, a.projectId, publicationId, signatures, fingerprints);
     }
     return { ...job, publicationId, previousId, packageIds, configHash };
 }
 
-async function sparkleState(db: Pick<Database, "select">, a: Approval, targetId: string) {
+async function sparkleState(
+    db: Pick<Database, "select" | "selectDistinctOn">,
+    a: Approval,
+    targetId: string,
+    renewal: boolean,
+) {
     const [config] = await db
         .select()
         .from(projectSparkleConfigs)
@@ -505,17 +572,35 @@ async function sparkleState(db: Pick<Database, "select">, a: Approval, targetId:
         throw new Error("Sparkle 分发未启用");
     }
     const [pointer] = await db
-        .select()
+        .select({
+            publicationId: channelSparklePointers.publicationId,
+            policy: sparklePublications.signaturePolicySnapshot,
+        })
         .from(channelSparklePointers)
+        .innerJoin(
+            sparklePublications,
+            eq(sparklePublications.id, channelSparklePointers.publicationId),
+        )
         .where(
             and(
                 eq(channelSparklePointers.channelId, a.channelId),
                 eq(channelSparklePointers.targetId, targetId),
             ),
         );
+    const delegated = await delegatedSparkleKeys(db, a.projectId, a.channelId, renewal);
+    const previous = pointer?.policy.required as { scheme: string; keyId: string }[] | undefined;
+    if (renewal && (!previous || (delegated && !isDeepStrictEqual(delegated, previous)))) {
+        throw new Error("在线 Appcast 与当前频道授权不匹配");
+    }
+    const required = await requireActiveSparkleKeys(
+        a.projectId,
+        delegated ?? (renewal ? previous : null),
+        db,
+    );
     return {
+        required,
         previousId: pointer?.publicationId ?? null,
-        configHash: sha256(JSON.stringify(config)),
+        configHash: sha256(JSON.stringify([config, required])),
     };
 }
 
@@ -529,16 +614,16 @@ async function prepareSparkle(
     const matches = files.filter((f) => f.meta.sparkle && f.meta.arch === job.arch);
     const file = matches[0];
     if (
-        matches.length !== 1 ||
-        !file?.targetId ||
-        !file.meta.sparkleSignature ||
-        !file.meta.sparkleVersion
+        matches.length !== 1
+        || !file?.targetId
+        || !file.meta.sparkleSignature
+        || !file.meta.sparkleVersion
     ) {
         throw new Error(`Sparkle ${job.arch} 缺少已签名的 macOS 更新包`);
     }
     const targetId = file.targetId;
     const db = getDb();
-    const { previousId, configHash } = await sparkleState(db, a, targetId);
+    const { previousId, configHash, required } = await sparkleState(db, a, targetId, renewal);
     const [artifact] = await db
         .select()
         .from(artifacts)
@@ -564,8 +649,7 @@ async function prepareSparkle(
             shortVersionString: a.version,
         })
         .onConflictDoNothing();
-    const required = await requireActiveSparkleKeys(a.projectId);
-    const publicationId = await reserve(job, previousId, configHash, [], renewal);
+    const publicationId = await reserve(job, previousId, configHash, [], renewal, paused);
     const [entry] = await db
         .select()
         .from(sparklePublications)
@@ -582,26 +666,17 @@ async function prepareSparkle(
             )
             .orderBy(desc(sparklePublications.publicationSequence))
             .limit(1);
-        const publicationSequence = (
-                                        last?.publicationSequence ?? 0
-                                    ) + 1;
-        const deploymentSequence = (
-                                       last?.deploymentSequence ?? 0
-                                   ) + (
-                                       renewal
-                                           ? 0
-                                           : 1
-                                   );
+        const publicationSequence = (last?.publicationSequence ?? 0) + 1;
+        const deploymentSequence = (last?.deploymentSequence ?? 0) + (renewal ? 0 : 1);
         const publishedAt = new Date();
-        const expiresAt = new Date(publishedAt.getTime() + getEnv().MANIFEST_EXPIRY_DAYS
-                                   * 86400000);
+        const expiresAt = new Date(
+            publishedAt.getTime() + getEnv().MANIFEST_EXPIRY_DAYS * 86400000,
+        );
         const built = await buildSparkleXmlArtifacts({
             projectId: a.projectId,
             channelId: a.channelId,
             targetId,
-            kind: paused
-                ? "pause"
-                : "release",
+            kind: paused ? "pause" : "release",
             releaseId: a.id,
             deploymentSequence,
             publicationSequence,
@@ -631,14 +706,8 @@ async function prepareSparkle(
             sha256: built.sha256,
             signaturePolicySnapshot: built.signaturePolicy,
             expiresAt,
-            kind: paused
-                ? "pause"
-                : renewal
-                    ? "renewal"
-                    : "release",
-            renewedFromId: renewal
-                ? previousId
-                : null,
+            kind: paused ? "pause" : renewal ? "renewal" : "release",
+            renewedFromId: renewal ? previousId : null,
         });
     }
     if (entry?.state !== "verified") {
@@ -673,11 +742,10 @@ export async function prepareDistribution(plan: AutomationPlan, settings: Automa
     const db = getDb();
     await db
         .insert(distributionJobs)
-        .values(requests.map((item) => (
-            { planId: plan.id, ...item }
-        )))
+        .values(requests.map((item) => ({ planId: plan.id, ...item })))
         .onConflictDoNothing();
-    const rows = await db.select()
+    const rows = await db
+        .select()
         .from(distributionJobs)
         .where(eq(distributionJobs.planId, plan.id));
     const files = await planFiles(plan.id);
@@ -685,12 +753,11 @@ export async function prepareDistribution(plan: AutomationPlan, settings: Automa
         const job = rows.find(
             (item) => item.destination === request.destination && item.arch === request.arch,
         )!;
-        if (job.state === "active" || (
-            job.state === "ready" && job.destination !== "mirrors"
-        )) {
+        if (job.state === "active" || (job.state === "ready" && job.destination !== "mirrors")) {
             continue;
         }
-        await db.update(distributionJobs)
+        await db
+            .update(distributionJobs)
             .set({ state: "preparing", error: null })
             .where(matches(job));
         try {
@@ -707,9 +774,7 @@ export async function prepareDistribution(plan: AutomationPlan, settings: Automa
                 .update(distributionJobs)
                 .set({
                     state: "failed",
-                    error: error instanceof Error
-                        ? error.message.slice(0, 512)
-                        : "分发准备失败",
+                    error: error instanceof Error ? error.message.slice(0, 512) : "分发准备失败",
                 })
                 .where(matches(job));
             throw error;
@@ -752,26 +817,29 @@ async function activateRepo(tx: Tx, a: Approval, job: DistributionJob, now: Date
         .where(
             and(
                 eq(signingKeys.projectId, a.projectId),
-                eq(
-                    signingKeys.usage,
-                    format === "apt"
-                        ? "apt_repo"
-                        : "rpm_repo",
-                ),
+                eq(signingKeys.usage, format === "apt" ? "apt_repo" : "rpm_repo"),
                 eq(signingKeys.state, "active"),
                 eq(signingKeys.keyId, entry.signingKeyId!),
             ),
-        ).for("share");
-    if (!key) {
+        )
+        .for("share");
+    if (!key || !state.trust.fingerprints.includes(key.fingerprint.toUpperCase())) {
         throw new Error("软件源签名密钥已停用");
     }
-    const activeRpmKeys = format === "rpm" && config.rpmRequirePackageSig
-        ? await tx.select({ fingerprint: signingKeys.fingerprint }).from(signingKeys)
-            .where(and(
-                eq(signingKeys.projectId, a.projectId), eq(signingKeys.usage, "rpm_package"),
-                eq(signingKeys.state, "active"),
-            )).for("share")
-        : [];
+    const activeRpmKeys =
+        format === "rpm" && config.rpmRequirePackageSig
+            ? await tx
+                  .select({ fingerprint: signingKeys.fingerprint })
+                  .from(signingKeys)
+                  .where(
+                      and(
+                          eq(signingKeys.projectId, a.projectId),
+                          eq(signingKeys.usage, "rpm_package"),
+                          eq(signingKeys.state, "active"),
+                      ),
+                  )
+                  .for("share")
+            : [];
     const approved = await tx
         .select()
         .from(repoPackages)
@@ -781,26 +849,26 @@ async function activateRepo(tx: Tx, a: Approval, job: DistributionJob, now: Date
                 eq(repoPackages.state, "verified"),
                 eq(repoPackages.format, format),
                 inArray(repoPackages.id, job.packageIds),
-                arch
-                    ? eq(repoPackages.repoArch, arch)
-                    : undefined,
+                arch ? eq(repoPackages.repoArch, arch) : undefined,
             ),
         )
         .for("share");
     if (
-        approved.length !== job.packageIds.length ||
-        (
-            !approved.length && entry.source !== "withdrawal" && entry.source !== "renewal"
-        ) ||
-        approved.some(
+        approved.length !== job.packageIds.length
+        || (!approved.length && entry.source !== "withdrawal" && entry.source !== "renewal")
+        || approved.some(
             (pkg) =>
-        !pkg.packageName ||
-        !config.allowedPackageNames.includes(pkg.packageName) ||
-        (
-            format === "rpm" && config.rpmRequirePackageSig &&
-            !activeRpmKeys.some(key => pkg.rpmSigFingerprints.some(fp =>
-                fp.toUpperCase() === key.fingerprint.toUpperCase()))
-        ),
+                !pkg.packageName
+                || !config.allowedPackageNames.includes(pkg.packageName)
+                || (format === "rpm"
+                    && config.rpmRequirePackageSig
+                    && !activeRpmKeys.some(
+                        (key) =>
+                            state.trust.packageFingerprints.includes(key.fingerprint.toUpperCase())
+                            && pkg.rpmSigFingerprints.some(
+                                (fp) => fp.toUpperCase() === key.fingerprint.toUpperCase(),
+                            ),
+                    )),
         )
     ) {
         throw new Error("软件包状态或软件源策略发生变化");
@@ -833,15 +901,13 @@ async function activateRepo(tx: Tx, a: Approval, job: DistributionJob, now: Date
         await tx
             .insert(channelRepoMemberships)
             .values(
-                job.packageIds.map((repoPackageId) => (
-                    {
-                        organizationId: a.orgId,
-                        projectId: a.projectId,
-                        channelId: a.channelId,
-                        format,
-                        repoPackageId,
-                    }
-                )),
+                job.packageIds.map((repoPackageId) => ({
+                    organizationId: a.orgId,
+                    projectId: a.projectId,
+                    channelId: a.channelId,
+                    format,
+                    repoPackageId,
+                })),
             )
             .onConflictDoNothing();
     }
@@ -851,7 +917,8 @@ async function activateRepo(tx: Tx, a: Approval, job: DistributionJob, now: Date
             .set({ state: "superseded", deleteAfterAt })
             .where(eq(repoPublications.id, previousId));
     }
-    await tx.update(repoPublications)
+    await tx
+        .update(repoPublications)
         .set({ publishedAt: now })
         .where(eq(repoPublications.id, entry.id));
     await tx
@@ -892,8 +959,12 @@ async function activateSparkle(tx: Tx, a: Approval, job: DistributionJob, now: D
     if (!entry || entry.expiresAt <= now) {
         throw new Error("Appcast 尚未验证或已过期");
     }
-    checkCurrent(job, await sparkleState(tx, a, entry.targetId));
-    const required = entry.signaturePolicySnapshot.required as { keyId: string }[];
+    const state = await sparkleState(tx, a, entry.targetId, job.state === "active");
+    checkCurrent(job, state);
+    const { required } = state;
+    if (!isDeepStrictEqual(entry.signaturePolicySnapshot.required, required)) {
+        throw new Error("Appcast 签名策略与频道授权不匹配");
+    }
     const keys = await tx
         .select()
         .from(signingKeys)
@@ -907,7 +978,8 @@ async function activateSparkle(tx: Tx, a: Approval, job: DistributionJob, now: D
                     required.map((key) => key.keyId),
                 ),
             ),
-        );
+        )
+        .for("share");
     if (keys.length !== 2) {
         throw new Error("Appcast 的签名密钥已停用");
     }
@@ -939,6 +1011,9 @@ async function activate(tx: Tx, a: Approval, job: DistributionJob) {
         .update(distributionJobs)
         .set({
             state: "active",
+            pendingPublicationId: null,
+            pendingHash: null,
+            retryAt: null,
             withdrawn: job.withdrawn,
             publicationId: job.publicationId,
             previousId: job.previousId,
@@ -983,64 +1058,100 @@ export async function activateDistribution(
     const a = parseApproval(plan.approval);
     const requests = destinations(a, settings);
     await tx.select().from(channels).where(eq(channels.id, a.channelId)).for("update");
-    const jobs = await tx.select().from(distributionJobs)
-        .where(eq(distributionJobs.planId, a.id)).for("update");
+    const jobs = await tx
+        .select()
+        .from(distributionJobs)
+        .where(eq(distributionJobs.planId, a.id))
+        .for("update");
     for (const request of requests) {
-        const job = jobs.find(row => row.destination === request.destination && row.arch
-                                     === request.arch);
+        const job = jobs.find(
+            (row) => row.destination === request.destination && row.arch === request.arch,
+        );
         if (request.destination === "mirrors") {
             await verifyIndexMirrors(tx, plan);
         }
-        if (job?.state === "active") {continue;}
+        if (job?.state === "active") {
+            continue;
+        }
         if (job?.state !== "ready") {
             throw new Error("分发准备尚未完成");
         }
         await activate(tx, a, job);
     }
-    const current = jobs.flatMap(j => j.publicationId
-        ? [j.publicationId]
-        : []);
-    await tx.delete(channelSparklePointers).where(and(
-        eq(channelSparklePointers.channelId, a.channelId),
-        notInArray(channelSparklePointers.publicationId, current),
-    ));
-    const removed = await tx.delete(channelRepoPointers).where(and(
-        eq(channelRepoPointers.channelId, a.channelId),
-        notInArray(channelRepoPointers.publicationId, current),
-    )).returning();
+    const current = jobs.flatMap((j) => (j.publicationId ? [j.publicationId] : []));
+    await tx
+        .delete(channelSparklePointers)
+        .where(
+            and(
+                eq(channelSparklePointers.channelId, a.channelId),
+                notInArray(channelSparklePointers.publicationId, current),
+            ),
+        );
+    const removed = await tx
+        .delete(channelRepoPointers)
+        .where(
+            and(
+                eq(channelRepoPointers.channelId, a.channelId),
+                notInArray(channelRepoPointers.publicationId, current),
+            ),
+        )
+        .returning();
     for (const pointer of removed) {
-        const [config] = await tx.select().from(projectRepoConfigs).where(and(
-            eq(projectRepoConfigs.projectId, a.projectId),
-            eq(projectRepoConfigs.format, pointer.format),
-        ));
-        const deleteAfterAt = new Date(Date.now() + (
-            config?.retentionDays ?? 30
-        ) * 86400000);
-        await tx.update(repoPublications).set({ state: "superseded", deleteAfterAt })
+        const [config] = await tx
+            .select()
+            .from(projectRepoConfigs)
+            .where(
+                and(
+                    eq(projectRepoConfigs.projectId, a.projectId),
+                    eq(projectRepoConfigs.format, pointer.format),
+                ),
+            );
+        const deleteAfterAt = new Date(Date.now() + (config?.retentionDays ?? 30) * 86400000);
+        await tx
+            .update(repoPublications)
+            .set({ state: "superseded", deleteAfterAt })
             .where(eq(repoPublications.id, pointer.publicationId));
-        const packageIds = tx.select({ id: repoPackages.id }).from(repoPackages).where(and(
-            eq(repoPackages.projectId, a.projectId), eq(repoPackages.format, pointer.format),
-            pointer.format === "rpm"
-                ? eq(repoPackages.repoArch, pointer.repoArchKey)
-                : undefined,
-        ));
-        const old = await tx.update(channelRepoMemberships)
+        const packageIds = tx
+            .select({ id: repoPackages.id })
+            .from(repoPackages)
+            .where(
+                and(
+                    eq(repoPackages.projectId, a.projectId),
+                    eq(repoPackages.format, pointer.format),
+                    pointer.format === "rpm"
+                        ? eq(repoPackages.repoArch, pointer.repoArchKey)
+                        : undefined,
+                ),
+            );
+        const old = await tx
+            .update(channelRepoMemberships)
             .set({ removedAt: new Date() })
-            .where(and(
-                eq(channelRepoMemberships.channelId, a.channelId),
-                eq(channelRepoMemberships.format, pointer.format),
-                isNull(channelRepoMemberships.removedAt),
-                inArray(channelRepoMemberships.repoPackageId, packageIds),
-            ))
+            .where(
+                and(
+                    eq(channelRepoMemberships.channelId, a.channelId),
+                    eq(channelRepoMemberships.format, pointer.format),
+                    isNull(channelRepoMemberships.removedAt),
+                    inArray(channelRepoMemberships.repoPackageId, packageIds),
+                ),
+            )
             .returning({ id: channelRepoMemberships.repoPackageId });
         if (old.length) {
-            const remaining = tx.select({ id: channelRepoMemberships.repoPackageId })
+            const remaining = tx
+                .select({ id: channelRepoMemberships.repoPackageId })
                 .from(channelRepoMemberships)
                 .where(isNull(channelRepoMemberships.removedAt));
-            await tx.update(repoPackages).set({ state: "retired", deleteAfterAt }).where(and(
-                inArray(repoPackages.id, old.map(pkg => pkg.id)),
-                notInArray(repoPackages.id, remaining),
-            ));
+            await tx
+                .update(repoPackages)
+                .set({ state: "retired", deleteAfterAt })
+                .where(
+                    and(
+                        inArray(
+                            repoPackages.id,
+                            old.map((pkg) => pkg.id),
+                        ),
+                        notInArray(repoPackages.id, remaining),
+                    ),
+                );
         }
     }
 }
@@ -1069,23 +1180,47 @@ export async function renewDistributions(onlyChanges = false) {
                     AND (${sparklePublications.kind} = 'pause') <> ${automationChannels.paused}))`,
             ),
         );
-    for (const { job, plan, paused } of rows) {
+    for (const { job: active, plan, paused } of rows) {
         const a = parseApproval(plan.approval);
+        const retryAt = new Date(Date.now() + 3 * 60000);
+        const [job] = await db
+            .update(distributionJobs)
+            .set({ retryAt })
+            .where(
+                and(
+                    matches(active),
+                    eq(distributionJobs.state, "active"),
+                    eq(distributionJobs.publicationId, active.publicationId!),
+                    or(isNull(distributionJobs.retryAt), lte(distributionJobs.retryAt, new Date())),
+                ),
+            )
+            .returning();
+        if (!job) {
+            continue;
+        }
+        const claimed = and(matches(job), eq(distributionJobs.retryAt, retryAt));
         try {
             const next =
                 job.destination === "sparkle"
                     ? await prepareSparkle(a, job, await planFiles(a.id), true, paused)
                     : await prepareRepo(a, job, [], true, paused);
             await db.transaction(async (tx) => {
-                await tx.select().from(channels).where(eq(channels.id, a.channelId)).for("update");
                 const [config] = await tx
                     .select()
                     .from(automationChannels)
-                    .where(eq(automationChannels.channelId, a.channelId));
+                    .where(eq(automationChannels.channelId, a.channelId))
+                    .for("update");
+                await tx.select().from(channels).where(eq(channels.id, a.channelId)).for("update");
+                const [current] = await tx
+                    .select()
+                    .from(distributionJobs)
+                    .where(claimed)
+                    .for("update");
                 if (
-                    next.previousId !== job.publicationId ||
-                    config?.currentId !== a.id ||
-                    config.paused !== paused
+                    current?.pendingPublicationId !== next.publicationId
+                    || next.previousId !== job.publicationId
+                    || config?.currentId !== a.id
+                    || config.paused !== paused
                 ) {
                     throw new Error("当前软件源或 Appcast 已发生变更");
                 }
@@ -1093,10 +1228,13 @@ export async function renewDistributions(onlyChanges = false) {
             });
             await invalidate(a);
         } catch (error) {
-            if (paused !== job.withdrawn) {
-                await db.update(distributionJobs).set({ error: "WITHDRAWAL_PENDING" })
-                    .where(and(matches(job), eq(distributionJobs.withdrawn, job.withdrawn)));
-            }
+            await db
+                .update(distributionJobs)
+                .set({
+                    error: paused === job.withdrawn ? "RENEWAL_PENDING" : "WITHDRAWAL_PENDING",
+                    retryAt: new Date(Date.now() + 60000),
+                })
+                .where(claimed);
             getLogger().warn(
                 { err: error, planId: plan.id, destination: job.destination },
                 "failed to renew distribution",

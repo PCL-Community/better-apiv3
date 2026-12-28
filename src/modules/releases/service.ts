@@ -77,21 +77,19 @@ export async function listProjectReleases(
         )
         .groupBy(artifacts.releaseId);
     const countMap = new Map(counts.map((count) => [count.releaseId, count]));
-    return rows.map((row) => (
-        {
-            id: row.id,
-            organizationId: row.organizationId,
-            projectId: row.projectId,
-            version: row.version,
-            versionCode: row.versionCode,
-            notes: row.notes,
-            state: row.state,
-            rowVersion: row.rowVersion,
-            artifactCount: countMap.get(row.id)?.total ?? 0,
-            createdAt: row.createdAt.toISOString(),
-            updatedAt: row.updatedAt.toISOString(),
-        }
-    ));
+    return rows.map((row) => ({
+        id: row.id,
+        organizationId: row.organizationId,
+        projectId: row.projectId,
+        version: row.version,
+        versionCode: row.versionCode,
+        notes: row.notes,
+        state: row.state,
+        rowVersion: row.rowVersion,
+        artifactCount: countMap.get(row.id)?.total ?? 0,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }));
 }
 
 export async function getProjectRelease(
@@ -162,24 +160,22 @@ export async function listVerifiedArtifacts(
         .innerJoin(projectTargets, eq(artifacts.targetId, projectTargets.id))
         .where(eq(artifacts.projectId, projectId))
         .orderBy(desc(artifacts.createdAt));
-    return rows.map(({ artifact, release, target }) => (
-        {
-            id: artifact.id,
-            releaseId: release.id,
-            releaseVersion: release.version,
-            fileName: artifact.fileName,
-            sha256: artifact.sha256,
-            size: artifact.size,
-            targetId: target.id,
-            target: {
-                id: target.id,
-                platform: target.platform,
-                arch: target.arch,
-                packageFormat: target.packageFormat,
-                delivery: target.delivery,
-            },
-        }
-    ));
+    return rows.map(({ artifact, release, target }) => ({
+        id: artifact.id,
+        releaseId: release.id,
+        releaseVersion: release.version,
+        fileName: artifact.fileName,
+        sha256: artifact.sha256,
+        size: artifact.size,
+        targetId: target.id,
+        target: {
+            id: target.id,
+            platform: target.platform,
+            arch: target.arch,
+            packageFormat: target.packageFormat,
+            delivery: target.delivery,
+        },
+    }));
 }
 
 export async function resyncArtifactMirror(
@@ -300,17 +296,15 @@ export async function getArtifactMirrorStates(
             ),
         )
         .orderBy(storageMirrors.priority, storageMirrors.createdAt);
-    return rows.map((row) => (
-        {
-            mirrorId: row.mirror.id,
-            name: row.mirror.name,
-            kind: row.mirror.kind,
-            required: row.mirror.required,
-            state: row.state.state,
-            verifiedAt: row.state.verifiedAt?.toISOString() ?? null,
-            errorCode: row.state.errorCode,
-        }
-    ));
+    return rows.map((row) => ({
+        mirrorId: row.mirror.id,
+        name: row.mirror.name,
+        kind: row.mirror.kind,
+        required: row.mirror.required,
+        state: row.state.state,
+        verifiedAt: row.state.verifiedAt?.toISOString() ?? null,
+        errorCode: row.state.errorCode,
+    }));
 }
 
 export async function listProjectArtifacts(projectId: string) {

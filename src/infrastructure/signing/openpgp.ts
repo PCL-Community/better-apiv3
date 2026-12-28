@@ -56,10 +56,7 @@ function crc24(data: Uint8Array): number {
     return crc & 0xffffff;
 }
 
-export function encodeOpenPgpArmor(
-    binary: Uint8Array,
-    blockType = "PUBLIC KEY BLOCK",
-): string {
+export function encodeOpenPgpArmor(binary: Uint8Array, blockType = "PUBLIC KEY BLOCK"): string {
     const b64 = Buffer.from(binary).toString("base64");
     const wrapped = b64.match(/.{1,64}/g)?.join("\n") ?? "";
     const checksum = Buffer.alloc(3);
@@ -80,8 +77,12 @@ function decodeAsciiArmor(armored: string): Buffer {
     }
     const beginMatch = armored.match(/-----BEGIN PGP PUBLIC KEY BLOCK-----\r?\n/);
     const endMatch = armored.match(/\r?\n-----END PGP PUBLIC KEY BLOCK-----/);
-    if (!beginMatch || beginMatch.index === undefined || !endMatch || endMatch.index
-        === undefined) {
+    if (
+        !beginMatch
+        || beginMatch.index === undefined
+        || !endMatch
+        || endMatch.index === undefined
+    ) {
         throw new Error("无效的 OpenPGP ASCII Armor 公钥块");
     }
     const bodyStart = beginMatch.index + beginMatch[0].length;
@@ -143,49 +144,14 @@ function parseOpenPgpPackets(bytes: Buffer): ParsedPacket[] {
     while (offset < bytes.length) {
         const header = bytes[offset]!;
         offset += 1;
-        if ((
-                header & 0x80
-            ) === 0) {
+        if ((header & 0x80) === 0) {
             throw new Error("无效的 OpenPGP 数据包头");
         }
         let tag: number;
         let bodyLen: number;
-        if ((
-                header & 0x40
-            ) !== 0) {
-            // New format packet header (RFC 4880 §4.2.2)
-            tag = header & 0x3f;
-            if (offset >= bytes.length) {
-                throw new Error("OpenPGP 数据包长度截断");
-            }
-            const l0 = bytes[offset]!;
-            offset += 1;
-            if (l0 < 192) {
-                bodyLen = l0;
-            } else if (l0 < 224) {
-                if (offset >= bytes.length) {
-                    throw new Error("OpenPGP 数据包长度截断");
-                }
-                bodyLen = (
-                              (
-                                  l0 - 192
-                              ) << 8
-                          ) + bytes[offset]! + 192;
-                offset += 1;
-            } else if (l0 === 255) {
-                if (offset + 4 > bytes.length) {
-                    throw new Error("OpenPGP 数据包长度截断");
-                }
-                bodyLen = bytes.readUInt32BE(offset);
-                offset += 4;
-            } else {
-                throw new Error("不支持部分长度编码的 OpenPGP 公钥包");
-            }
-        } else {
+        if ((header & 0x40) === 0) {
             // Old format packet header
-            tag = (
-                      header >> 2
-                  ) & 0x0f;
+            tag = (header >> 2) & 0x0f;
             const lenType = header & 0x03;
             if (lenType === 0) {
                 if (offset + 1 > bytes.length) {
@@ -207,6 +173,31 @@ function parseOpenPgpPackets(bytes: Buffer): ParsedPacket[] {
                 offset += 4;
             } else {
                 bodyLen = bytes.length - offset;
+            }
+        } else {
+            // New format packet header (RFC 4880 §4.2.2)
+            tag = header & 0x3f;
+            if (offset >= bytes.length) {
+                throw new Error("OpenPGP 数据包长度截断");
+            }
+            const l0 = bytes[offset]!;
+            offset += 1;
+            if (l0 < 192) {
+                bodyLen = l0;
+            } else if (l0 < 224) {
+                if (offset >= bytes.length) {
+                    throw new Error("OpenPGP 数据包长度截断");
+                }
+                bodyLen = ((l0 - 192) << 8) + bytes[offset]! + 192;
+                offset += 1;
+            } else if (l0 === 255) {
+                if (offset + 4 > bytes.length) {
+                    throw new Error("OpenPGP 数据包长度截断");
+                }
+                bodyLen = bytes.readUInt32BE(offset);
+                offset += 4;
+            } else {
+                throw new Error("不支持部分长度编码的 OpenPGP 公钥包");
             }
         }
 
@@ -364,9 +355,7 @@ export function inspectOpenPgpPublicKey(
         }
     }
 
-    const allFingerprints = Array.from(
-        new Set([primaryInfo.fingerprint, ...subkeyFingerprints]),
-    );
+    const allFingerprints = Array.from(new Set([primaryInfo.fingerprint, ...subkeyFingerprints]));
 
     return {
         fingerprint: primaryInfo.fingerprint,
@@ -384,14 +373,11 @@ export function buildOpenPgpKeyringBinary(binaryBase64List: string[]): Buffer {
 
 export function buildOpenPgpKeyringArmor(armoredList: string[]): string {
     const raw = Buffer.concat(
-        armoredList.map((entry) => Buffer.from(
-            inspectOpenPgpPublicKey(entry).binaryBase64,
-            "base64",
-        )),
+        armoredList.map((entry) =>
+            Buffer.from(inspectOpenPgpPublicKey(entry).binaryBase64, "base64"),
+        ),
     );
-    return raw.length > 0
-        ? encodeOpenPgpArmor(raw)
-        : "";
+    return raw.length > 0 ? encodeOpenPgpArmor(raw) : "";
 }
 
 function parseSqvSignerFingerprints(stdout: string): string[] {
@@ -410,10 +396,7 @@ function parseSqvSignerFingerprints(stdout: string): string[] {
 }
 
 function normalizeCleartextLf(bytes: Uint8Array): string {
-    return Buffer.from(bytes)
-        .toString("utf8")
-        .replace(/\r\n/g, "\n")
-        .replace(/\n+$/, "");
+    return Buffer.from(bytes).toString("utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
 }
 
 export type SqvVerificationResult = {
@@ -473,10 +456,7 @@ export async function verifyDetachedOpenPgpSignature(input: {
             await writeFile(sigPath, input.signatureBytes, { mode: 0o600 });
 
             try {
-                const args = [
-                    "--keyring",
-                    keyringPath,
-                ];
+                const args = ["--keyring", keyringPath];
                 if (input.now) {
                     args.push("--not-after", input.now.toISOString());
                 }
@@ -507,9 +487,7 @@ export async function verifyDetachedOpenPgpSignature(input: {
                     reason: "SIGNER_NOT_IN_KEYRING",
                 };
             } catch (error) {
-                const message = error instanceof Error
-                    ? error.message
-                    : String(error);
+                const message = error instanceof Error ? error.message : String(error);
                 return {
                     valid: false,
                     matchedCertificateFingerprint: null,
@@ -538,13 +516,7 @@ export async function verifyClearsignedInRelease(input: {
             await writeFile(inReleasePath, input.inReleaseBytes, { mode: 0o600 });
 
             try {
-                const args = [
-                    "--cleartext",
-                    "--keyring",
-                    keyringPath,
-                    "--output",
-                    extractedPath,
-                ];
+                const args = ["--cleartext", "--keyring", keyringPath, "--output", extractedPath];
                 if (input.now) {
                     args.push("--not-after", input.now.toISOString());
                 }
@@ -594,9 +566,7 @@ export async function verifyClearsignedInRelease(input: {
 
                 return { valid: true, matchedCertificateFingerprint: matchedCertKeyId };
             } catch (error) {
-                const message = error instanceof Error
-                    ? error.message
-                    : String(error);
+                const message = error instanceof Error ? error.message : String(error);
                 return {
                     valid: false,
                     matchedCertificateFingerprint: null,

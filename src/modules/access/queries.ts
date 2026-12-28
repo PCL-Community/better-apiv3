@@ -129,12 +129,10 @@ export async function listAccessibleOrganizations(
     }
 
     return [...merged.values()]
-        .map((entry) => (
-            {
-                organization: entry.organization,
-                role: highestRole(entry.roles) as OrgRole,
-            }
-        ))
+        .map((entry) => ({
+            organization: entry.organization,
+            role: highestRole(entry.roles) as OrgRole,
+        }))
         .sort((a, b) => a.organization.name.localeCompare(b.organization.name, "zh-CN"));
 }
 
@@ -179,9 +177,7 @@ export async function listOrganizationAccess(
             image: row.image,
             explicitRole: row.role,
             grantRoles: [],
-            effectiveRole: row.disabledAt
-                ? null
-                : row.role,
+            effectiveRole: row.disabledAt ? null : row.role,
             disabledAt: row.disabledAt,
             createdAt: row.createdAt,
             lastVerifiedAt: null,
@@ -214,12 +210,8 @@ export async function listOrganizationAccess(
     }
 
     return [...merged.values()].sort((a, b) => {
-        const rankA = a.effectiveRole
-            ? roleRank(a.effectiveRole)
-            : 0;
-        const rankB = b.effectiveRole
-            ? roleRank(b.effectiveRole)
-            : 0;
+        const rankA = a.effectiveRole ? roleRank(a.effectiveRole) : 0;
+        const rankB = b.effectiveRole ? roleRank(b.effectiveRole) : 0;
         if (rankA !== rankB) {
             return rankB - rankA;
         }

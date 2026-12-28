@@ -3,6 +3,7 @@ import { MAX_PROJECT_LOCALES } from "@/infrastructure/i18n/locales";
 import { LocaleSchema } from "@/infrastructure/i18n/schemas";
 import { z } from "@hono/zod-openapi";
 
+import { packageFormatPattern, slugPattern } from "./identifiers";
 import { isRepoPackage, supportsPackageRepo } from "./packages";
 
 const slugSchema = z
@@ -10,14 +11,14 @@ const slugSchema = z
     .trim()
     .min(1)
     .max(63)
-    .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, "必须是小写字母、数字或连字符");
+    .regex(slugPattern, "必须是小写字母、数字或连字符");
 
 const packageSchema = z
     .string()
     .trim()
     .min(1)
     .max(32)
-    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "必须是小写字母、数字或连字符");
+    .regex(packageFormatPattern, "必须是小写字母、数字或连字符");
 
 export const PlatformSchema = z.enum(platformValues).openapi("Platform");
 export const ArchSchema = z.enum(archValues).openapi("Arch");
@@ -89,8 +90,11 @@ const ChannelInputSchema = z.object({
     name: z.string().trim().min(1).max(50),
 });
 
-const ProjectLocalesSchema = z.array(LocaleSchema).min(1).max(MAX_PROJECT_LOCALES)
-    .refine(locales => new Set(locales).size === locales.length, { message: "语言代码重复" });
+const ProjectLocalesSchema = z
+    .array(LocaleSchema)
+    .min(1)
+    .max(MAX_PROJECT_LOCALES)
+    .refine((locales) => new Set(locales).size === locales.length, { message: "语言代码重复" });
 
 export const CreateProjectSchema = z
     .object({
@@ -103,9 +107,9 @@ export const CreateProjectSchema = z
     })
     .superRefine((value, ctx) => {
         if (
-            value.defaultLocale &&
-            value.supportedLocales &&
-            !value.supportedLocales.includes(value.defaultLocale)
+            value.defaultLocale
+            && value.supportedLocales
+            && !value.supportedLocales.includes(value.defaultLocale)
         ) {
             ctx.addIssue({
                 code: "custom",
@@ -125,10 +129,10 @@ export const UpdateProjectSchema = z
     })
     .refine(
         (value) =>
-            value.name !== undefined ||
-            value.defaultLocale !== undefined ||
-            value.supportedLocales !== undefined ||
-            value.features !== undefined,
+            value.name !== undefined
+            || value.defaultLocale !== undefined
+            || value.supportedLocales !== undefined
+            || value.features !== undefined,
         { message: "至少提供一个要修改的字段" },
     )
     .openapi("UpdateProject");
@@ -147,11 +151,7 @@ export const CreateTargetSchema = z
         if (repo && !supportsPackageRepo(value.platform, value.arch)) {
             ctx.addIssue({
                 code: "custom",
-                path: [
-                    value.platform === "linux"
-                        ? "arch"
-                        : "platform",
-                ],
+                path: [value.platform === "linux" ? "arch" : "platform"],
                 message: "deb 和 rpm 仅支持 Linux x64 或 ARM64",
             });
         }

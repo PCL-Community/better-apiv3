@@ -24,6 +24,12 @@ const componentParam = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
 const debBinaryArchParam = z.enum(["binary-amd64", "binary-arm64"]);
 const rpmArchParam = z.enum(["x86_64", "aarch64"]);
 const safeFileParam = z.string().regex(/^[A-Za-z0-9._+-]{1,255}$/);
+const keyringQuery = z.object({
+    sha256: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+});
 
 const aptKeyBinaryRoute = createRoute({
     method: "get",
@@ -31,7 +37,7 @@ const aptKeyBinaryRoute = createRoute({
     tags,
     operationId: "getPublicAptKeyBinary",
     summary: "获取 APT 二进制 OpenPGP 公钥环 (Signed-By)",
-    request: { params: PublicParamsSchema },
+    request: { params: PublicParamsSchema, query: keyringQuery },
     responses: {
         200: {
             description: "二进制 OpenPGP 公钥环",
@@ -182,7 +188,7 @@ const rpmKeyArmorRoute = createRoute({
     tags,
     operationId: "getPublicRpmKeyArmor",
     summary: "获取 RPM Armored OpenPGP 公钥环（含仓库元数据与包体签名公钥）",
-    request: { params: PublicParamsSchema },
+    request: { params: PublicParamsSchema, query: keyringQuery },
     responses: {
         200: {
             description: "Armored OpenPGP 公钥",
@@ -293,7 +299,7 @@ function buildPublicHeaders(input: {
         "x-content-type-options": "nosniff",
     };
     if (input.stale) {
-        headers.warning = "110 - \"Response is Stale\"";
+        headers.warning = '110 - "Response is Stale"';
     }
     return headers;
 }
@@ -301,308 +307,231 @@ function buildPublicHeaders(input: {
 export function createRepositoryPublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
-    app.openapi(
-        aptKeyBinaryRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project } = c.req.param();
-                const res = await getPublicRepoKeyring({
-                    org: org!,
-                    project: project!,
-                    format: "apt",
-                    encoding: "binary",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: {
-                        "content-type": res.contentType,
-                        "cache-control": "public, max-age=300, must-revalidate",
-                        "x-content-type-options": "nosniff",
-                    },
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptKeyBinaryRoute, (async (c: Context<AppEnv>) => {
+        const { org, project } = c.req.param();
+        const res = await getPublicRepoKeyring({
+            org: org!,
+            project: project!,
+            format: "apt",
+            encoding: "binary",
+            sha256: c.req.query("sha256"),
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: {
+                "content-type": res.contentType,
+                "cache-control": "public, max-age=300, must-revalidate",
+                "x-content-type-options": "nosniff",
+            },
+        });
+    }) as never);
 
-    app.openapi(
-        aptKeyArmorRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project } = c.req.param();
-                const res = await getPublicRepoKeyring({
-                    org: org!,
-                    project: project!,
-                    format: "apt",
-                    encoding: "armor",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: {
-                        "content-type": res.contentType,
-                        "cache-control": "public, max-age=300, must-revalidate",
-                        "x-content-type-options": "nosniff",
-                    },
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptKeyArmorRoute, (async (c: Context<AppEnv>) => {
+        const { org, project } = c.req.param();
+        const res = await getPublicRepoKeyring({
+            org: org!,
+            project: project!,
+            format: "apt",
+            encoding: "armor",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: {
+                "content-type": res.contentType,
+                "cache-control": "public, max-age=300, must-revalidate",
+                "x-content-type-options": "nosniff",
+            },
+        });
+    }) as never);
 
-    app.openapi(
-        aptReleaseRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel } = c.req.param();
-                const res = await getPublicAptEntryOrIndex({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    logicalSuffix: "Release",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptReleaseRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel } = c.req.param();
+        const res = await getPublicAptEntryOrIndex({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            logicalSuffix: "Release",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        aptReleaseGpgRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel } = c.req.param();
-                const res = await getPublicAptEntryOrIndex({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    logicalSuffix: "Release.gpg",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptReleaseGpgRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel } = c.req.param();
+        const res = await getPublicAptEntryOrIndex({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            logicalSuffix: "Release.gpg",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        aptInReleaseRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel } = c.req.param();
-                const res = await getPublicAptEntryOrIndex({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    logicalSuffix: "InRelease",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptInReleaseRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel } = c.req.param();
+        const res = await getPublicAptEntryOrIndex({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            logicalSuffix: "InRelease",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        aptByHashRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const {
-                    org,
-                    project,
-                    channel,
-                    component,
-                    binaryArch,
-                    algorithm,
-                    digest,
-                } = c.req.param();
-                const res = await getPublicAptByHash({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    component: component!,
-                    arch: binaryArch === "binary-amd64"
-                        ? "amd64"
-                        : "arm64",
-                    algorithm: algorithm === "SHA512"
-                        ? "SHA512"
-                        : "SHA256",
-                    digest: digest!,
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders({
-                        ...res,
-                        cacheControl: "public, max-age=31536000, immutable",
-                    }),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptByHashRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel, component, binaryArch, algorithm, digest } = c.req.param();
+        const res = await getPublicAptByHash({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            component: component!,
+            arch: binaryArch === "binary-amd64" ? "amd64" : "arm64",
+            algorithm: algorithm === "SHA512" ? "SHA512" : "SHA256",
+            digest: digest!,
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders({
+                ...res,
+                cacheControl: "public, max-age=31536000, immutable",
+            }),
+        });
+    }) as never);
 
-    app.openapi(
-        aptPackagesRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel, component, binaryArch, file } = c.req.param();
-                const arch = binaryArch === "binary-amd64"
-                    ? "amd64"
-                    : "arm64";
-                const res = await getPublicAptEntryOrIndex({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    component: component!,
-                    logicalSuffix: `${component}/binary-${arch}/${file}`,
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptPackagesRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel, component, binaryArch, file } = c.req.param();
+        const arch = binaryArch === "binary-amd64" ? "amd64" : "arm64";
+        const res = await getPublicAptEntryOrIndex({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            component: component!,
+            logicalSuffix: `${component}/binary-${arch}/${file}`,
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        aptPoolPackageRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, component, prefix, pkg, fileName } = c.req.param();
-                const res = await resolvePublicRepoPackageDownload({
-                    org: org!,
-                    project: project!,
-                    format: "apt",
-                    fileName: fileName!,
-                    aptComponent: component!,
-                    aptPrefix: prefix!,
-                    aptPackageName: pkg!,
-                });
-                if (res.kind === "redirect") {
-                    return c.redirect(res.location, 302);
-                }
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders({
-                        ...res,
-                        cacheControl: "public, max-age=31536000, immutable",
-                    }),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(aptPoolPackageRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, component, prefix, pkg, fileName } = c.req.param();
+        const res = await resolvePublicRepoPackageDownload({
+            org: org!,
+            project: project!,
+            format: "apt",
+            fileName: fileName!,
+            aptComponent: component!,
+            aptPrefix: prefix!,
+            aptPackageName: pkg!,
+        });
+        if (res.kind === "redirect") {
+            return c.redirect(res.location, 302);
+        }
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders({
+                ...res,
+                cacheControl: "public, max-age=31536000, immutable",
+            }),
+        });
+    }) as never);
 
-    app.openapi(
-        rpmKeyArmorRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project } = c.req.param();
-                const res = await getPublicRepoKeyring({
-                    org: org!,
-                    project: project!,
-                    format: "rpm",
-                    encoding: "armor",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: {
-                        "content-type": res.contentType,
-                        "cache-control": "public, max-age=300, must-revalidate",
-                        "x-content-type-options": "nosniff",
-                    },
-                });
-            }
-        ) as never,
-    );
+    app.openapi(rpmKeyArmorRoute, (async (c: Context<AppEnv>) => {
+        const { org, project } = c.req.param();
+        const res = await getPublicRepoKeyring({
+            org: org!,
+            project: project!,
+            format: "rpm",
+            encoding: "armor",
+            sha256: c.req.query("sha256"),
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: {
+                "content-type": res.contentType,
+                "cache-control": "public, max-age=300, must-revalidate",
+                "x-content-type-options": "nosniff",
+            },
+        });
+    }) as never);
 
-    app.openapi(
-        rpmRepomdRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel, arch } = c.req.param();
-                const res = await getPublicRpmRepomd({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    arch: arch as "x86_64" | "aarch64",
-                    kind: "repomd.xml",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(rpmRepomdRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel, arch } = c.req.param();
+        const res = await getPublicRpmRepomd({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            arch: arch as "x86_64" | "aarch64",
+            kind: "repomd.xml",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        rpmRepomdAscRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel, arch } = c.req.param();
-                const res = await getPublicRpmRepomd({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    arch: arch as "x86_64" | "aarch64",
-                    kind: "repomd.xml.asc",
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders(res),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(rpmRepomdAscRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel, arch } = c.req.param();
+        const res = await getPublicRpmRepomd({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            arch: arch as "x86_64" | "aarch64",
+            kind: "repomd.xml.asc",
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders(res),
+        });
+    }) as never);
 
-    app.openapi(
-        rpmRepodataFileRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, channel, arch, file } = c.req.param();
-                const res = await getPublicRpmRepodataFile({
-                    org: org!,
-                    project: project!,
-                    channel: channel!,
-                    arch: arch as "x86_64" | "aarch64",
-                    fileName: file!,
-                });
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders({
-                        ...res,
-                        cacheControl: "public, max-age=31536000, immutable",
-                    }),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(rpmRepodataFileRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, channel, arch, file } = c.req.param();
+        const res = await getPublicRpmRepodataFile({
+            org: org!,
+            project: project!,
+            channel: channel!,
+            arch: arch as "x86_64" | "aarch64",
+            fileName: file!,
+        });
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders({
+                ...res,
+                cacheControl: "public, max-age=31536000, immutable",
+            }),
+        });
+    }) as never);
 
-    app.openapi(
-        rpmPackageRoute,
-        (
-            async (c: Context<AppEnv>) => {
-                const { org, project, arch, fileName } = c.req.param();
-                const res = await resolvePublicRepoPackageDownload({
-                    org: org!,
-                    project: project!,
-                    format: "rpm",
-                    rpmArch: arch as "x86_64" | "aarch64",
-                    fileName: fileName!,
-                });
-                if (res.kind === "redirect") {
-                    return c.redirect(res.location, 302);
-                }
-                return new Response(new Uint8Array(res.bytes), {
-                    status: 200,
-                    headers: buildPublicHeaders({
-                        ...res,
-                        cacheControl: "public, max-age=31536000, immutable",
-                    }),
-                });
-            }
-        ) as never,
-    );
+    app.openapi(rpmPackageRoute, (async (c: Context<AppEnv>) => {
+        const { org, project, arch, fileName } = c.req.param();
+        const res = await resolvePublicRepoPackageDownload({
+            org: org!,
+            project: project!,
+            format: "rpm",
+            rpmArch: arch as "x86_64" | "aarch64",
+            fileName: fileName!,
+        });
+        if (res.kind === "redirect") {
+            return c.redirect(res.location, 302);
+        }
+        return new Response(new Uint8Array(res.bytes), {
+            status: 200,
+            headers: buildPublicHeaders({
+                ...res,
+                cacheControl: "public, max-age=31536000, immutable",
+            }),
+        });
+    }) as never);
 
     return app;
 }

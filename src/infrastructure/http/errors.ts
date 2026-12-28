@@ -86,12 +86,10 @@ function normalizeError(error: unknown): ApiError {
     }
     if (error instanceof ZodError) {
         return ApiError.badRequest("VALIDATION_ERROR", "请求参数不合法", {
-            errors: error.issues.map((issue) => (
-                {
-                    path: issue.path.join("."),
-                    message: issue.message,
-                }
-            )),
+            errors: error.issues.map((issue) => ({
+                path: issue.path.join("."),
+                message: issue.message,
+            })),
         });
     }
     return new ApiError(500, "INTERNAL_ERROR", "服务器内部错误");
@@ -113,20 +111,14 @@ export function problemResponse(c: Context, error: unknown): Response {
         detail: apiError.message,
         instance,
         code: apiError.code,
-        ...(
-            requestId
-                ? { requestId }
-                : {}
-        ),
+        ...(requestId ? { requestId } : {}),
         ...apiError.extensions,
     };
 
     return c.json(problem, apiError.status as 400, {
         "content-type": "application/problem+json; charset=utf-8",
         "cache-control": "no-store",
-        ...(
-            apiError.headers ?? {}
-        ),
+        ...(apiError.headers ?? {}),
     });
 }
 

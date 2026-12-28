@@ -52,73 +52,67 @@ function startMetricsServer(port: number, connection: IORedis): Server {
     });
     const checkRedis = createDependencyProbe(() => connection.ping());
     const server = createServer((req, res) => {
-        void (
-            async () => {
-                const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        void (async () => {
+            const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
 
-                if (pathname === "/healthz") {
-                    res.writeHead(200, {
-                        "content-type": "application/json",
-                        "cache-control": "no-store",
-                    });
-                    res.end(JSON.stringify({
+            if (pathname === "/healthz") {
+                res.writeHead(200, {
+                    "content-type": "application/json",
+                    "cache-control": "no-store",
+                });
+                res.end(
+                    JSON.stringify({
                         status: "ok",
                         workerId,
                         time: new Date().toISOString(),
-                    }));
-                    return;
-                }
-
-                if (pathname === "/readyz") {
-                    const [postgres, redis] = await Promise.all([
-                        checkPostgres(),
-                        connection.status === "ready"
-                            ? checkRedis()
-                            : "error",
-                    ]);
-                    const ready = postgres === "ok" && redis === "ok";
-                    res.writeHead(ready
-                        ? 200
-                        : 503, {
-                        "content-type": "application/json",
-                        "cache-control": "no-store",
-                    });
-                    res.end(
-                        JSON.stringify({
-                            status: ready
-                                ? "ready"
-                                : "degraded",
-                            checks: { postgres, redis },
-                            workerId,
-                            time: new Date().toISOString(),
-                        }),
-                    );
-                    return;
-                }
-
-                if (pathname === "/metrics") {
-                    const token = getEnv().INTERNAL_METRICS_TOKEN;
-                    if (token && !isMetricsAuthorized(req.headers.authorization, token)) {
-                        res.writeHead(401, {
-                            "content-type": "text/plain",
-                            "cache-control": "no-store",
-                            "www-authenticate": "Bearer realm=\"metrics\"",
-                        });
-                        res.end("Unauthorized");
-                        return;
-                    }
-                    res.writeHead(200, {
-                        "content-type": "text/plain; version=0.0.4; charset=utf-8",
-                        "cache-control": "no-store",
-                    });
-                    res.end(getMetrics().render());
-                    return;
-                }
-
-                res.writeHead(404, { "content-type": "text/plain" });
-                res.end("Not Found");
+                    }),
+                );
+                return;
             }
-        )().catch((error) => {
+
+            if (pathname === "/readyz") {
+                const [postgres, redis] = await Promise.all([
+                    checkPostgres(),
+                    connection.status === "ready" ? checkRedis() : "error",
+                ]);
+                const ready = postgres === "ok" && redis === "ok";
+                res.writeHead(ready ? 200 : 503, {
+                    "content-type": "application/json",
+                    "cache-control": "no-store",
+                });
+                res.end(
+                    JSON.stringify({
+                        status: ready ? "ready" : "degraded",
+                        checks: { postgres, redis },
+                        workerId,
+                        time: new Date().toISOString(),
+                    }),
+                );
+                return;
+            }
+
+            if (pathname === "/metrics") {
+                const token = getEnv().INTERNAL_METRICS_TOKEN;
+                if (token && !isMetricsAuthorized(req.headers.authorization, token)) {
+                    res.writeHead(401, {
+                        "content-type": "text/plain",
+                        "cache-control": "no-store",
+                        "www-authenticate": 'Bearer realm="metrics"',
+                    });
+                    res.end("Unauthorized");
+                    return;
+                }
+                res.writeHead(200, {
+                    "content-type": "text/plain; version=0.0.4; charset=utf-8",
+                    "cache-control": "no-store",
+                });
+                res.end(getMetrics().render());
+                return;
+            }
+
+            res.writeHead(404, { "content-type": "text/plain" });
+            res.end("Not Found");
+        })().catch((error) => {
             logger.error({ err: error, url: req.url }, "worker observability request error");
             if (!res.headersSent) {
                 res.writeHead(500, { "content-type": "text/plain", "cache-control": "no-store" });
@@ -154,48 +148,39 @@ async function main(): Promise<void> {
             ? startMetricsServer(env.WORKER_METRICS_PORT, connection)
             : null;
 
-    const dispatchLoop = (
-        async () => {
-            while (!stopping) {
-                try {
-                    await recoverStaleJobs();
-                    const dispatches = await takeDispatchBatch();
-                    for (const dispatch of dispatches) {
-                        try {
-                            await queue.add(
-                                "job",
-                                dispatch,
-                                {
-                                    jobId: `${dispatch.jobId}-${dispatch.generation}`,
-                                    removeOnComplete: true,
-                                    removeOnFail: true,
-                                    attempts: 1,
-                                },
-                            );
-                            logger.info(
-                                { jobId: dispatch.jobId, generation: dispatch.generation },
-                                "job dispatched",
-                            );
-                        } catch (error) {
-                            logger.warn(
-                                { err: error, jobId: dispatch.jobId },
-                                "failed to enqueue job",
-                            );
-                            await releaseDispatch({
-                                jobId: dispatch.jobId,
-                                generation: dispatch.generation,
-                                retryDelayMs: 30_000,
-                            });
-                        }
+    const dispatchLoop = (async () => {
+        while (!stopping) {
+            try {
+                await recoverStaleJobs();
+                const dispatches = await takeDispatchBatch();
+                for (const dispatch of dispatches) {
+                    try {
+                        await queue.add("job", dispatch, {
+                            jobId: `${dispatch.jobId}-${dispatch.generation}`,
+                            removeOnComplete: true,
+                            removeOnFail: true,
+                            attempts: 1,
+                        });
+                        logger.info(
+                            { jobId: dispatch.jobId, generation: dispatch.generation },
+                            "job dispatched",
+                        );
+                    } catch (error) {
+                        logger.warn({ err: error, jobId: dispatch.jobId }, "failed to enqueue job");
+                        await releaseDispatch({
+                            jobId: dispatch.jobId,
+                            generation: dispatch.generation,
+                            retryDelayMs: 30_000,
+                        });
                     }
-                    metrics.workerLastDispatchTimestampSeconds.set(Math.floor(Date.now() / 1000));
-                } catch (error) {
-                    logger.error({ err: error }, "dispatch loop error");
                 }
-                await sleep(1_000);
+                metrics.workerLastDispatchTimestampSeconds.set(Math.floor(Date.now() / 1000));
+            } catch (error) {
+                logger.error({ err: error }, "dispatch loop error");
             }
+            await sleep(1_000);
         }
-    )();
+    })();
 
     const worker = new Worker(
         QUEUE_NAME,
@@ -209,51 +194,53 @@ async function main(): Promise<void> {
             }
             const startedAt = Date.now();
             const abortController = new AbortController();
-            const heartbeat = setInterval(() => {
-                void heartbeatJob({ jobId, generation, workerId })
-                    .then((ok) => {
-                        if (!ok) {
-                            logger.warn({ jobId, generation }, "job lease lost");
-                            abortController.abort(new Error("JOB_LEASE_LOST"));
-                        }
-                    })
-                    .catch((error) => {
-                        logger.warn({ err: error, jobId, generation }, "job heartbeat failed");
-                    });
-                void isCancellationRequested({ jobId, generation })
-                    .then((cancelled) => {
-                        if (cancelled) {
-                            abortController.abort(new CancelledJobError());
-                        }
-                    })
-                    .catch((error) => {
-                        logger.warn(
-                            { err: error, jobId, generation },
-                            "job cancellation check failed",
-                        );
-                    });
-            }, Math.min(15_000, Math.floor(env.JOB_LEASE_SECONDS * 1000 / 3)));
+            const heartbeat = setInterval(
+                () => {
+                    void heartbeatJob({ jobId, generation, workerId })
+                        .then((ok) => {
+                            if (!ok) {
+                                logger.warn({ jobId, generation }, "job lease lost");
+                                abortController.abort(new Error("JOB_LEASE_LOST"));
+                            }
+                        })
+                        .catch((error) => {
+                            logger.warn({ err: error, jobId, generation }, "job heartbeat failed");
+                        });
+                    void isCancellationRequested({ jobId, generation })
+                        .then((cancelled) => {
+                            if (cancelled) {
+                                abortController.abort(new CancelledJobError());
+                            }
+                        })
+                        .catch((error) => {
+                            logger.warn(
+                                { err: error, jobId, generation },
+                                "job cancellation check failed",
+                            );
+                        });
+                },
+                Math.min(15_000, Math.floor((env.JOB_LEASE_SECONDS * 1000) / 3)),
+            );
             try {
-                const result = await processMirrorObject(job.payload);
+                const result = await processMirrorObject(job.payload, { jobId, generation });
                 abortController.signal.throwIfAborted();
-                if (!await completeJob({ jobId, generation, result })) {
+                if (await isCancellationRequested({ jobId, generation })) {
+                    throw new CancelledJobError();
+                }
+                if (!(await completeJob({ jobId, generation, result }))) {
                     logger.warn({ jobId, generation }, "job completion ignored after lease loss");
                     return;
                 }
                 metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "succeeded" });
-                metrics.jobsDurationSeconds.observe((
-                                                        Date.now() - startedAt
-                                                    ) / 1000, {
+                metrics.jobsDurationSeconds.observe((Date.now() - startedAt) / 1000, {
                     kind: job.kind,
                     outcome: "succeeded",
                 });
                 logger.info({ jobId, generation, kind: job.kind }, "job succeeded");
             } catch (error) {
-                const durationSec = (
-                                        Date.now() - startedAt
-                                    ) / 1000;
+                const durationSec = (Date.now() - startedAt) / 1000;
                 if (error instanceof CancelledJobError) {
-                    if (!await markJobCancelled({ jobId, generation })) {
+                    if (!(await markJobCancelled({ jobId, generation }))) {
                         return;
                     }
                     metrics.jobsProcessedTotal.inc({ kind: job.kind, outcome: "cancelled" });
@@ -290,9 +277,7 @@ async function main(): Promise<void> {
                     jobId,
                     generation,
                     errorCode: "JOB_INTERNAL_ERROR",
-                    errorMessage: error instanceof Error
-                        ? error.message
-                        : "unknown job error",
+                    errorMessage: error instanceof Error ? error.message : "unknown job error",
                     retryable: true,
                 });
                 if (!changed) {

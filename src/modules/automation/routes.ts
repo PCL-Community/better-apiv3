@@ -45,6 +45,7 @@ import {
     signerConfig,
     signerId,
     signingTask,
+    unsignedNightly,
 } from "./signing";
 
 const prefix = "/:orgId/projects/:projectId/automation";
@@ -52,8 +53,8 @@ const uuid = z.uuid();
 
 export function createAutomationAdminRoutes() {
     const app = new OpenAPIHono<AppEnv>();
-    app.use(prefix + "/*", bodyLimit({ maxSize: 512 * 1024 }));
-    app.use(prefix + "/*", async (c, next) => {
+    app.use(`${prefix}/*`, bodyLimit({ maxSize: 512 * 1024 }));
+    app.use(`${prefix}/*`, async (c, next) => {
         await requireProjectRole(
             c.get("session").user.id,
             uuid.parse(c.req.param("orgId")),
@@ -66,20 +67,22 @@ export function createAutomationAdminRoutes() {
         await next();
     });
     app.get(prefix, async (c) => c.json(await settingsFor(uuid.parse(c.req.param("projectId")))));
-    app.put(prefix + "/delegation", async c =>
-        c.json(await registerDelegation(
-            uuid.parse(c.req.param("projectId")),
-            c.get("session").user.id, registration.parse(await c.req.json()),
-        )));
-    app.get(prefix + "/repository", async (c) =>
+    app.put(`${prefix}/delegation`, async (c) =>
+        c.json(
+            await registerDelegation(
+                uuid.parse(c.req.param("projectId")),
+                c.get("session").user.id,
+                registration.parse(await c.req.json()),
+            ),
+        ),
+    );
+    app.get(`${prefix}/repository`, async (c) =>
         c.json({
             profile: await getBuildProfile(uuid.parse(c.req.param("projectId"))),
-            ...(
-                await repositoryOptions(c.get("session").user.id)
-            ),
+            ...(await repositoryOptions(c.get("session").user.id)),
         }),
     );
-    app.get(prefix + "/repository/branches", async (c) => {
+    app.get(`${prefix}/repository/branches`, async (c) => {
         const repository = repositoryName.parse(c.req.query("repository"));
         try {
             return c.json(await protectedBranches(c.get("session").user.id, repository));
@@ -87,7 +90,7 @@ export function createAutomationAdminRoutes() {
             throw repositoryError(error);
         }
     });
-    app.put(prefix + "/repository", async (c) => {
+    app.put(`${prefix}/repository`, async (c) => {
         const input = connectionSchema.parse(await c.req.json());
         return c.json({
             profile: await importProfile(
@@ -97,13 +100,15 @@ export function createAutomationAdminRoutes() {
             ),
         });
     });
-    app.post(prefix + "/drafts", async (c) =>
-        c.json(await saveDraft(
-            uuid.parse(c.req.param("projectId")),
-            draftInput.parse(await c.req.json()),
-        )),
+    app.post(`${prefix}/drafts`, async (c) =>
+        c.json(
+            await saveDraft(
+                uuid.parse(c.req.param("projectId")),
+                draftInput.parse(await c.req.json()),
+            ),
+        ),
     );
-    app.delete(prefix + "/drafts/:id", async (c) => {
+    app.delete(`${prefix}/drafts/:id`, async (c) => {
         const rows = await getDb()
             .delete(releaseDrafts)
             .where(
@@ -119,7 +124,7 @@ export function createAutomationAdminRoutes() {
         }
         return c.json({ ok: true });
     });
-    app.get(prefix + "/:channelId/source", async (c) => {
+    app.get(`${prefix}/:channelId/source`, async (c) => {
         const channelId = uuid.parse(c.req.param("channelId"));
         const [channel] = await getDb()
             .select()
@@ -136,7 +141,7 @@ export function createAutomationAdminRoutes() {
         const config = await readConfig(channelId);
         return c.json({ commit: await getHead(config.settings) });
     });
-    app.get(prefix + "/targets", async (c) => {
+    app.get(`${prefix}/targets`, async (c) => {
         const items = await getDb()
             .select()
             .from(projectTargets)
@@ -148,7 +153,7 @@ export function createAutomationAdminRoutes() {
             );
         return c.json({ items });
     });
-    app.put(prefix + "/:channelId", async (c) => {
+    app.put(`${prefix}/:channelId`, async (c) => {
         await configure(
             uuid.parse(c.req.param("projectId")),
             uuid.parse(c.req.param("channelId")),
@@ -157,7 +162,7 @@ export function createAutomationAdminRoutes() {
         );
         return c.json({ ok: true });
     });
-    app.post(prefix + "/:channelId/propose", async (c) => {
+    app.post(`${prefix}/:channelId/propose`, async (c) => {
         const config = await readConfig(uuid.parse(c.req.param("channelId")));
         const approval = await propose(
             config,
@@ -166,7 +171,7 @@ export function createAutomationAdminRoutes() {
         );
         return c.json({ approval });
     });
-    app.post(prefix + "/:channelId/publish", async (c) => {
+    app.post(`${prefix}/:channelId/publish`, async (c) => {
         const { approval, ...auth } = submitSchema.parse(await c.req.json());
         const id = await enqueue(uuid.parse(c.req.param("channelId")), approval, {
             ...auth,
@@ -175,7 +180,7 @@ export function createAutomationAdminRoutes() {
         });
         return c.json({ id });
     });
-    app.post(prefix + "/:channelId/plans/:id/:action", async (c) => {
+    app.post(`${prefix}/:channelId/plans/:id/:action`, async (c) => {
         await controlPlan(
             uuid.parse(c.req.param("channelId")),
             uuid.parse(c.req.param("projectId")),
@@ -211,11 +216,9 @@ export function createMachineApp() {
         const config = await readConfig(uuid.parse(c.req.param("channelId")));
         signerId(config, c.req.header("authorization")!.slice(7));
         const task = await packageSigningTask(config, uuid.parse(c.req.param("id")));
-        return task
-            ? c.json(task)
-            : c.body(null, 204);
+        return task ? c.json(task) : c.body(null, 204);
     });
-    app.get("/signing/:channelId/delegation", async c => {
+    app.get("/signing/:channelId/delegation", async (c) => {
         const saved = await readConfig(uuid.parse(c.req.param("channelId")));
         const config = signerConfig(saved, c.req.raw.headers);
         signerId(config, c.req.header("authorization")!.slice(7));
@@ -223,21 +226,37 @@ export function createMachineApp() {
             .select()
             .from(channels)
             .where(eq(channels.id, config.channelId));
-        if (!scope) {throw missing();}
-        const row = saved === config
-            ? await currentDelegation(getDb(), scope.projectId, config.channelId)
-            : config.delegationSha
-                ? (
-                    await getDb().select().from(projectDelegations)
-                        .where(and(
-                            eq(projectDelegations.projectId, scope.projectId),
-                            eq(projectDelegations.digest, config.delegationSha),
-                        ))
-                )[0]
-                : null;
+        if (!scope) {
+            throw missing();
+        }
+        const row =
+            saved === config
+                ? await currentDelegation(getDb(), scope.projectId, config.channelId)
+                : config.delegationSha
+                  ? (
+                        await getDb()
+                            .select()
+                            .from(projectDelegations)
+                            .where(
+                                and(
+                                    eq(projectDelegations.projectId, scope.projectId),
+                                    eq(projectDelegations.digest, config.delegationSha),
+                                ),
+                            )
+                    )[0]
+                  : null;
         return row
             ? c.body(row.bundle, 200, { "content-type": "application/json" })
             : c.body(null, 204);
+    });
+    app.get("/signing/:channelId/unsigned/:id", async (c) => {
+        const config = signerConfig(
+            await readConfig(uuid.parse(c.req.param("channelId"))),
+            c.req.raw.headers,
+        );
+        signerId(config, c.req.header("authorization")!.slice(7));
+        const receipt = await unsignedNightly(config, uuid.parse(c.req.param("id")));
+        return receipt ? c.json(receipt) : c.body(null, 204);
     });
     app.get("/signing/:channelId/next", async (c) => {
         const config = signerConfig(
@@ -246,9 +265,7 @@ export function createMachineApp() {
         );
         const keyid = signerId(config, c.req.header("authorization")!.slice(7));
         const task = await signingTask(config, keyid);
-        return task
-            ? c.json(task)
-            : c.body(null, 204);
+        return task ? c.json(task) : c.body(null, 204);
     });
     app.post("/signing/:channelId/:id", async (c) => {
         await acceptSignature(
@@ -317,37 +334,45 @@ export function createAutomationPublicRoutes() {
         c.header("Cache-Control", "public, max-age=30, must-revalidate");
         if (row.delegation) {
             c.header("X-ApiV3-Delegation", row.delegation);
-            c.header("ETag", "\"" + sha256(JSON.stringify(row.envelope) + row.delegation) + "\"");
+            c.header("ETag", `"${sha256(JSON.stringify(row.envelope) + row.delegation)}"`);
         }
         return c.json(row.envelope, 200);
     });
-    app.openapi(createRoute({
-        method: "get",
-        path: "/{org}/{project}/delegations/{file}",
-        tags: ["Public Updates"],
-        operationId: "getChannelDelegation",
-        summary: "按摘要获取根签名授权",
-        request: { params: scope.extend({ file: z.string().regex(/^[a-f0-9]{64}\.json$/) }) },
-        responses,
-    }), async c => {
-        const { org, project, file } = c.req.valid("param");
-        const [row] = await getDb()
-            .select({ bundle: projectDelegations.bundle })
-            .from(projectDelegations)
-            .innerJoin(projects, eq(projects.id, projectDelegations.projectId))
-            .innerJoin(organizations, eq(organizations.id, projects.organizationId))
-            .where(and(
-                eq(organizations.slug, org), eq(projects.slug, project),
-                eq(projectDelegations.digest, file.slice(0, 64)),
-            ));
-        if (!row || sha256(row.bundle) !== file.slice(0, 64)) {throw missing();}
-        return new Response(row.bundle, {
-            headers: {
-                "content-type": "application/json",
-                "cache-control": "public, max-age=31536000, immutable",
-            },
-        });
-    });
+    app.openapi(
+        createRoute({
+            method: "get",
+            path: "/{org}/{project}/delegations/{file}",
+            tags: ["Public Updates"],
+            operationId: "getChannelDelegation",
+            summary: "按摘要获取根签名授权",
+            request: { params: scope.extend({ file: z.string().regex(/^[a-f0-9]{64}\.json$/) }) },
+            responses,
+        }),
+        async (c) => {
+            const { org, project, file } = c.req.valid("param");
+            const [row] = await getDb()
+                .select({ bundle: projectDelegations.bundle })
+                .from(projectDelegations)
+                .innerJoin(projects, eq(projects.id, projectDelegations.projectId))
+                .innerJoin(organizations, eq(organizations.id, projects.organizationId))
+                .where(
+                    and(
+                        eq(organizations.slug, org),
+                        eq(projects.slug, project),
+                        eq(projectDelegations.digest, file.slice(0, 64)),
+                    ),
+                );
+            if (!row || sha256(row.bundle) !== file.slice(0, 64)) {
+                throw missing();
+            }
+            return new Response(row.bundle, {
+                headers: {
+                    "content-type": "application/json",
+                    "cache-control": "public, max-age=31536000, immutable",
+                },
+            });
+        },
+    );
     app.openapi(indexRoute, async (c) => {
         const { org, project, file } = c.req.valid("param");
         const hash = file.slice(0, 64);

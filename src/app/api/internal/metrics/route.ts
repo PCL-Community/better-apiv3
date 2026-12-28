@@ -30,7 +30,7 @@ export async function GET(request: Request) {
             status: 401,
             headers: {
                 "cache-control": "no-store",
-                "www-authenticate": "Bearer realm=\"metrics\"",
+                "www-authenticate": 'Bearer realm="metrics"',
             },
         });
     }

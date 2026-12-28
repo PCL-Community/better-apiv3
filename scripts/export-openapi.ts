@@ -7,8 +7,8 @@ async function main() {
     const publicDocument = buildPublicDocument();
     const adminDocument = buildAdminDocument();
 
-    await writeFile("openapi/public.json", `${JSON.stringify(publicDocument, null, 2)}\n`);
-    await writeFile("openapi/admin.json", `${JSON.stringify(adminDocument, null, 2)}\n`);
+    await writeFile("openapi/public.json", `${JSON.stringify(publicDocument, null, 4)}\n`);
+    await writeFile("openapi/admin.json", `${JSON.stringify(adminDocument, null, 4)}\n`);
 
     console.log("OpenAPI documents exported to openapi/");
 }

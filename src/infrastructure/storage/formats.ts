@@ -1,34 +1,15 @@
 import type { ArtifactFormat } from "@/infrastructure/db/schema/enums";
 
-const singleFileExtensions = new Set([
-    ".exe",
-    ".msi",
-    ".dmg",
-    ".pkg",
-    ".bin",
-    ".run",
-    ".tar",
-]);
+const singleFileExtensions = new Set([".exe", ".msi", ".dmg", ".pkg", ".bin", ".run", ".tar"]);
 
-export function detectArtifactFormat(
-    fileName: string,
-    head: Uint8Array,
-): ArtifactFormat | null {
+export function detectArtifactFormat(fileName: string, head: Uint8Array): ArtifactFormat | null {
     if (head.length >= 4) {
         const isZip =
-            head[0] === 0x50 &&
-            head[1] === 0x4b &&
-            (
-                (
-                    head[2] === 0x03 && head[3] === 0x04
-                ) ||
-                (
-                    head[2] === 0x05 && head[3] === 0x06
-                ) ||
-                (
-                    head[2] === 0x07 && head[3] === 0x08
-                )
-            );
+            head[0] === 0x50
+            && head[1] === 0x4b
+            && ((head[2] === 0x03 && head[3] === 0x04)
+                || (head[2] === 0x05 && head[3] === 0x06)
+                || (head[2] === 0x07 && head[3] === 0x08));
         if (isZip) {
             return "zip";
         }
@@ -52,33 +33,30 @@ export function detectArtifactFormat(
 export function hasDebMagic(head: Uint8Array): boolean {
     // Debian .deb files are Unix `ar` archives starting with "!<arch>\n" (8 bytes).
     return (
-        head.length >= 8 &&
-        head[0] === 0x21 &&
-        head[1] === 0x3c &&
-        head[2] === 0x61 &&
-        head[3] === 0x72 &&
-        head[4] === 0x63 &&
-        head[5] === 0x68 &&
-        head[6] === 0x3e &&
-        head[7] === 0x0a
+        head.length >= 8
+        && head[0] === 0x21
+        && head[1] === 0x3c
+        && head[2] === 0x61
+        && head[3] === 0x72
+        && head[4] === 0x63
+        && head[5] === 0x68
+        && head[6] === 0x3e
+        && head[7] === 0x0a
     );
 }
 
 export function hasRpmMagic(head: Uint8Array): boolean {
     // RPM lead starts with 0xed 0xab 0xee 0xdb.
     return (
-        head.length >= 4 &&
-        head[0] === 0xed &&
-        head[1] === 0xab &&
-        head[2] === 0xee &&
-        head[3] === 0xdb
+        head.length >= 4
+        && head[0] === 0xed
+        && head[1] === 0xab
+        && head[2] === 0xee
+        && head[3] === 0xdb
     );
 }
 
-export function detectRepoPackageFormat(
-    fileName: string,
-    head: Uint8Array,
-): "apt" | "rpm" | null {
+export function detectRepoPackageFormat(fileName: string, head: Uint8Array): "apt" | "rpm" | null {
     const lower = fileName.toLowerCase();
     if (hasDebMagic(head) && lower.endsWith(".deb")) {
         return "apt";

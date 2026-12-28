@@ -40,15 +40,9 @@ function toCredentialDto(credential: typeof serviceCredentials.$inferSelect) {
         id: credential.id,
         tokenPrefix: credential.tokenPrefix,
         allowedActions: credential.allowedActions,
-        expiresAt: credential.expiresAt
-            ? credential.expiresAt.toISOString()
-            : null,
-        revokedAt: credential.revokedAt
-            ? credential.revokedAt.toISOString()
-            : null,
-        lastUsedAt: credential.lastUsedAt
-            ? credential.lastUsedAt.toISOString()
-            : null,
+        expiresAt: credential.expiresAt ? credential.expiresAt.toISOString() : null,
+        revokedAt: credential.revokedAt ? credential.revokedAt.toISOString() : null,
+        lastUsedAt: credential.lastUsedAt ? credential.lastUsedAt.toISOString() : null,
         createdAt: credential.createdAt.toISOString(),
     };
 }
@@ -229,7 +223,9 @@ export async function deleteLobbyService(
             requestId,
         });
     });
-    await getHeartbeatStore().delete(serviceId).catch(() => undefined);
+    await getHeartbeatStore()
+        .delete(serviceId)
+        .catch(() => undefined);
 }
 
 export async function listLobbyCredentials(
@@ -281,9 +277,7 @@ export async function createLobbyCredential(
         throw ApiError.notFound("SERVICE_NOT_FOUND", "大厅服务不存在");
     }
 
-    const expiresAt = input.expiresAt
-        ? new Date(input.expiresAt)
-        : null;
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     if (expiresAt && expiresAt <= new Date()) {
         throw ApiError.badRequest("INVALID_EXPIRY", "凭证过期时间必须晚于当前时间");
     }
@@ -385,10 +379,9 @@ export async function recordHeartbeat(input: {
     const [service] = await db
         .select()
         .from(lobbyServices)
-        .where(and(
-            eq(lobbyServices.projectId, project.id),
-            eq(lobbyServices.slug, input.serviceSlug),
-        ))
+        .where(
+            and(eq(lobbyServices.projectId, project.id), eq(lobbyServices.slug, input.serviceSlug)),
+        )
         .limit(1);
 
     if (!service) {
@@ -409,23 +402,19 @@ export async function recordHeartbeat(input: {
 
     const now = new Date();
     if (
-        !credential ||
-        credential.projectId !== project.id ||
-        credential.serviceId !== service.id ||
-        credential.revokedAt ||
-        (
-            credential.expiresAt && credential.expiresAt <= now
-        ) ||
-        !credential.allowedActions.includes("heartbeat")
+        !credential
+        || credential.projectId !== project.id
+        || credential.serviceId !== service.id
+        || credential.revokedAt
+        || (credential.expiresAt && credential.expiresAt <= now)
+        || !credential.allowedActions.includes("heartbeat")
     ) {
         throw new ApiError(401, "CREDENTIAL_INVALID", "服务凭证无效或已过期");
     }
 
     const store = getHeartbeatStore();
 
-    const redis = process.env.NODE_ENV === "test"
-        ? null
-        : getRedis();
+    const redis = process.env.NODE_ENV === "test" ? null : getRedis();
     if (redis) {
         try {
             const limited = await redis.set(`lobby:rate:${credential.id}`, "1", "EX", 5, "NX");
@@ -472,16 +461,16 @@ type ServiceStatus = PublicLobbyStatusDto["services"][number];
 export function aggregateLobbyStatus(
     services: Pick<ServiceStatus, "critical" | "status">[],
 ): PublicLobbyStatusDto["status"] {
-    if (services.some(s => s.critical && s.status === "maintenance")) {
+    if (services.some((s) => s.critical && s.status === "maintenance")) {
         return "maintenance";
     }
-    if (services.some(s => s.critical && s.status === "unavailable")) {
+    if (services.some((s) => s.critical && s.status === "unavailable")) {
         return "unavailable";
     }
-    if (services.some(s => s.status !== "operational" && s.status !== "unknown")) {
+    if (services.some((s) => s.status !== "operational" && s.status !== "unknown")) {
         return "degraded";
     }
-    return !services.length || services.some(s => s.status === "unknown")
+    return !services.length || services.some((s) => s.status === "unknown")
         ? "unknown"
         : "operational";
 }
@@ -508,7 +497,9 @@ export async function getPublicLobbyStatus(
         .orderBy(lobbyServices.createdAt, lobbyServices.id);
 
     const heartbeats = services.length
-        ? await getHeartbeatStore().getMany(services.map(s => s.id)).catch(() => null)
+        ? await getHeartbeatStore()
+              .getMany(services.map((s) => s.id))
+              .catch(() => null)
         : new Map<string, HeartbeatRecord>();
     const now = Date.now();
     const publicServices = services.map((service): ServiceStatus => {
@@ -519,8 +510,8 @@ export async function getPublicLobbyStatus(
         const status = service.maintenance
             ? "maintenance"
             : expired
-                ? "unavailable"
-                : heartbeat?.status ?? "unknown";
+              ? "unavailable"
+              : (heartbeat?.status ?? "unknown");
         return {
             slug: service.slug,
             name: service.name,
@@ -529,44 +520,37 @@ export async function getPublicLobbyStatus(
             reason: service.maintenance
                 ? null
                 : expired
-                    ? "heartbeat_timeout"
-                    : heartbeat?.reason ?? null,
+                  ? "heartbeat_timeout"
+                  : (heartbeat?.reason ?? null),
             observedAt,
-            validUntil: deadline
-                ? new Date(deadline).toISOString()
-                : null,
+            validUntil: deadline ? new Date(deadline).toISOString() : null,
         };
     });
-    const observed = publicServices.flatMap(s => s.observedAt
-        ? [Date.parse(s.observedAt)]
-        : []);
-    const deadlines = publicServices.flatMap(s => s.validUntil && Date.parse(s.validUntil) > now
-        ? [Date.parse(s.validUntil)]
-        : []);
+    const observed = publicServices.flatMap((s) =>
+        s.observedAt ? [Date.parse(s.observedAt)] : [],
+    );
+    const deadlines = publicServices.flatMap((s) =>
+        s.validUntil && Date.parse(s.validUntil) > now ? [Date.parse(s.validUntil)] : [],
+    );
     const status = aggregateLobbyStatus(publicServices);
-    const reason = status === "unavailable" || status === "degraded"
-        ? publicServices.find(s => s.critical && s.status === status && s.reason)?.reason
-          ?? (
-              status === "degraded"
-                  ? publicServices.find(s => s.status !== "operational" && s.reason)?.reason
-                  : null
-          )
-        : null;
-    const nextRefresh = (
-                            Math.floor(now / 10_000) + 2
-                        ) * 10_000;
+    const reason =
+        status === "unavailable" || status === "degraded"
+            ? (publicServices.find((s) => s.critical && s.status === status && s.reason)?.reason
+              ?? (status === "degraded"
+                  ? publicServices.find((s) => s.status !== "operational" && s.reason)?.reason
+                  : null))
+            : null;
+    const nextRefresh = (Math.floor(now / 10_000) + 2) * 10_000;
     return {
         status: {
             status,
-            observedAt: observed.length
-                ? new Date(Math.max(...observed)).toISOString()
-                : null,
+            observedAt: observed.length ? new Date(Math.max(...observed)).toISOString() : null,
             validUntil: new Date(Math.min(nextRefresh, ...deadlines)).toISOString(),
-            degradedReason: !services.length
-                ? "no_services"
-                : !heartbeats && status === "unknown"
+            degradedReason: services.length
+                ? !heartbeats && status === "unknown"
                     ? "heartbeat_store_unavailable"
-                    : reason ?? null,
+                    : (reason ?? null)
+                : "no_services",
             services: publicServices,
         },
         cacheable: heartbeats !== null,

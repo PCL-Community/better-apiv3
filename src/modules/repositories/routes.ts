@@ -223,12 +223,7 @@ export function createRepositoryRoutes() {
     app.openapi(listChannelPointersRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId, channelId } = c.req.valid("param");
-        const items = await listChannelRepoPointers(
-            session.user.id,
-            orgId,
-            projectId,
-            channelId,
-        );
+        const items = await listChannelRepoPointers(session.user.id, orgId, projectId, channelId);
         return c.json({ items }, 200);
     });
 

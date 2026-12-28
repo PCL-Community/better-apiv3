@@ -71,11 +71,11 @@ function getClient(): S3Client {
 export function isStorageConfigured(): boolean {
     const env = getEnv();
     return Boolean(
-        env.S3_ENDPOINT &&
-        env.S3_REGION &&
-        env.S3_BUCKET &&
-        env.S3_ACCESS_KEY_ID &&
-        env.S3_SECRET_ACCESS_KEY,
+        env.S3_ENDPOINT
+        && env.S3_REGION
+        && env.S3_BUCKET
+        && env.S3_ACCESS_KEY_ID
+        && env.S3_SECRET_ACCESS_KEY,
     );
 }
 
@@ -172,11 +172,7 @@ export async function putObject(input: {
                 ContentType: input.contentType,
                 ContentDisposition: input.contentDisposition,
                 CacheControl: input.cacheControl,
-                ...(
-                    useConditionalWrite
-                        ? { IfNoneMatch: "*" }
-                        : {}
-                ),
+                ...(useConditionalWrite ? { IfNoneMatch: "*" } : {}),
             }),
         );
     } catch (error) {
@@ -190,20 +186,16 @@ export async function putObject(input: {
 export async function headBucket(bucket?: string, abortSignal?: AbortSignal): Promise<boolean> {
     const config = readConfig();
     try {
-        await getClient().send(
-            new HeadBucketCommand({ Bucket: bucket ?? config.bucket }),
-            { abortSignal },
-        );
+        await getClient().send(new HeadBucketCommand({ Bucket: bucket ?? config.bucket }), {
+            abortSignal,
+        });
         return true;
     } catch {
         return false;
     }
 }
 
-export async function deleteObject(input: {
-    bucket?: string;
-    key: string;
-}): Promise<void> {
+export async function deleteObject(input: { bucket?: string; key: string }): Promise<void> {
     const config = readConfig();
     await getClient().send(
         new DeleteObjectCommand({
@@ -215,22 +207,18 @@ export async function deleteObject(input: {
 
 function isNotFound(error: unknown): boolean {
     return (
-        typeof error === "object" &&
-        error !== null &&
-        "$metadata" in error &&
-        (
-            error as { $metadata?: { httpStatusCode?: number } }
-        ).$metadata?.httpStatusCode === 404
+        typeof error === "object"
+        && error !== null
+        && "$metadata" in error
+        && (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404
     );
 }
 
 function isPreconditionFailed(error: unknown): boolean {
     return (
-        typeof error === "object" &&
-        error !== null &&
-        "$metadata" in error &&
-        (
-            error as { $metadata?: { httpStatusCode?: number } }
-        ).$metadata?.httpStatusCode === 412
+        typeof error === "object"
+        && error !== null
+        && "$metadata" in error
+        && (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412
     );
 }

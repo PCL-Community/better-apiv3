@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const {readFileSync} = require("node:fs");
+import { readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const mode = args[0];
@@ -14,24 +14,28 @@ if (!file) {
 readFileSync(file);
 
 if (mode === "--field") {
-    process.stdout.write([
-        "Package: demo",
-        "Version: 1.2.3",
-        "Architecture: amd64",
-        "Maintainer: Test Maintainer <test@example.com>",
-        "Installed-Size: 10",
-        "Description: Demo package",
-        "",
-    ].join("\n"));
+    process.stdout.write(
+        [
+            "Package: demo",
+            "Version: 1.2.3",
+            "Architecture: amd64",
+            "Maintainer: Test Maintainer <test@example.com>",
+            "Installed-Size: 10",
+            "Description: Demo package",
+            "",
+        ].join("\n"),
+    );
     process.exit(0);
 }
 
 if (mode === "--contents") {
-    process.stdout.write([
-        "-rw-r--r-- root/root 42 2026-01-01 00:00 ./usr/bin/demo",
-        "-rw-r--r-- root/root 8 2026-01-01 00:00 ./usr/share/doc/demo/copyright",
-        "",
-    ].join("\n"));
+    process.stdout.write(
+        [
+            "-rw-r--r-- root/root 42 2026-01-01 00:00 ./usr/bin/demo",
+            "-rw-r--r-- root/root 8 2026-01-01 00:00 ./usr/share/doc/demo/copyright",
+            "",
+        ].join("\n"),
+    );
     process.exit(0);
 }
 

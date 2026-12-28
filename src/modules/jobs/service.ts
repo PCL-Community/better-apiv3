@@ -1,13 +1,37 @@
 import { type Database, getDb } from "@/infrastructure/db";
-import { type Job, jobAttempts, jobDispatches, jobs } from "@/infrastructure/db/schema";
+import {
+    type Job,
+    jobAttempts,
+    jobDispatches,
+    jobs,
+    objectMirrorStates,
+} from "@/infrastructure/db/schema";
 import type { JobKind, JobState } from "@/infrastructure/db/schema/enums";
 import { getEnv } from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 import { publishJobUpdate } from "./events";
 
-export type JobExecutor = Pick<Database, "insert">;
+export type JobExecutor = Pick<Database, "insert" | "update">;
+
+async function transitionMirror(
+    tx: JobExecutor,
+    jobId: string,
+    state: "pending" | "cancelled" | "failed",
+    errorCode: string | null = null,
+) {
+    await tx
+        .update(objectMirrorStates)
+        .set({
+            state,
+            errorCode,
+            nextRetryAt: null,
+            generation: null,
+            verifiedAt: null,
+        })
+        .where(and(eq(objectMirrorStates.jobId, jobId), ne(objectMirrorStates.state, "ready")));
+}
 
 export type JobDto = {
     id: string;
@@ -64,11 +88,28 @@ export async function createJob(
             kind: input.kind,
             payload: input.payload,
             createdBy: input.createdBy ?? null,
-            maxAttempts: input.maxAttempts ?? getEnv().JOB_MAX_ATTEMPTS,
+            maxAttempts:
+                input.maxAttempts
+                ?? (input.kind === "mirror_object"
+                    ? getEnv().MIRROR_MAX_RETRIES
+                    : getEnv().JOB_MAX_ATTEMPTS),
         })
         .returning();
     if (!job) {
         throw new Error("Failed to create job");
+    }
+    if (job.kind === "mirror_object") {
+        await executor
+            .update(objectMirrorStates)
+            .set({ jobId: job.id, generation: null })
+            .where(
+                and(
+                    eq(objectMirrorStates.projectId, job.projectId),
+                    eq(objectMirrorStates.objectKey, String(job.payload.objectKey)),
+                    eq(objectMirrorStates.mirrorId, String(job.payload.mirrorId)),
+                    eq(objectMirrorStates.state, "pending"),
+                ),
+            );
     }
     await executor.insert(jobDispatches).values({
         jobId: job.id,
@@ -78,11 +119,7 @@ export async function createJob(
     return job;
 }
 
-export async function getJob(
-    db: Database,
-    projectId: string,
-    jobId: string,
-): Promise<Job | null> {
+export async function getJob(db: Database, projectId: string, jobId: string): Promise<Job | null> {
     const [job] = await db
         .select()
         .from(jobs)
@@ -96,9 +133,9 @@ export async function getJobById(db: Database, jobId: string): Promise<Job | nul
     return job ?? null;
 }
 
-export async function takeDispatchBatch(limit = 10): Promise<
-    Array<{ jobId: string; generation: number }>
-> {
+export async function takeDispatchBatch(
+    limit = 10,
+): Promise<Array<{ jobId: string; generation: number }>> {
     const result = await getDb().execute(sql`
         WITH due AS (SELECT d.job_id, d.dispatch_generation, d.next_dispatch_at
                      FROM job_dispatches d
@@ -185,42 +222,34 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
         for (const row of rows) {
             const cancelled = Boolean(row.cancel_requested_at);
             const exhausted = row.attempt >= row.max_attempts;
+            await transitionMirror(
+                tx,
+                row.id,
+                cancelled ? "cancelled" : exhausted ? "failed" : "pending",
+                cancelled ? "MIRROR_CANCELLED" : "LEASE_EXPIRED",
+            );
             if (row.state === "running") {
-                await tx.update(jobAttempts)
+                await tx
+                    .update(jobAttempts)
                     .set({
-                        state: cancelled
-                            ? "cancelled"
-                            : exhausted
-                                ? "failed"
-                                : "retrying",
+                        state: cancelled ? "cancelled" : exhausted ? "failed" : "retrying",
                         finishedAt: new Date(),
-                        errorCode: cancelled
-                            ? null
-                            : "LEASE_EXPIRED",
+                        errorCode: cancelled ? null : "LEASE_EXPIRED",
                     })
-                    .where(and(
-                        eq(jobAttempts.jobId, row.id),
-                        eq(jobAttempts.attempt, row.attempt),
-                    ));
+                    .where(
+                        and(eq(jobAttempts.jobId, row.id), eq(jobAttempts.attempt, row.attempt)),
+                    );
             }
             if (cancelled || exhausted) {
                 await tx
                     .update(jobs)
                     .set({
-                        state: cancelled
-                            ? "cancelled"
-                            : "failed",
-                        stage: cancelled
-                            ? "cancelled"
-                            : undefined,
+                        state: cancelled ? "cancelled" : "failed",
+                        stage: cancelled ? "cancelled" : undefined,
                         executionGeneration: sql`${jobs.executionGeneration}
                         + 1`,
-                        errorCode: cancelled
-                            ? null
-                            : "LEASE_EXPIRED",
-                        errorMessage: cancelled
-                            ? null
-                            : "任务租约过期且达到最大重试次数",
+                        errorCode: cancelled ? null : "LEASE_EXPIRED",
+                        errorMessage: cancelled ? null : "任务租约过期且达到最大重试次数",
                         leaseOwner: null,
                         leaseExpiresAt: null,
                         finishedAt: new Date(),
@@ -234,12 +263,12 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
                 .select({ generation: jobDispatches.dispatchGeneration })
                 .from(jobDispatches)
                 .where(eq(jobDispatches.jobId, row.id))
-                .orderBy(sql`${jobDispatches.dispatchGeneration}
-                DESC`)
+                .orderBy(
+                    sql`${jobDispatches.dispatchGeneration}
+                DESC`,
+                )
                 .limit(1);
-            const generation = (
-                                   latest?.generation ?? 0
-                               ) + 1;
+            const generation = (latest?.generation ?? 0) + 1;
             await tx
                 .update(jobs)
                 .set({
@@ -313,6 +342,10 @@ export async function claimJob(input: {
         if (!job) {
             return null;
         }
+        await tx
+            .update(objectMirrorStates)
+            .set({ generation: input.generation })
+            .where(eq(objectMirrorStates.jobId, job.id));
         await tx.insert(jobAttempts).values({
             jobId: job.id,
             attempt: job.attempt,
@@ -359,9 +392,7 @@ export async function isCancellationRequested(input: {
     const [row] = await getDb()
         .select({ cancelRequestedAt: jobs.cancelRequestedAt })
         .from(jobs)
-        .where(
-            and(eq(jobs.id, input.jobId), eq(jobs.executionGeneration, input.generation)),
-        )
+        .where(and(eq(jobs.id, input.jobId), eq(jobs.executionGeneration, input.generation)))
         .limit(1);
     return Boolean(row?.cancelRequestedAt);
 }
@@ -372,18 +403,13 @@ async function finishJob(
 ): Promise<boolean> {
     const finishedAt = new Date();
     const changed = await getDb().transaction(async (tx) => {
-        const [job] = await tx.update(jobs)
+        const [job] = await tx
+            .update(jobs)
             .set({
                 state,
-                stage: state === "succeeded"
-                    ? "done"
-                    : "cancelled",
-                progress: state === "succeeded"
-                    ? 100
-                    : undefined,
-                result: state === "succeeded"
-                    ? input.result ?? {}
-                    : null,
+                stage: state === "succeeded" ? "done" : "cancelled",
+                progress: state === "succeeded" ? 100 : undefined,
+                result: state === "succeeded" ? (input.result ?? {}) : null,
                 errorCode: null,
                 errorMessage: null,
                 leaseOwner: null,
@@ -392,21 +418,29 @@ async function finishJob(
                 revision: sql`${jobs.revision}
                 + 1`,
             })
-            .where(and(
-                eq(jobs.id, input.jobId),
-                eq(jobs.state, "running"),
-                eq(jobs.executionGeneration, input.generation),
-            ))
+            .where(
+                and(
+                    eq(jobs.id, input.jobId),
+                    eq(jobs.state, "running"),
+                    eq(jobs.executionGeneration, input.generation),
+                    state === "succeeded"
+                        ? sql`${jobs.cancelRequestedAt} is null and ${jobs.leaseExpiresAt} > now()
+                        and not exists (select 1 from ${objectMirrorStates} m
+                            where m.job_id = ${jobs.id} and m.state <> 'ready')`
+                        : undefined,
+                ),
+            )
             .returning({ attempt: jobs.attempt });
         if (!job) {
             return false;
         }
-        await tx.update(jobAttempts)
+        if (state === "cancelled") {
+            await transitionMirror(tx, input.jobId, "cancelled", "MIRROR_CANCELLED");
+        }
+        await tx
+            .update(jobAttempts)
             .set({ state, finishedAt })
-            .where(and(
-                eq(jobAttempts.jobId, input.jobId),
-                eq(jobAttempts.attempt, job.attempt),
-            ));
+            .where(and(eq(jobAttempts.jobId, input.jobId), eq(jobAttempts.attempt, job.attempt)));
         return true;
     });
     if (changed) {
@@ -456,17 +490,23 @@ export async function failJob(input: {
         }
         const cancelled = Boolean(job.cancelRequestedAt);
         const shouldRetry = !cancelled && input.retryable && job.attempt < job.maxAttempts;
+        await transitionMirror(
+            tx,
+            job.id,
+            cancelled ? "cancelled" : shouldRetry ? "pending" : "failed",
+            cancelled ? "MIRROR_CANCELLED" : input.errorCode,
+        );
         if (shouldRetry) {
             const [latest] = await tx
                 .select({ generation: jobDispatches.dispatchGeneration })
                 .from(jobDispatches)
                 .where(eq(jobDispatches.jobId, job.id))
-                .orderBy(sql`${jobDispatches.dispatchGeneration}
-                DESC`)
+                .orderBy(
+                    sql`${jobDispatches.dispatchGeneration}
+                DESC`,
+                )
                 .limit(1);
-            const generation = (
-                                   latest?.generation ?? 0
-                               ) + 1;
+            const generation = (latest?.generation ?? 0) + 1;
             const delay = Math.min(30_000 * 2 ** Math.max(0, job.attempt - 1), 30 * 60_000);
             await tx
                 .update(jobs)
@@ -491,18 +531,10 @@ export async function failJob(input: {
             await tx
                 .update(jobs)
                 .set({
-                    state: cancelled
-                        ? "cancelled"
-                        : "failed",
-                    stage: cancelled
-                        ? "cancelled"
-                        : undefined,
-                    errorCode: cancelled
-                        ? null
-                        : input.errorCode,
-                    errorMessage: cancelled
-                        ? null
-                        : input.errorMessage,
+                    state: cancelled ? "cancelled" : "failed",
+                    stage: cancelled ? "cancelled" : undefined,
+                    errorCode: cancelled ? null : input.errorCode,
+                    errorMessage: cancelled ? null : input.errorMessage,
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     finishedAt: new Date(),
@@ -514,25 +546,12 @@ export async function failJob(input: {
         await tx
             .update(jobAttempts)
             .set({
-                state: cancelled
-                    ? "cancelled"
-                    : shouldRetry
-                        ? "retrying"
-                        : "failed",
+                state: cancelled ? "cancelled" : shouldRetry ? "retrying" : "failed",
                 finishedAt: new Date(),
-                errorCode: cancelled
-                    ? null
-                    : input.errorCode,
-                errorMessage: cancelled
-                    ? null
-                    : input.errorMessage,
+                errorCode: cancelled ? null : input.errorCode,
+                errorMessage: cancelled ? null : input.errorMessage,
             })
-            .where(
-                and(
-                    eq(jobAttempts.jobId, job.id),
-                    eq(jobAttempts.attempt, job.attempt),
-                ),
-            );
+            .where(and(eq(jobAttempts.jobId, job.id), eq(jobAttempts.attempt, job.attempt)));
         return true;
     });
     if (changed) {
@@ -541,10 +560,7 @@ export async function failJob(input: {
     return changed;
 }
 
-export async function cancelJob(input: {
-    projectId: string;
-    jobId: string;
-}): Promise<JobDto> {
+export async function cancelJob(input: { projectId: string; jobId: string }): Promise<JobDto> {
     const db = getDb();
     const updated = await db.transaction(async (tx) => {
         const [job] = await tx
@@ -559,17 +575,13 @@ export async function cancelJob(input: {
             throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务已结束，不能取消");
         }
         const now = new Date();
-        const nextState = job.state === "queued"
-            ? "cancelled"
-            : job.state;
+        const nextState = job.state === "queued" ? "cancelled" : job.state;
         const [row] = await tx
             .update(jobs)
             .set({
                 state: nextState,
                 cancelRequestedAt: now,
-                finishedAt: nextState === "cancelled"
-                    ? now
-                    : job.finishedAt,
+                finishedAt: nextState === "cancelled" ? now : job.finishedAt,
                 revision: sql`${jobs.revision}
                 + 1`,
             })
@@ -578,16 +590,14 @@ export async function cancelJob(input: {
         if (!row) {
             throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务状态已变化");
         }
+        await transitionMirror(tx, job.id, "cancelled", "MIRROR_CANCELLED");
         return row;
     });
     publishJobUpdate(updated.id);
     return toJobDto(updated);
 }
 
-export async function retryJob(input: {
-    projectId: string;
-    jobId: string;
-}): Promise<JobDto> {
+export async function retryJob(input: { projectId: string; jobId: string }): Promise<JobDto> {
     const db = getDb();
     const dto = await db.transaction(async (tx) => {
         const [job] = await tx
@@ -605,12 +615,12 @@ export async function retryJob(input: {
             .select({ generation: jobDispatches.dispatchGeneration })
             .from(jobDispatches)
             .where(eq(jobDispatches.jobId, job.id))
-            .orderBy(sql`${jobDispatches.dispatchGeneration}
-            DESC`)
+            .orderBy(
+                sql`${jobDispatches.dispatchGeneration}
+            DESC`,
+            )
             .limit(1);
-        const generation = (
-                               latest?.generation ?? 0
-                           ) + 1;
+        const generation = (latest?.generation ?? 0) + 1;
         const [updated] = await tx
             .update(jobs)
             .set({
@@ -632,6 +642,7 @@ export async function retryJob(input: {
         if (!updated) {
             throw new Error("Failed to retry job");
         }
+        await transitionMirror(tx, job.id, "pending");
         await tx.insert(jobDispatches).values({
             jobId: job.id,
             dispatchGeneration: generation,

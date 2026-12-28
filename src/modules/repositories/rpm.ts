@@ -38,9 +38,7 @@ export function parseRepomdLocationHrefs(repomdXml: string): string[] {
     const hrefs: string[] = [];
     const regex = /<location\s+[^>]*href="([^"]+)"/g;
     let match: RegExpExecArray | null;
-    while ((
-               match = regex.exec(repomdXml)
-           ) !== null) {
+    while ((match = regex.exec(repomdXml)) !== null) {
         const href = match[1]!;
         if (!href.startsWith("repodata/") || href.includes("..") || href.includes("\\")) {
             throw new Error(`Unexpected repodata location href in repomd.xml: ${href}`);

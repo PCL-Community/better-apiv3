@@ -10,8 +10,13 @@ function isPublicRead(req: IncomingMessage): boolean {
         return false;
     }
     const path = req.url?.split("?", 1)[0];
-    return !!path && path.startsWith("/v3/") && !path.endsWith("/") &&
-           !path.includes("//") && !path.includes("\\");
+    return (
+        !!path
+        && path.startsWith("/v3/")
+        && !path.endsWith("/")
+        && !path.includes("//")
+        && !path.includes("\\")
+    );
 }
 
 export function createWebHandler(
@@ -19,9 +24,10 @@ export function createWebHandler(
 ): RequestListener {
     const app = createPublicApp({ compress: true });
     const servePublic = getRequestListener(
-        (request, { incoming }) => app.fetch(request, {
-            remoteAddress: incoming.socket.remoteAddress,
-        }),
+        (request, { incoming }) =>
+            app.fetch(request, {
+                remoteAddress: incoming.socket.remoteAddress,
+            }),
         { overrideGlobalObjects: false },
     );
 

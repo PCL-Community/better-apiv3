@@ -7,6 +7,7 @@ import {
     automationPlans as plans,
     distributionJobs,
     releases,
+    unsignedNightlyReceipts,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getPublicBaseUrl } from "@/infrastructure/storage/s3";
@@ -43,14 +44,10 @@ export async function planFiles(id: string) {
             .from(files)
             .where(and(eq(files.planId, id), eq(files.derived, false)))
             .orderBy(asc(files.name))
-    ).map(
-        (f) => (
-            {
-                ...f,
-                meta: fileSchema.parse(JSON.parse(f.metadata)),
-            }
-        ),
-    );
+    ).map((f) => ({
+        ...f,
+        meta: fileSchema.parse(JSON.parse(f.metadata)),
+    }));
 }
 
 export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, string[]> = {}) {
@@ -61,8 +58,21 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
     if (!cdn || !/^https:\/\//.test(cdn)) {
         throw conflict("需要配置 HTTPS 下载地址");
     }
-    if (saved.length > 128 || saved.some((f) => f.meta.publish) !== a.publishGithub) {
+    if (
+        saved.length > 128
+        || (a.publishGithub
+            ? !saved.some((f) => f.meta.publish)
+            : saved.some((f) => f.meta.publish && !f.meta.installerFor))
+    ) {
         throw conflict("文件数量或 GitHub 附件不符合计划");
+    }
+    const archives = new Set(saved.filter((f) => f.meta.sparkle).map((f) => f.meta.name));
+    if (
+        saved.some(
+            ({ meta }) => meta.installerFor && (!a.sparkle || !archives.has(meta.installerFor)),
+        )
+    ) {
+        throw conflict("手动安装包缺少对应的 Sparkle 更新文件");
     }
     for (const target of a.targets) {
         if (target.platform === "linux") {
@@ -76,20 +86,20 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
             }
         }
         if (
-            target.platform === "macos" &&
-            a.sparkle &&
-            !saved.some(
-                (f) => f.meta.sparkle && f.meta.target && targetKey(f.meta.target) === targetKey(
-                    target),
+            target.platform === "macos"
+            && a.sparkle
+            && !saved.some(
+                (f) =>
+                    f.meta.sparkle
+                    && f.meta.target
+                    && targetKey(f.meta.target) === targetKey(target),
             )
         ) {
             throw conflict("未收齐 Sparkle 安装包");
         }
     }
     const packages = a.repositories?.length
-        ? await (
-            await import("./repository-packages")
-        ).describeRepositoryPackages(a, saved)
+        ? await (await import("./repository-packages")).describeRepositoryPackages(a, saved)
         : [];
     const { generateDeltas, saveDeltas } = await import("./delta");
     const derived = await generateDeltas(a, saved, cdn);
@@ -103,12 +113,11 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
         return [
             {
                 ...meta.target,
-                patches: derived.has(meta.name)
-                    ? [derived.get(meta.name)!.patch]
-                    : undefined,
-                repositoryPackages: meta.target.platform === "linux" && packages.length
-                    ? packages.filter(pkg => pkg.arch === meta.target!.arch)
-                    : undefined,
+                patches: derived.has(meta.name) ? [derived.get(meta.name)!.patch] : undefined,
+                repositoryPackages:
+                    meta.target.platform === "linux" && packages.length
+                        ? packages.filter((pkg) => pkg.arch === meta.target!.arch)
+                        : undefined,
                 repositories:
                     meta.target.platform === "linux" && a.repositories?.length
                         ? a.repositories
@@ -116,10 +125,8 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
                 name: meta.name,
                 sha256: meta.sha256,
                 bytes: meta.bytes,
-                url: cdn + "/" + objectKey,
-                mirrors: mirrors[meta.name]?.length
-                    ? mirrors[meta.name]
-                    : undefined,
+                url: `${cdn}/${objectKey}`,
+                mirrors: mirrors[meta.name]?.length ? mirrors[meta.name] : undefined,
             },
         ];
     });
@@ -161,9 +168,8 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
                 arch,
                 sparkleSignature,
                 sparkleVersion,
-                url: publish && name.endsWith(".dmg")
-                    ? cdn + "/" + objectKey
-                    : undefined,
+                installerFor: meta.installerFor,
+                url: publish && name.endsWith(".dmg") ? `${cdn}/${objectKey}` : undefined,
             };
         }),
     });
@@ -175,17 +181,18 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
             .for("update");
         const [locked] = await tx.select().from(plans).where(eq(plans.id, plan.id)).for("update");
         if (
-            !config?.settings.enabled ||
-            !locked ||
-            locked.state !== "building" ||
-            locked.revision !== config.revision ||
-            locked.runId !== plan.runId ||
-            Date.parse(a.expiresAt) <= Date.now()
+            !config?.settings.enabled
+            || !locked
+            || locked.state !== "building"
+            || locked.revision !== config.revision
+            || locked.runId !== plan.runId
+            || Date.parse(a.expiresAt) <= Date.now()
         ) {
             throw conflict("构建授权已失效");
         }
         await requireActiveBaseline(tx, a);
-        const actual = await tx.select({ name: files.name })
+        const actual = await tx
+            .select({ name: files.name })
             .from(files)
             .where(eq(files.planId, plan.id));
         if (actual.length !== saved.length) {
@@ -221,18 +228,22 @@ export async function renewHead(channelId: string) {
             .from(configs)
             .where(eq(configs.channelId, channelId))
             .for("update");
-        if (!saved) {return;}
+        if (!saved) {
+            return;
+        }
         const config = servingConfig(saved);
         if (
-            !config.settings.enabled ||
-            !config.currentId ||
-            !config.renewAt ||
-            config.renewAt > new Date()
+            !config.settings.enabled
+            || !config.currentId
+            || !config.renewAt
+            || config.renewAt > new Date()
         ) {
             return;
         }
         if (headExpired(config)) {
-            await tx.update(configs).set({ renewAt: null, lastError: "HEAD_EXPIRED" })
+            await tx
+                .update(configs)
+                .set({ renewAt: null, lastError: "HEAD_EXPIRED" })
                 .where(eq(configs.channelId, channelId));
             return;
         }
@@ -246,8 +257,11 @@ export async function renewHead(channelId: string) {
         ) {
             return;
         }
-        if (await activationPending(tx, config)) {return;}
-        const [plan] = await tx.select()
+        if (await activationPending(tx, config)) {
+            return;
+        }
+        const [plan] = await tx
+            .select()
             .from(plans)
             .where(eq(plans.id, config.currentId))
             .for("update");
@@ -258,8 +272,10 @@ export async function renewHead(channelId: string) {
             throw conflict("上一次发布尚未完成，请先检查任务记录");
         }
         const a = parseApproval(plan.approval);
-        if (a.policyVersion !== config.settings.policyVersion || a.epoch
-            !== config.settings.epoch) {
+        if (
+            a.policyVersion !== config.settings.policyVersion
+            || a.epoch !== config.settings.epoch
+        ) {
             throw conflict("策略已换代，需要重新发布");
         }
         const now = Date.now();
@@ -270,10 +286,9 @@ export async function renewHead(channelId: string) {
                 revision: config.revision,
                 head: headBytes(plan, config, now),
                 signatures: [],
-                nextTick: new Date(Math.min(
-                    headDeadline(config),
-                    now + config.settings.lifetimeHours * HOUR,
-                )),
+                nextTick: new Date(
+                    Math.min(headDeadline(config), now + config.settings.lifetimeHours * HOUR),
+                ),
             })
             .where(eq(plans.id, plan.id));
         await tx
@@ -297,13 +312,24 @@ export function signerId(config: AutomationChannel, token: string) {
 const encode = (value: string) => Buffer.from(value).toString("base64url");
 
 export async function packageSigningTask(config: AutomationChannel, id: string) {
-    const [plan] = await getDb().select().from(plans).where(and(
-        eq(plans.channelId, config.channelId), eq(plans.id, id),
-    ));
-    if (!config.settings.enabled || !plan || config.revision !== plan.revision ||
-        Date.parse(parseApproval(plan.approval).expiresAt) <= Date.now()) {throw missing();}
-    if (plan.state === "dispatching") {return null;}
-    if (plan.state !== "building" || !plan.runId) {throw missing();}
+    const [plan] = await getDb()
+        .select()
+        .from(plans)
+        .where(and(eq(plans.channelId, config.channelId), eq(plans.id, id)));
+    if (
+        !config.settings.enabled
+        || !plan
+        || config.revision !== plan.revision
+        || Date.parse(parseApproval(plan.approval).expiresAt) <= Date.now()
+    ) {
+        throw missing();
+    }
+    if (plan.state === "dispatching") {
+        return null;
+    }
+    if (plan.state !== "building" || !plan.runId) {
+        throw missing();
+    }
     return {
         id,
         runId: plan.runId,
@@ -316,10 +342,60 @@ export async function packageSigningTask(config: AutomationChannel, id: string) 
 
 export function signerConfig(config: AutomationChannel, headers: Headers) {
     const live = servingConfig(config);
-    return live !== config && headers.get("x-signing-epoch") === String(live.settings.epoch) &&
-           headers.get("x-signing-policy") === String(live.settings.policyVersion)
+    return live !== config
+        && headers.get("x-signing-epoch") === String(live.settings.epoch)
+        && headers.get("x-signing-policy") === String(live.settings.policyVersion)
         ? live
         : config;
+}
+
+export async function unsignedNightly(config: AutomationChannel, id: string) {
+    if (!config.settings.schedule || config.currentId === id) {
+        return null;
+    }
+    const [plan] = await getDb()
+        .select({
+            state: plans.state,
+            head: plans.head,
+            approval: plans.approval,
+            signatures: plans.signatures,
+            publishedAt: plans.publishedAt,
+            preparation: plans.preparation,
+            scheduledCommit: plans.scheduledCommit,
+        })
+        .from(plans)
+        .where(and(eq(plans.channelId, config.channelId), eq(plans.id, id)));
+    if (!plan) {
+        const [receipt] = await getDb()
+            .select({
+                id: unsignedNightlyReceipts.id,
+                digest: unsignedNightlyReceipts.digest,
+                commit: unsignedNightlyReceipts.commit,
+            })
+            .from(unsignedNightlyReceipts)
+            .where(
+                and(
+                    eq(unsignedNightlyReceipts.channelId, config.channelId),
+                    eq(unsignedNightlyReceipts.id, id),
+                ),
+            );
+        return receipt ?? null;
+    }
+    if (
+        !plan.head
+        || plan.preparation
+        || plan.publishedAt
+        || plan.scheduledCommit
+        || plan.signatures.length
+        || (plan.state !== "failed" && plan.state !== "cancelled")
+    ) {
+        return null;
+    }
+    const approval = parseApproval(plan.approval);
+    if (approval.mode !== "scheduled" || Date.parse(approval.expiresAt) > Date.now()) {
+        return null;
+    }
+    return { id, digest: sha256(plan.head), commit: approval.commit };
 }
 
 export async function signingTask(config: AutomationChannel, keyid: string) {
@@ -328,11 +404,11 @@ export async function signingTask(config: AutomationChannel, keyid: string) {
         .from(plans)
         .where(and(eq(plans.channelId, config.channelId), eq(plans.state, "signing")));
     if (
-        !plan?.head ||
-        !plan.indexBytes ||
-        plan.revision !== config.revision ||
-        plan.signatures.some((s) => s.keyid === keyid) ||
-        plan.nextTick <= new Date()
+        !plan?.head
+        || !plan.indexBytes
+        || plan.revision !== config.revision
+        || plan.signatures.some((s) => s.keyid === keyid)
+        || plan.nextTick <= new Date()
     ) {
         return null;
     }
@@ -357,20 +433,25 @@ export async function signingTask(config: AutomationChannel, keyid: string) {
         };
     }
     let deltaBase;
-    if (!plan.publishedAt && !plan.preparation && config.signedHead && config.currentId &&
-        JSON.parse(plan.indexBytes).targets.some((t: { patches?: unknown }) => t.patches)) {
+    if (
+        !plan.publishedAt
+        && !plan.preparation
+        && config.signedHead
+        && config.currentId
+        && JSON.parse(plan.indexBytes).targets.some((t: { patches?: unknown }) => t.patches)
+    ) {
         const [prior] = await getDb().select().from(plans).where(eq(plans.id, config.currentId));
-        if (!prior?.indexBytes) {throw conflict("增量基线不存在");}
+        if (!prior?.indexBytes) {
+            throw conflict("增量基线不存在");
+        }
         deltaBase = { head: config.signedHead, index: encode(prior.indexBytes) };
     }
     return {
+        currentHead:
+            servingConfig(config) === config ? (config.signedHead ?? undefined) : undefined,
         deltaBase,
         baseline,
-        preparation: !plan.publishedAt
-            ? (
-                plan.preparation ?? undefined
-            )
-            : undefined,
+        preparation: plan.publishedAt ? undefined : (plan.preparation ?? undefined),
         id: plan.id,
         runId: plan.runId,
         runAttempt: plan.runAttempt,
@@ -382,11 +463,10 @@ export async function signingTask(config: AutomationChannel, keyid: string) {
         evidence:
             plan.publishedAt || plan.preparation
                 ? []
-                : (
-                    await planFiles(plan.id)
-                ).map((f) => (
-                    { token: f.token, metadata: encode(f.metadata) }
-                )),
+                : (await planFiles(plan.id)).map((f) => ({
+                      token: f.token,
+                      metadata: encode(f.metadata),
+                  })),
     };
 }
 
@@ -402,11 +482,13 @@ export async function acceptSignature(
             .from(configs)
             .where(eq(configs.channelId, channelId))
             .for("update");
-        if (!saved?.settings.enabled) {throw ApiError.forbidden();}
-        const config = saved.currentId === planId
-            ? servingConfig(saved)
-            : saved;
-        if (signerId(config, token) !== signature.keyid) {throw ApiError.forbidden();}
+        if (!saved?.settings.enabled) {
+            throw ApiError.forbidden();
+        }
+        const config = saved.currentId === planId ? servingConfig(saved) : saved;
+        if (signerId(config, token) !== signature.keyid) {
+            throw ApiError.forbidden();
+        }
         const [plan] = await tx
             .select()
             .from(plans)
@@ -425,13 +507,13 @@ export async function acceptSignature(
         const a = parseApproval(plan.approval);
         const head = JSON.parse(plan.head);
         if (
-            head.sequence !== config.sequence ||
-            head.releaseId !== plan.id ||
-            head.index.sha256 !== plan.indexSha ||
-            !plan.indexBytes ||
-            sha256(plan.indexBytes) !== plan.indexSha ||
-            head.authorizationSha256 !== sha256(plan.approval) ||
-            Date.parse(head.expiresAt) <= Date.now()
+            head.sequence !== config.sequence
+            || head.releaseId !== plan.id
+            || head.index.sha256 !== plan.indexSha
+            || !plan.indexBytes
+            || sha256(plan.indexBytes) !== plan.indexSha
+            || head.authorizationSha256 !== sha256(plan.approval)
+            || Date.parse(head.expiresAt) <= Date.now()
         ) {
             throw conflict("声明已经失效");
         }
@@ -448,8 +530,8 @@ export async function acceptSignature(
             return;
         }
         if (
-            signatures.length !== 2 ||
-            config.settings.keys.some((k) => !signatures.some((s) => s.keyid === k.keyid))
+            signatures.length !== 2
+            || config.settings.keys.some((k) => !signatures.some((s) => s.keyid === k.keyid))
         ) {
             throw ApiError.forbidden();
         }
@@ -470,9 +552,7 @@ export async function acceptSignature(
             return;
         }
         const success = await makeCurrent(tx, config, { ...plan, signatures });
-        return success && !plan.publishedAt
-            ? a
-            : null;
+        return success && !plan.publishedAt ? a : null;
     });
     if (activated) {
         const { invalidate } = await import("./distribution-worker");
@@ -490,11 +570,15 @@ async function makeCurrent(
     }
     const head = JSON.parse(plan.head);
     const a = parseApproval(plan.approval);
-    if (head.sequence !== config.sequence || Date.parse(head.expiresAt) <= Date.now() ||
-        head.releaseId !== plan.id || !plan.indexBytes || head.index.sha256
-        !== sha256(plan.indexBytes) ||
-        head.authorizationSha256 !== sha256(plan.approval) ||
-        config.settings.keys.some(key => !plan.signatures.some(s => s.keyid === key.keyid))) {
+    if (
+        head.sequence !== config.sequence
+        || Date.parse(head.expiresAt) <= Date.now()
+        || head.releaseId !== plan.id
+        || !plan.indexBytes
+        || head.index.sha256 !== sha256(plan.indexBytes)
+        || head.authorizationSha256 !== sha256(plan.approval)
+        || config.settings.keys.some((key) => !plan.signatures.some((s) => s.keyid === key.keyid))
+    ) {
         throw conflict("签名已过期");
     }
     for (const sig of plan.signatures) {
@@ -503,19 +587,21 @@ async function makeCurrent(
     if (!plan.publishedAt) {
         const { activateDistribution } = await import("./distribution-worker");
         try {
-            await tx.transaction(nested => activateDistribution(nested, plan, config.settings));
+            await tx.transaction((nested) => activateDistribution(nested, plan, config.settings));
         } catch (error) {
-            if (!plan.preparation) {throw error;}
-            const reason = error instanceof Error
-                ? error.message.slice(0, 512)
-                : "ACTIVATION_FAILED";
-            await tx.update(distributionJobs)
+            if (!plan.preparation) {
+                throw error;
+            }
+            const reason =
+                error instanceof Error ? error.message.slice(0, 512) : "ACTIVATION_FAILED";
+            await tx
+                .update(distributionJobs)
                 .set({ state: "failed", publicationId: null, error: reason })
-                .where(and(
-                    eq(distributionJobs.planId, plan.id),
-                    eq(distributionJobs.state, "ready"),
-                ));
-            await tx.update(plans)
+                .where(
+                    and(eq(distributionJobs.planId, plan.id), eq(distributionJobs.state, "ready")),
+                );
+            await tx
+                .update(plans)
                 .set({ state: "failed", signatures: plan.signatures, error: "ACTIVATION_FAILED" })
                 .where(eq(plans.id, plan.id));
             await tx.update(releases).set({ state: "failed" }).where(eq(releases.id, plan.id));
@@ -535,9 +621,7 @@ async function makeCurrent(
             liveSettings: config.settings,
             delegationSha: plan.publishedAt
                 ? config.delegationSha
-                : (
-                      await currentDelegation(tx, a.projectId, plan.channelId)
-                  )?.digest ?? null,
+                : ((await currentDelegation(tx, a.projectId, plan.channelId))?.digest ?? null),
             paused: head.operation === "pause",
             lastCommit: a.commit,
             lastError: null,
@@ -550,16 +634,15 @@ async function makeCurrent(
             signatures: plan.signatures,
             state: "published",
             publishedAt: plan.publishedAt ?? new Date(),
-            ...(
-                !plan.publishedAt && config.settings.github?.followUps.length
-                    ? {
-                        followUps: config.settings.github.followUps.map(task => (
-                            { ...task, state: "waiting" as const }
-                        )),
-                        followUpAt: new Date(),
-                    }
-                    : {}
-            ),
+            ...(!plan.publishedAt && config.settings.github?.followUps.length
+                ? {
+                      followUps: config.settings.github.followUps.map((task) => ({
+                          ...task,
+                          state: "waiting" as const,
+                      })),
+                      followUpAt: new Date(),
+                  }
+                : {}),
             nextTick: new Date(),
             attempts: 0,
             error: null,
@@ -571,7 +654,7 @@ async function makeCurrent(
     }
     await recordAudit(tx, {
         organizationId: a.orgId,
-        action: "automation." + head.operation,
+        action: `automation.${head.operation}`,
         targetType: "release",
         targetId: plan.id,
         metadata: { channelId: plan.channelId, sequence: config.sequence },
@@ -581,7 +664,8 @@ async function makeCurrent(
 
 export async function finishDistribution(p: AutomationPlan) {
     const activated = await getDb().transaction(async (tx) => {
-        const [c] = await tx.select()
+        const [c] = await tx
+            .select()
             .from(configs)
             .where(eq(configs.channelId, p.channelId))
             .for("update");
@@ -593,10 +677,10 @@ export async function finishDistribution(p: AutomationPlan) {
             return makeCurrent(tx, c, plan);
         }
         if (
-            !plan.head ||
-            JSON.parse(plan.head).operation !== "prepare" ||
-            plan.signatures.length !== 2 ||
-            Date.parse(JSON.parse(plan.head).expiresAt) <= Date.now()
+            !plan.head
+            || JSON.parse(plan.head).operation !== "prepare"
+            || plan.signatures.length !== 2
+            || Date.parse(JSON.parse(plan.head).expiresAt) <= Date.now()
         ) {
             throw conflict("分发授权已过期");
         }

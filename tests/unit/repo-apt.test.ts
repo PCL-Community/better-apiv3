@@ -74,9 +74,7 @@ describe("APT repository metadata generation", () => {
         expect(text).toContain("Depends: libc6 (>= 2.31)");
         expect(text).toContain("Description: Demo package");
         expect(text).toContain(" with a wrapped description");
-        expect(text).toContain(
-            "Filename: pool/main/d/demo/demo_1.2.3_amd64.deb",
-        );
+        expect(text).toContain("Filename: pool/main/d/demo/demo_1.2.3_amd64.deb");
         expect(text).toContain("Size: 1234");
         expect(text).toContain(`SHA256: ${"a".repeat(64)}`);
         expect(text).toContain(`SHA512: ${"b".repeat(128)}`);
@@ -88,8 +86,9 @@ describe("APT repository metadata generation", () => {
             expect(file.isImmutable).toBe(true);
         }
         const packageIndexByHash = byHash.find(
-            (file) => file.logicalPath
-                      === `dists/stable/main/binary-amd64/by-hash/SHA256/${packages!.sha256}`,
+            (file) =>
+                file.logicalPath
+                === `dists/stable/main/binary-amd64/by-hash/SHA256/${packages!.sha256}`,
         );
         expect(packageIndexByHash?.content.equals(packages!.content)).toBe(true);
 
@@ -100,9 +99,7 @@ describe("APT repository metadata generation", () => {
         // gzip MTIME is zeroed for reproducibility.
         expect([...gz!.content.subarray(4, 8)]).toEqual([0, 0, 0, 0]);
 
-        const releaseFile = first.files.find(
-            (file) => file.logicalPath === "dists/stable/Release",
-        );
+        const releaseFile = first.files.find((file) => file.logicalPath === "dists/stable/Release");
         expect(releaseFile?.sha256).toBe(first.releaseSha256);
         expect(releaseFile?.content.equals(first.releaseBytes)).toBe(true);
     });
@@ -126,20 +123,18 @@ describe("APT repository metadata generation", () => {
         )!;
         expect(amd64.content.toString("utf8")).toContain("Package: demo");
         expect(arm64.content.length).toBe(0);
-        expect(built.releaseBytes.toString("utf8")).toContain(
-            ` ${arm64.sha256} `,
-        );
+        expect(built.releaseBytes.toString("utf8")).toContain(` ${arm64.sha256} `);
     });
 
     it("maps Debian pool prefixes for regular and library package names", () => {
         expect(aptPoolPrefix("demo")).toBe("d");
         expect(aptPoolPrefix("libssl3")).toBe("libs");
         expect(aptPoolPrefix("libc6")).toBe("libc");
-        expect(
-            aptPoolRelativePath("main", "demo", "demo_1.2.3_amd64.deb"),
-        ).toBe("pool/main/d/demo/demo_1.2.3_amd64.deb");
-        expect(
-            aptPoolRelativePath("main", "libssl3", "libssl3_3.0.0_amd64.deb"),
-        ).toBe("pool/main/libs/libssl3/libssl3_3.0.0_amd64.deb");
+        expect(aptPoolRelativePath("main", "demo", "demo_1.2.3_amd64.deb")).toBe(
+            "pool/main/d/demo/demo_1.2.3_amd64.deb",
+        );
+        expect(aptPoolRelativePath("main", "libssl3", "libssl3_3.0.0_amd64.deb")).toBe(
+            "pool/main/libs/libssl3/libssl3_3.0.0_amd64.deb",
+        );
     });
 });

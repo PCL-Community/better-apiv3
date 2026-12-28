@@ -16,5 +16,5 @@ both signing processes, their clocks, their delegation expiry and the configured
 policy version. Retain both signing ledgers. A signer can renew only its last acknowledged release
 while the previous head is valid. Publish a fresh release if that head has expired.
 
-Repository metadata and Sparkle feeds use the independent maintenance task described in
-the [distribution signing runbook](distribution-signer.md).
+Repository metadata and Sparkle feeds use the independent maintenance task described in the
+[distribution signing runbook](distribution-signer.md).

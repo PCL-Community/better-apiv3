@@ -31,14 +31,12 @@ export function createPublishingRoutes() {
     app.openapi(listNotesRoute, async (c) => {
         const session = c.get("session");
         const { orgId, projectId, releaseId } = c.req.valid("param");
-        return c.json({
-            items: await listReleaseNotes(
-                session.user.id,
-                orgId,
-                projectId,
-                releaseId,
-            ),
-        }, 200);
+        return c.json(
+            {
+                items: await listReleaseNotes(session.user.id, orgId, projectId, releaseId),
+            },
+            200,
+        );
     });
 
     return app;

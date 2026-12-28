@@ -57,10 +57,7 @@ function assertSafeArchiveEntryPath(entryPath: string): void {
         return;
     }
     if (cleaned.includes("\0") || cleaned.includes("\\") || /[\r\n]/.test(cleaned)) {
-        throw new PackageInspectionError(
-            "REPO_PACKAGE_PATH_UNSAFE",
-            "软件包内容包含非法路径字符",
-        );
+        throw new PackageInspectionError("REPO_PACKAGE_PATH_UNSAFE", "软件包内容包含非法路径字符");
     }
     const withoutDotPrefix = cleaned.replace(/^\.\//, "");
     const segments = withoutDotPrefix.split("/");
@@ -172,10 +169,7 @@ export function parseTarListing(listing: string): {
     return { fileCount: lines.length, uncompressedBytes: totalBytes };
 }
 
-async function runTool(
-    bin: string,
-    args: string[],
-): Promise<{ stdout: string; stderr: string }> {
+async function runTool(bin: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
     try {
         const result = await execFileAsync(bin, args, {
             timeout: INSPECT_TIMEOUT_MS,
@@ -189,10 +183,7 @@ async function runTool(
     } catch (error) {
         const err = error as Error & { stderr?: string; killed?: boolean };
         if (err.killed) {
-            throw new PackageInspectionError(
-                "REPO_PACKAGE_INSPECT_TIMEOUT",
-                `${bin} 执行超时`,
-            );
+            throw new PackageInspectionError("REPO_PACKAGE_INSPECT_TIMEOUT", `${bin} 执行超时`);
         }
         const detail = err.stderr?.trim() || err.message;
         throw new PackageInspectionError(
@@ -301,8 +292,10 @@ export async function inspectDebPackage(input: {
 }
 
 export function rpmSignatureFingerprints(output: string, trusted: string[]): string[] {
-    const signatures = output.split(/\r?\n/).map(line => line.trim())
-        .filter(line => /\bsignature\b.*: OK$/i.test(line));
+    const signatures = output
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => /\bsignature\b.*: OK$/i.test(line));
     if (!signatures.length) {
         throw new PackageInspectionError(
             "RPM_PACKAGE_SIGNATURE_MISSING",
@@ -319,9 +312,11 @@ export function rpmSignatureFingerprints(output: string, trusted: string[]): str
         }
         const full = line.match(/\bkey fingerprint:\s*([0-9a-f]{40}|[0-9a-f]{64}): OK$/i)?.[1];
         const short = line.match(/\bkey ID\s+([0-9a-f]{8}|[0-9a-f]{16}): OK$/i)?.[1];
-        const matches = trusted.filter(fingerprint => full
-            ? fingerprint.toLowerCase() === full.toLowerCase()
-            : short && fingerprint.toLowerCase().endsWith(short.toLowerCase()));
+        const matches = trusted.filter((fingerprint) =>
+            full
+                ? fingerprint.toLowerCase() === full.toLowerCase()
+                : short && fingerprint.toLowerCase().endsWith(short.toLowerCase()),
+        );
         if (matches.length !== 1) {
             throw new PackageInspectionError(
                 "RPM_PACKAGE_SIGNATURE_UNTRUSTED",
@@ -351,10 +346,7 @@ export async function inspectRpmPackage(input: {
     ]);
     const parts = metaOut.trim().split("\t");
     if (parts.length < 6) {
-        throw new PackageInspectionError(
-            "REPO_PACKAGE_CONTROL_INVALID",
-            "无法读取 RPM 包头元数据",
-        );
+        throw new PackageInspectionError("REPO_PACKAGE_CONTROL_INVALID", "无法读取 RPM 包头元数据");
     }
     const [rawName, rawVersion, rawRelease, rawArch, rawEpoch, rawSize] = parts;
     const packageName = sanitizeSingleLineValue("NAME", rawName ?? "");
@@ -394,8 +386,11 @@ export async function inspectRpmPackage(input: {
             `RPM 架构 (${rpmArch}) 与目标架构 (${input.expectedRepoArch}) 不匹配`,
         );
     }
-    if (!Number.isSafeInteger(declaredUncompressed) || declaredUncompressed < 0
-        || declaredUncompressed > MAX_UNCOMPRESSED_BYTES) {
+    if (
+        !Number.isSafeInteger(declaredUncompressed)
+        || declaredUncompressed < 0
+        || declaredUncompressed > MAX_UNCOMPRESSED_BYTES
+    ) {
         throw new PackageInspectionError(
             "REPO_PACKAGE_TOO_LARGE",
             "RPM 包解压大小超过 2 GiB 安全限制",
@@ -474,7 +469,7 @@ export async function inspectRpmPackage(input: {
             matchedFingerprints.push(
                 ...rpmSignatureFingerprints(
                     checksigOut,
-                    input.trustedKeys.map(key => key.fingerprint),
+                    input.trustedKeys.map((key) => key.fingerprint),
                 ),
             );
         } finally {
@@ -491,9 +486,7 @@ export async function inspectRpmPackage(input: {
         format: "rpm",
         packageName,
         packageVersion,
-        epoch: epochNum && epochNum !== "0"
-            ? epochNum
-            : null,
+        epoch: epochNum && epochNum !== "0" ? epochNum : null,
         releaseTag,
         repoArch: input.expectedRepoArch,
         packageArch: rpmArch,

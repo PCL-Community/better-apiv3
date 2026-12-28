@@ -55,10 +55,10 @@ export const UpdateLobbyServiceSchema = z
     })
     .refine(
         (value) =>
-            value.name !== undefined ||
-            value.critical !== undefined ||
-            value.maintenance !== undefined ||
-            value.staleAfterSeconds !== undefined,
+            value.name !== undefined
+            || value.critical !== undefined
+            || value.maintenance !== undefined
+            || value.staleAfterSeconds !== undefined,
         { message: "至少提供一个要修改的字段" },
     )
     .openapi("UpdateLobbyService");

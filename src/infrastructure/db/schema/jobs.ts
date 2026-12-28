@@ -61,10 +61,16 @@ export const jobs = pgTable(
         index("jobs_project_created_idx").on(table.projectId, table.createdAt, table.id),
         index("jobs_state_idx").on(table.state),
         index("jobs_lease_idx").on(table.state, table.leaseExpiresAt),
-        check("jobs_attempt_nonnegative", sql`${table.attempt}
-        >= 0`),
-        check("jobs_max_attempts_positive", sql`${table.maxAttempts}
-        > 0`),
+        check(
+            "jobs_attempt_nonnegative",
+            sql`${table.attempt}
+        >= 0`,
+        ),
+        check(
+            "jobs_max_attempts_positive",
+            sql`${table.maxAttempts}
+        > 0`,
+        ),
         check(
             "jobs_progress_range",
             sql`${table.progress}
@@ -78,8 +84,11 @@ export const jobs = pgTable(
             100
             )`,
         ),
-        check("jobs_revision_positive", sql`${table.revision}
-        > 0`),
+        check(
+            "jobs_revision_positive",
+            sql`${table.revision}
+        > 0`,
+        ),
     ],
 );
 
@@ -97,13 +106,15 @@ export const jobDispatches = pgTable(
     (table) => [
         primaryKey({ columns: [table.jobId, table.dispatchGeneration] }),
         index("job_dispatches_due_idx").on(table.nextDispatchAt),
-        index("job_dispatches_pending_idx")
-            .on(table.nextDispatchAt, table.jobId)
+        index("job_dispatches_pending_idx").on(table.nextDispatchAt, table.jobId)
             .where(sql`${table.dispatchedAt}
             IS NULL`),
         index("job_dispatches_job_dispatched_idx").on(table.jobId, table.dispatchedAt),
-        check("job_dispatches_generation_positive", sql`${table.dispatchGeneration}
-        > 0`),
+        check(
+            "job_dispatches_generation_positive",
+            sql`${table.dispatchGeneration}
+        > 0`,
+        ),
     ],
 );
 
@@ -125,8 +136,11 @@ export const jobAttempts = pgTable(
     (table) => [
         primaryKey({ columns: [table.jobId, table.attempt] }),
         index("job_attempts_generation_idx").on(table.jobId, table.dispatchGeneration),
-        check("job_attempts_attempt_positive", sql`${table.attempt}
-        > 0`),
+        check(
+            "job_attempts_attempt_positive",
+            sql`${table.attempt}
+        > 0`,
+        ),
     ],
 );
 

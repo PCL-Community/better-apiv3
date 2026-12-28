@@ -77,9 +77,7 @@ export function createLobbyPublicRoutes() {
         const { org, project } = c.req.valid("param");
         const result = await getPublicLobbyStatus(org, project);
 
-        const deadline = result.status.validUntil
-            ? new Date(result.status.validUntil)
-            : null;
+        const deadline = result.status.validUntil ? new Date(result.status.validUntil) : null;
         const maxAge = cacheMaxAgeUntil(deadline, new Date(), 15);
         return c.json(result.status, 200, {
             "cache-control": result.cacheable

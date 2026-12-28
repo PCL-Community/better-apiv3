@@ -42,10 +42,12 @@ export async function getPublicReleaseNotes(input: {
             const [release] = await db
                 .select()
                 .from(releases)
-                .where(and(
-                    eq(releases.projectId, projectRow.project.id),
-                    eq(releases.id, input.releaseId),
-                ))
+                .where(
+                    and(
+                        eq(releases.projectId, projectRow.project.id),
+                        eq(releases.id, input.releaseId),
+                    ),
+                )
                 .limit(1);
             if (!release) {
                 throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
@@ -53,15 +55,15 @@ export async function getPublicReleaseNotes(input: {
             const [deployment] = await db
                 .select({ id: automationPlans.id })
                 .from(automationPlans)
-                .where(and(
-                    eq(automationPlans.id, release.id),
-                    isNotNull(automationPlans.publishedAt),
-                ))
+                .where(
+                    and(eq(automationPlans.id, release.id), isNotNull(automationPlans.publishedAt)),
+                )
                 .limit(1);
             if (!deployment) {
                 throw ApiError.notFound("RELEASE_NOT_PUBLIC", "版本还没有公开部署");
             }
-            const rows = await db.select()
+            const rows = await db
+                .select()
                 .from(releaseNotes)
                 .where(eq(releaseNotes.releaseId, release.id));
             const available = publicReleaseNotes(projectRow.project, release.notes, rows);

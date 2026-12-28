@@ -77,8 +77,9 @@ async function compressXz(input: Buffer): Promise<Buffer> {
             if (code !== 0) {
                 reject(
                     new Error(
-                        `xz exited with code ${code}: ${Buffer.concat(stderrChunks)
-                            .toString("utf8")}`,
+                        `xz exited with code ${code}: ${Buffer.concat(stderrChunks).toString(
+                            "utf8",
+                        )}`,
                     ),
                 );
                 return;
@@ -103,9 +104,7 @@ function formatAptStanza(pkg: AptSnapshotPackage, component: string): string {
     const lines: string[] = [];
     const str = (key: string) => {
         const value = meta[key];
-        return typeof value === "string" && value.trim().length > 0
-            ? value.trim()
-            : null;
+        return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
     };
 
     const arch = str("Architecture") ?? pkg.repoArch;
@@ -160,9 +159,7 @@ export async function buildAptSnapshotMetadata(input: {
     releaseLogicalPath: string;
     files: BuiltRepoFile[];
 }> {
-    const architectures = input.architectures ?? (
-        ["amd64", "arm64"] as const
-    );
+    const architectures = input.architectures ?? (["amd64", "arm64"] as const);
     const files: BuiltRepoFile[] = [];
     const distEntries: Array<{
         relPath: string;
@@ -196,18 +193,18 @@ export async function buildAptSnapshotMetadata(input: {
         const archPackages = input.packages
             .filter((pkg) => pkg.repoArch === arch)
             .slice()
-            .sort((a, b) =>
-                a.packageName.localeCompare(b.packageName) ||
-                a.packageVersion.localeCompare(b.packageVersion) ||
-                a.fileName.localeCompare(b.fileName) ||
-                a.verifiedSha256.localeCompare(b.verifiedSha256),
+            .sort(
+                (a, b) =>
+                    a.packageName.localeCompare(b.packageName)
+                    || a.packageVersion.localeCompare(b.packageVersion)
+                    || a.fileName.localeCompare(b.fileName)
+                    || a.verifiedSha256.localeCompare(b.verifiedSha256),
             );
         const packagesText =
             archPackages.length > 0
-                ? `${archPackages.map((pkg) => formatAptStanza(
-                    pkg,
-                    input.component,
-                )).join("\n\n")}\n`
+                ? `${archPackages
+                      .map((pkg) => formatAptStanza(pkg, input.component))
+                      .join("\n\n")}\n`
                 : "";
         const rawBuf = Buffer.from(packagesText, "utf8");
         const gzBuf = deterministicGzip(rawBuf);
@@ -259,10 +256,7 @@ export async function buildAptSnapshotMetadata(input: {
 
     distEntries.sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-    const maxSizeWidth = Math.max(
-        1,
-        ...distEntries.map((entry) => String(entry.size).length),
-    );
+    const maxSizeWidth = Math.max(1, ...distEntries.map((entry) => String(entry.size).length));
     const formatLine = (hash: string, size: number, path: string) =>
         ` ${hash} ${String(size).padStart(maxSizeWidth, " ")} ${path}`;
 

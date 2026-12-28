@@ -8,9 +8,7 @@ const globalForLogger = globalThis as typeof globalThis & {
 
 export function createLogger(): Logger {
     const env = getEnv();
-    const level = env.NODE_ENV === "test"
-        ? "silent"
-        : env.LOG_LEVEL;
+    const level = env.NODE_ENV === "test" ? "silent" : env.LOG_LEVEL;
 
     return pino({
         level,
@@ -42,20 +40,18 @@ export function createLogger(): Logger {
             ],
             censor: "[redacted]",
         },
-        ...(
-            isProduction()
-                ? {}
-                : {
-                    transport: {
-                        target: "pino-pretty",
-                        options: {
-                            colorize: true,
-                            translateTime: "SYS:standard",
-                            ignore: "pid,hostname",
-                        },
-                    },
-                }
-        ),
+        ...(isProduction()
+            ? {}
+            : {
+                  transport: {
+                      target: "pino-pretty",
+                      options: {
+                          colorize: true,
+                          translateTime: "SYS:standard",
+                          ignore: "pid,hostname",
+                      },
+                  },
+              }),
     });
 }
 

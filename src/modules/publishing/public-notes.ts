@@ -3,7 +3,7 @@ export function publicReleaseNotes(
     notes: string,
     translations: readonly { locale: string; notesMarkdown: string }[],
 ) {
-    const byLanguage = new Map(translations.map(row => [row.locale, row.notesMarkdown]));
+    const byLanguage = new Map(translations.map((row) => [row.locale, row.notesMarkdown]));
     if (!byLanguage.has(project.defaultLocale)) {
         byLanguage.set(project.defaultLocale, notes);
     }

@@ -45,8 +45,7 @@ describe("releases API", () => {
         await seed();
     });
 
-    const path = "/api/v3/organizations/" + ORG_ID + "/projects/" + PROJECT_ID
-                 + "/automation/drafts";
+    const path = `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/automation/drafts`;
     const draft = { version: "2.15.2", channelId: CHANNEL, translations: { "zh-CN": "第一版" } };
 
     function save(body: unknown, session = ownerSession) {
@@ -60,21 +59,17 @@ describe("releases API", () => {
     it("uses optimistic revisions for drafts without consuming a version number", async () => {
         const created = await save(draft);
         expect(created.status).toBe(200);
-        const { id, revision } = (
-            await created.json()
-        ) as { id: string; revision: number };
+        const { id, revision } = (await created.json()) as { id: string; revision: number };
         const changed = await save({ ...draft, id, revision, translations: { "zh-CN": "第二版" } });
         expect(await changed.json()).toMatchObject({ id, revision: 2 });
-        expect((
-            await save({ ...draft, id, revision })
-        ).status).toBe(409);
+        expect((await save({ ...draft, id, revision })).status).toBe(409);
         const list = await createTestAdminApp(ownerSession).request(
-            "/api/v3/organizations/" + ORG_ID + "/projects/" + PROJECT_ID + "/releases",
+            `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}/releases`,
         );
         expect(await list.json()).toMatchObject({ items: [] });
         expect(
             (
-                await createTestAdminApp(ownerSession).request(path + "/" + id + "?revision=1", {
+                await createTestAdminApp(ownerSession).request(`${path}/${id}?revision=1`, {
                     method: "DELETE",
                     headers: jsonHeaders,
                 })
@@ -85,7 +80,9 @@ describe("releases API", () => {
         const settings = `/api/v3/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
         const locales = async (supportedLocales: string[]) => {
             const result = await createTestAdminApp(ownerSession).request(settings, {
-                method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ supportedLocales }),
+                method: "PATCH",
+                headers: jsonHeaders,
+                body: JSON.stringify({ supportedLocales }),
             });
             expect(result.status).toBe(200);
         };
@@ -94,27 +91,22 @@ describe("releases API", () => {
             ...draft,
             translations: { ...draft.translations, "en-US": "First" },
         });
-        const { id, revision } = await created.json() as { id: string; revision: number };
+        const { id, revision } = (await created.json()) as { id: string; revision: number };
         await locales(["zh-CN"]);
         const saved = await save({ ...draft, id, revision, translations: { "zh-CN": "第二版" } });
         expect(await saved.json()).toMatchObject({
-            revision: 2, translations: { "zh-CN": "第二版", "en-US": "First" },
+            revision: 2,
+            translations: { "zh-CN": "第二版", "en-US": "First" },
         });
         await locales(["zh-CN", "en-US"]);
-        expect((
-            await save({ ...draft, id, revision: 2, locales: ["zh-CN"] })
-        ).status).toBe(400);
+        expect((await save({ ...draft, id, revision: 2, locales: ["zh-CN"] })).status).toBe(400);
         const { draftsFor } = await import("@/modules/automation/drafts");
         const [restored] = await draftsFor(PROJECT_ID, id);
         expect(restored?.translations["en-US"]).toBe("First");
     });
 
     it("limits draft languages and disallows viewer edits", async () => {
-        expect((
-            await save(draft, viewerSession)
-        ).status).toBe(403);
-        expect((
-            await save({ ...draft, translations: { fr: "..." } })
-        ).status).toBe(400);
+        expect((await save(draft, viewerSession)).status).toBe(403);
+        expect((await save({ ...draft, translations: { fr: "..." } })).status).toBe(400);
     });
 });

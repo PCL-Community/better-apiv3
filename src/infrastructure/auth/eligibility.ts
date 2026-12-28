@@ -33,9 +33,7 @@ export type EligibilityDeps = {
 
 function allowedGitHubIds(): Set<string> {
     const env = getEnv();
-    const ids = (
-        env.LOGIN_ALLOWED_GITHUB_IDS ?? ""
-    )
+    const ids = (env.LOGIN_ALLOWED_GITHUB_IDS ?? "")
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
@@ -54,14 +52,12 @@ async function syncRoleGrants(db: Database, userId: string, grants: RoleGrant[])
             await tx
                 .insert(organizationRoleGrants)
                 .values(
-                    grants.map((grant) => (
-                        {
-                            organizationId: grant.organizationId,
-                            userId,
-                            ruleId: grant.ruleId,
-                            role: grant.role,
-                        }
-                    )),
+                    grants.map((grant) => ({
+                        organizationId: grant.organizationId,
+                        userId,
+                        ruleId: grant.ruleId,
+                        role: grant.role,
+                    })),
                 )
                 .onConflictDoNothing();
         }
@@ -78,16 +74,13 @@ async function runBounded<T>(
     worker: (item: T) => Promise<void>,
 ): Promise<void> {
     let cursor = 0;
-    const workers = Array.from(
-        { length: Math.min(concurrency, items.length) },
-        async () => {
-            while (cursor < items.length) {
-                const index = cursor;
-                cursor += 1;
-                await worker(items[index]!);
-            }
-        },
-    );
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+        while (cursor < items.length) {
+            const index = cursor;
+            cursor += 1;
+            await worker(items[index]!);
+        }
+    });
     await Promise.all(workers);
 }
 
@@ -124,9 +117,7 @@ async function collectFacts(
         if (error instanceof GitHubApiError && error.status === 401) {
             throw error;
         }
-        if (whitelisted || (
-            error instanceof GitHubApiError && error.status === 403
-        )) {
+        if (whitelisted || (error instanceof GitHubApiError && error.status === 403)) {
             getLogger().warn(
                 { err: error, target, githubUserId },
                 "github access rule lookup failed; treating rule as non-matching",
@@ -181,9 +172,7 @@ export async function checkLoginEligibility(
         await syncRoleGrants(db, input.userId, []);
         return {
             allowed: whitelisted,
-            reason: whitelisted
-                ? null
-                : "尚未配置登录准入规则，请联系管理员",
+            reason: whitelisted ? null : "尚未配置登录准入规则，请联系管理员",
             githubLogin: user.login,
             roles: [],
         };
@@ -204,22 +193,14 @@ export async function checkLoginEligibility(
             (item): item is { rule: AccessRule; matched: true } =>
                 item.matched && item.rule.organizationId !== null && item.rule.role !== null,
         )
-        .map((item) => (
-            {
-                organizationId: item.rule.organizationId as string,
-                role: item.rule.role as OrgRole,
-                ruleId: item.rule.id,
-            }
-        ));
+        .map((item) => ({
+            organizationId: item.rule.organizationId as string,
+            role: item.rule.role as OrgRole,
+            ruleId: item.rule.id,
+        }));
 
     const allowed = whitelisted || allowedByRules;
-    await syncRoleGrants(
-        db,
-        input.userId,
-        allowed
-            ? roles
-            : [],
-    );
+    await syncRoleGrants(db, input.userId, allowed ? roles : []);
 
     if (allowed) {
         return {

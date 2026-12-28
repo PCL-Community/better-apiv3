@@ -15,11 +15,17 @@ import {
     releases,
     repoPackages,
     sparklePublications,
+    unsignedNightlyReceipts,
 } from "@/infrastructure/db/schema";
 import { getLogger } from "@/infrastructure/http/logger";
-import { clearIdleMirrors, sweepPendingObjects } from "@/infrastructure/storage/pending";
-import { deleteObject, getStorageBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
+import {
+    cleanupPendingObjects,
+    clearIdleMirrors,
+    sweepPendingObjects,
+} from "@/infrastructure/storage/pending";
+import { isStorageConfigured } from "@/infrastructure/storage/s3";
 import { recordAudit } from "@/modules/audit/service";
+import { sha256 } from "@/modules/automation/protocol";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 type Candidate = {
@@ -46,9 +52,7 @@ function eligibleNightlies(projectId?: string) {
               and p.approval::jsonb->>'mode' = 'scheduled'
               and p.approval::jsonb->>'publishGithub' = 'false'
               and p.github_published_at is null and p.external_id is null
-              ${projectId
-        ? sql`and r.project_id = ${projectId}`
-        : sql``}
+              ${projectId ? sql`and r.project_id = ${projectId}` : sql``}
         )
         select n.id, n.channel_id, n.project_id, n.organization_id
         from ranked n
@@ -94,22 +98,31 @@ function eligibleNightlies(projectId?: string) {
 async function prune(candidate: Candidate) {
     const { id, project_id: projectId } = candidate;
     return getDb().transaction(async (tx) => {
-        const [locked] = await tx.select({ id: projects.id }).from(projects)
-            .where(eq(projects.id, projectId)).for("update", { skipLocked: true });
+        const [locked] = await tx
+            .select({ id: projects.id })
+            .from(projects)
+            .where(eq(projects.id, projectId))
+            .for("update", { skipLocked: true });
         if (!locked) {
             return null;
         }
-        await tx.select({ id: automationChannels.channelId }).from(automationChannels)
+        await tx
+            .select({ id: automationChannels.channelId })
+            .from(automationChannels)
             .innerJoin(channels, eq(channels.id, automationChannels.channelId))
             .where(eq(channels.projectId, projectId))
             .orderBy(automationChannels.channelId)
             .for("update", { of: automationChannels });
-        const busy = await tx.select({ id: automationPlans.id }).from(automationPlans)
+        const busy = await tx
+            .select({ id: automationPlans.id })
+            .from(automationPlans)
             .innerJoin(releases, eq(releases.id, automationPlans.id))
-            .where(and(
-                eq(releases.projectId, projectId),
-                inArray(automationPlans.state, ["queued", "dispatching", "building"]),
-            ))
+            .where(
+                and(
+                    eq(releases.projectId, projectId),
+                    inArray(automationPlans.state, ["queued", "dispatching", "building"]),
+                ),
+            )
             .limit(1);
         if (busy.length) {
             return null;
@@ -118,15 +131,15 @@ async function prune(candidate: Candidate) {
         if (!check.rows.length) {
             return null;
         }
-        const files = await tx.execute<{ object_key: string }>(sql`
+        const files = await tx.execute<{ object_key: string; size: string }>(sql`
             with owned as (
-                select object_key from ${automationFiles} where plan_id = ${id}
-                union
-                select object_key from ${artifacts} where release_id = ${id} and object_key is not null
-                union
-                select object_key from ${repoPackages} where release_id = ${id} and object_key is not null
+                select object_key, size from ${automationFiles} where plan_id = ${id}
+                union all
+                select object_key, size from ${artifacts} where release_id = ${id} and object_key is not null
+                union all
+                select object_key, declared_size from ${repoPackages} where release_id = ${id} and object_key is not null
             )
-            select o.object_key from owned o
+            select o.object_key, max(o.size) as size from owned o
             where not exists (select 1 from ${automationFiles} f
                               where f.object_key = o.object_key and f.plan_id <> ${id})
               and not exists (select 1 from ${artifacts} a
@@ -134,25 +147,54 @@ async function prune(candidate: Candidate) {
               and not exists (select 1 from ${repoPackages} rp where rp.object_key = o.object_key and rp.release_id <> ${id})
               and not exists (select 1 from ${automationPendingObjects} p
                               where p.project_id = ${projectId} and p.object_key = o.object_key)
+            group by o.object_key
         `);
-        const keys = files.rows.map(file => file.object_key);
-        if (!(
-            await clearIdleMirrors(tx, projectId, keys)
-        )) {
+        const keys = files.rows.map((file) => file.object_key);
+        if (!(await clearIdleMirrors(tx, projectId, keys))) {
             return null;
         }
-        const retired = await tx.select({ id: repoPackages.id }).from(repoPackages).where(and(
-            eq(repoPackages.releaseId, id),
-        ));
+        const retired = await tx
+            .select({ id: repoPackages.id })
+            .from(repoPackages)
+            .where(and(eq(repoPackages.releaseId, id)));
         if (retired.length) {
-            const ids = retired.map(pkg => pkg.id);
-            await tx.delete(channelRepoMemberships).where(and(
-                inArray(channelRepoMemberships.repoPackageId, ids),
-                isNotNull(channelRepoMemberships.removedAt),
-            ));
+            const ids = retired.map((pkg) => pkg.id);
+            await tx
+                .delete(channelRepoMemberships)
+                .where(
+                    and(
+                        inArray(channelRepoMemberships.repoPackageId, ids),
+                        isNotNull(channelRepoMemberships.removedAt),
+                    ),
+                );
             await tx.delete(repoPackages).where(inArray(repoPackages.id, ids));
         }
-        await tx.delete(releases)
+        const [attempt] = await tx
+            .select({
+                head: automationPlans.head,
+                commit: releases.versionCommit,
+            })
+            .from(automationPlans)
+            .innerJoin(releases, eq(releases.id, automationPlans.id))
+            .where(
+                and(
+                    eq(automationPlans.id, id),
+                    inArray(automationPlans.state, ["failed", "cancelled"]),
+                    sql`${automationPlans.scheduledCommit} is null and ${automationPlans.preparation} is null
+                    and ${automationPlans.publishedAt} is null and jsonb_array_length(${automationPlans.signatures}) = 0`,
+                ),
+            )
+            .for("update");
+        if (attempt?.head && attempt.commit) {
+            await tx.insert(unsignedNightlyReceipts).values({
+                id,
+                channelId: candidate.channel_id,
+                commit: attempt.commit,
+                digest: sha256(attempt.head),
+            });
+        }
+        await tx
+            .delete(releases)
             .where(and(eq(releases.id, id), isNotNull(releases.versionCommit)));
         await recordAudit(tx, {
             action: "automation.nightly_pruned",
@@ -161,10 +203,19 @@ async function prune(candidate: Candidate) {
             organizationId: candidate.organization_id,
             metadata: { projectId, channelId: candidate.channel_id, objects: keys.length },
         });
-        for (const key of keys) {
-            await deleteObject({ bucket: getStorageBucket(), key });
+        if (!keys.length) {
+            return [];
         }
-        return keys.length;
+        return tx
+            .insert(automationPendingObjects)
+            .values(
+                files.rows.map((file) => ({
+                    projectId,
+                    objectKey: file.object_key,
+                    size: Number(file.size),
+                })),
+            )
+            .returning({ id: automationPendingObjects.id });
     });
 }
 
@@ -180,10 +231,10 @@ export async function cleanupNightlies(limit = 50) {
     `);
     for (const candidate of candidates.rows) {
         try {
-            const count = await prune(candidate);
-            if (count !== null) {
+            const pending = await prune(candidate);
+            if (pending !== null) {
                 cleaned.releases++;
-                cleaned.objects += count;
+                cleaned.objects += await cleanupPendingObjects(pending);
             }
         } catch (error) {
             getLogger().warn({ err: error, releaseId: candidate.id }, "will retry Nightly cleanup");

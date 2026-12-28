@@ -25,7 +25,7 @@ export async function getHead(config: GitHubSettings) {
             protected: z.boolean(),
             commit: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }),
         })
-        .parse(await api(config, "/branches/" + encodeURIComponent(config.ref)));
+        .parse(await api(config, `/branches/${encodeURIComponent(config.ref)}`));
     if (!branch.protected) {
         throw ApiError.conflict("UNPROTECTED_REF", "只允许从受保护的分支发布");
     }
@@ -43,18 +43,14 @@ function readPointer(value: unknown, pointer: string): unknown {
     for (const part of pointer.slice(1).split("/")) {
         const key = part.replaceAll("~1", "/").replaceAll("~0", "~");
         if (
-            typeof value !== "object" ||
-            value === null ||
-            !Object.hasOwn(value, key) ||
-            (
-                Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key)
-            )
+            typeof value !== "object"
+            || value === null
+            || !Object.hasOwn(value, key)
+            || (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key))
         ) {
             return undefined;
         }
-        value = (
-            value as Record<string, unknown>
-        )[key];
+        value = (value as Record<string, unknown>)[key];
     }
     return value;
 }
@@ -96,12 +92,12 @@ export async function getSourceVersion(
     const base = readPointer(document, schedule.basePointer);
     const code = readPointer(document, schedule.codePointer);
     if (
-        typeof base !== "string" ||
-        !/^\d+\.\d+\.\d+$/.test(base) ||
-        typeof code !== "number" ||
-        !Number.isInteger(code) ||
-        code <= 0 ||
-        code > 2147483647
+        typeof base !== "string"
+        || !/^\d+\.\d+\.\d+$/.test(base)
+        || typeof code !== "number"
+        || !Number.isInteger(code)
+        || code <= 0
+        || code > 2147483647
     ) {
         throw ApiError.conflict("INVALID_SOURCE_VERSION", "请检查版本文件中的基础版本及版本码字段");
     }
@@ -157,10 +153,10 @@ export async function recoverDispatch(config: GitHubSettings, a: Approval, attem
         .parse(data)
         .workflow_runs.filter(
             (r) =>
-                r.display_title === "apiv3-" + a.id + "-" + attempt &&
-                r.head_sha === a.commit &&
-                r.repository.id === a.repositoryId &&
-                r.path === ".github/workflows/" + a.workflow,
+                r.display_title === `apiv3-${a.id}-${attempt}`
+                && r.head_sha === a.commit
+                && r.repository.id === a.repositoryId
+                && r.path === `.github/workflows/${a.workflow}`,
         );
     if (found.length > 1) {
         throw ApiError.conflict("AMBIGUOUS_RUN", "找到多次构建，已停止");
@@ -180,10 +176,10 @@ export async function recoverFollowUp(config: GitHubSettings, workflow: string, 
         .parse(data)
         .workflow_runs.filter(
             (run) =>
-                run.display_title === "apiv3-followup-" + request &&
-                run.head_branch === config.ref &&
-                run.repository.id === config.repositoryId &&
-                run.path === ".github/workflows/" + workflow,
+                run.display_title === `apiv3-followup-${request}`
+                && run.head_branch === config.ref
+                && run.repository.id === config.repositoryId
+                && run.path === `.github/workflows/${workflow}`,
         );
     if (matches.length > 1) {
         throw ApiError.conflict("AMBIGUOUS_RUN", "发现多个相同的发布后任务，请检查 GitHub Actions");
@@ -199,14 +195,12 @@ export async function runComplete(
 ) {
     const r = runSchema.parse(await api(config, `/actions/runs/${id}`));
     if (
-        r.id !== id ||
-        r.repository.id !== config.repositoryId ||
-        r.head_branch !== config.ref ||
-        r.path !== ".github/workflows/" + workflow ||
-        r.run_attempt !== 1 ||
-        (
-            commit && r.head_sha !== commit
-        )
+        r.id !== id
+        || r.repository.id !== config.repositoryId
+        || r.head_branch !== config.ref
+        || r.path !== `.github/workflows/${workflow}`
+        || r.run_attempt !== 1
+        || (commit && r.head_sha !== commit)
     ) {
         throw ApiError.conflict("UNEXPECTED_RUN", "工作流身份、提交或运行次数不匹配");
     }
@@ -240,9 +234,9 @@ const releaseSchema = z.object({
 async function tagSha(config: GitHubSettings, tag: string) {
     try {
         const result = await api(config, `/git/ref/tags/${tag}`);
-        return z.object({ object: z.object({ type: z.literal("commit"), sha: z.string() }) })
-            .parse(result)
-            .object.sha;
+        return z
+            .object({ object: z.object({ type: z.literal("commit"), sha: z.string() }) })
+            .parse(result).object.sha;
     } catch (e) {
         if (e instanceof GitHubError && e.status === 404) {
             return null;
@@ -262,40 +256,35 @@ export async function publishRelease(
     if (!config.github || !a.publishGithub || a.mode !== "manual") {
         throw ApiError.forbidden();
     }
-    const tag = "v" + a.version;
+    const tag = `v${a.version}`;
     const expected = files.filter((f) => f.meta.publish);
     if (!expected.length) {
         throw ApiError.conflict("EMPTY_ASSETS", "缺少发行附件");
     }
     const marker = `<!-- apiv3-${a.id} -->`;
-    const gh = (path: string, method = "GET", body?: unknown) => api(
-        config,
-        path,
-        method,
-        body,
-        "release",
-    );
+    const gh = (path: string, method = "GET", body?: unknown) =>
+        api(config, path, method, body, "release");
     const prior = await tagSha(config, tag);
-    if (prior && (
-        !externalId || prior !== a.commit
-    )) {
+    if (prior && (!externalId || prior !== a.commit)) {
         throw ApiError.conflict("TAG_CONFLICT", "发行标签已存在或不匹配");
     }
-    const body = a.changes + "\n\n" + marker;
+    const body = `${a.changes}
+
+${marker}`;
     if (!externalId) {
         const drafts = z
             .array(releaseSchema)
             .parse(await gh("/releases?per_page=100"))
             .filter((r) => r.tag_name === tag);
         if (
-            drafts.length > 1 ||
-            drafts.some((r) => r.body !== body || !r.draft || r.target_commitish !== a.commit)
+            drafts.length > 1
+            || drafts.some((r) => r.body !== body || !r.draft || r.target_commitish !== a.commit)
         ) {
             throw ApiError.conflict("RELEASE_CONFLICT", "同名发行版已存在");
         }
         const draft =
-            drafts[0] ??
-            releaseSchema.parse(
+            drafts[0]
+            ?? releaseSchema.parse(
                 await gh("/releases", "POST", {
                     tag_name: tag,
                     name: tag,
@@ -308,30 +297,30 @@ export async function publishRelease(
         externalId = draft.id;
         await saveId(draft.id);
     }
-    const path = "/releases/" + externalId;
+    const path = `/releases/${externalId}`;
     const check = async (recover = false) => {
         const r = releaseSchema.parse(await gh(path));
         if (
-            r.body !== body ||
-            r.tag_name !== tag ||
-            r.target_commitish !== a.commit ||
-            r.prerelease !== config.github!.prerelease ||
-            r.assets.some(
+            r.body !== body
+            || r.tag_name !== tag
+            || r.target_commitish !== a.commit
+            || r.prerelease !== config.github!.prerelease
+            || r.assets.some(
                 (asset) =>
                     !(
-                    recover &&
-                    r.draft &&
-                    asset.id &&
-                    asset.state === "starter" &&
-                    asset.size === 0 &&
-                    expected.some((f) => f.meta.name === asset.name)
-                    ) &&
-                    !expected.some(
+                        recover
+                        && r.draft
+                        && asset.id
+                        && asset.state === "starter"
+                        && asset.size === 0
+                        && expected.some((f) => f.meta.name === asset.name)
+                    )
+                    && !expected.some(
                         ({ meta }) =>
-                    asset.name === meta.name &&
-                    asset.size === meta.bytes &&
-                    asset.digest === "sha256:" + meta.sha256 &&
-                    asset.state === "uploaded",
+                            asset.name === meta.name
+                            && asset.size === meta.bytes
+                            && asset.digest === `sha256:${meta.sha256}`
+                            && asset.state === "uploaded",
                     ),
             )
         ) {
@@ -342,12 +331,13 @@ export async function publishRelease(
     const existing = await check(true);
     for (const asset of existing.assets) {
         if (asset.state === "starter" && existing.draft && asset.id) {
-            await gh("/releases/assets/" + asset.id, "DELETE");
+            await gh(`/releases/assets/${asset.id}`, "DELETE");
         }
     }
     for (const { meta, objectKey } of expected) {
-        if (existing.assets.some((asset) => asset.name === meta.name && asset.state
-                                            === "uploaded")) {
+        if (
+            existing.assets.some((asset) => asset.name === meta.name && asset.state === "uploaded")
+        ) {
             continue;
         }
         if (!existing.draft) {
@@ -377,9 +367,7 @@ export async function publishRelease(
     }
     const ready = await check();
     const currentTag = await tagSha(config, tag);
-    if (ready.assets.length !== expected.length || (
-        currentTag && currentTag !== a.commit
-    )) {
+    if (ready.assets.length !== expected.length || (currentTag && currentTag !== a.commit)) {
         throw ApiError.conflict("RELEASE_CONFLICT", "附件数量或标签指向不符");
     }
     if (stageOnly) {
@@ -388,16 +376,10 @@ export async function publishRelease(
     if (ready.draft) {
         await gh(path, "PATCH", {
             draft: false,
-            make_latest: config.github.prerelease
-                ? "false"
-                : "true",
+            make_latest: config.github.prerelease ? "false" : "true",
         });
     }
-    if ((
-            await check()
-        ).draft || (
-            await tagSha(config, tag)
-        ) !== a.commit) {
+    if ((await check()).draft || (await tagSha(config, tag)) !== a.commit) {
         throw ApiError.conflict("RELEASE_UNCONFIRMED", "GitHub 发布结果不符");
     }
 }

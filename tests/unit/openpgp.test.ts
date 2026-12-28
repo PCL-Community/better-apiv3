@@ -8,23 +8,13 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 function newFormatPacket(tag: number, body: Buffer): Buffer {
-    const header = 0xc0 | (
-        tag & 0x3f
-    );
+    const header = 0xc0 | (tag & 0x3f);
     if (body.length < 192) {
         return Buffer.concat([Buffer.from([header, body.length]), body]);
     }
     if (body.length < 8384) {
         const adj = body.length - 192;
-        return Buffer.concat([
-            Buffer.from([header,
-                (
-                    adj >> 8
-                ) + 192,
-                adj & 0xff,
-            ]),
-            body,
-        ]);
+        return Buffer.concat([Buffer.from([header, (adj >> 8) + 192, adj & 0xff]), body]);
     }
     const lenBuf = Buffer.alloc(5);
     lenBuf[0] = 255;
@@ -33,11 +23,7 @@ function newFormatPacket(tag: number, body: Buffer): Buffer {
 }
 
 function buildV4PublicKeyBody(algo: number, modulusBits?: number): Buffer {
-    const body = Buffer.alloc(algo <= 3
-        ? 6 + Math.ceil((
-                            modulusBits ?? 4096
-                        ) / 8) + 4
-        : 39);
+    const body = Buffer.alloc(algo <= 3 ? 6 + Math.ceil((modulusBits ?? 4096) / 8) + 4 : 39);
     body[0] = 4; // v4
     body.writeUInt32BE(1_760_000_000, 1);
     body[5] = algo;
@@ -66,18 +52,12 @@ describe("OpenPGP certificate inspection & PQC policy", () => {
     it("accepts OpenPGP v4 RSA-4096 public keys and normalizes fingerprint and armor", () => {
         const pubBody = buildV4PublicKeyBody(1, 4096);
         const sigBody = buildSignaturePacketBody(4, 10); // SHA-512
-        const cert = Buffer.concat([
-            newFormatPacket(6, pubBody),
-            newFormatPacket(2, sigBody),
-        ]);
+        const cert = Buffer.concat([newFormatPacket(6, pubBody), newFormatPacket(2, sigBody)]);
         const armored = encodeOpenPgpArmor(cert);
         const expectedPrefix = Buffer.alloc(3);
         expectedPrefix[0] = 0x99;
         expectedPrefix.writeUInt16BE(pubBody.length, 1);
-        const expectedFp = createHash("sha1")
-            .update(expectedPrefix)
-            .update(pubBody)
-            .digest("hex");
+        const expectedFp = createHash("sha1").update(expectedPrefix).update(pubBody).digest("hex");
 
         const inspected = inspectOpenPgpPublicKey(armored, "openpgp-rsa4096");
         expect(inspected.scheme).toBe("openpgp-rsa4096");
@@ -94,10 +74,7 @@ describe("OpenPGP certificate inspection & PQC policy", () => {
     it("accepts OpenPGP v6 RFC 9980 ML-DSA-87+Ed448 public keys", () => {
         const pqcBody = buildV6PublicKeyBody(36, 64);
         const sigBody = buildSignaturePacketBody(6, 10);
-        const cert = Buffer.concat([
-            newFormatPacket(6, pqcBody),
-            newFormatPacket(2, sigBody),
-        ]);
+        const cert = Buffer.concat([newFormatPacket(6, pqcBody), newFormatPacket(2, sigBody)]);
 
         const expectedPrefix = Buffer.alloc(5);
         expectedPrefix[0] = 0x9b;
@@ -107,10 +84,7 @@ describe("OpenPGP certificate inspection & PQC policy", () => {
             .update(pqcBody)
             .digest("hex");
 
-        const inspected = inspectOpenPgpPublicKey(
-            encodeOpenPgpArmor(cert),
-            "openpgp-pqc-mldsa87",
-        );
+        const inspected = inspectOpenPgpPublicKey(encodeOpenPgpArmor(cert), "openpgp-pqc-mldsa87");
         expect(inspected.scheme).toBe("openpgp-pqc-mldsa87");
         expect(inspected.fingerprint).toBe(expectedFp);
         expect(inspected.fingerprint).toHaveLength(64);

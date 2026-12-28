@@ -56,16 +56,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "OrganizationWithRole": {
                 "allOf": [
@@ -79,20 +73,13 @@
                                 "$ref": "#/components/schemas/OrgRole"
                             }
                         },
-                        "required": [
-                            "role"
-                        ]
+                        "required": ["role"]
                     }
                 ]
             },
             "OrgRole": {
                 "type": "string",
-                "enum": [
-                    "viewer",
-                    "editor",
-                    "maintainer",
-                    "owner"
-                ]
+                "enum": ["viewer", "editor", "maintainer", "owner"]
             },
             "Organization": {
                 "type": "object",
@@ -119,14 +106,7 @@
                         "format": "date-time"
                     }
                 },
-                "required": [
-                    "id",
-                    "slug",
-                    "name",
-                    "policyVersion",
-                    "createdAt",
-                    "updatedAt"
-                ]
+                "required": ["id", "slug", "name", "policyVersion", "createdAt", "updatedAt"]
             },
             "Problem": {
                 "type": "object",
@@ -164,19 +144,11 @@
                                     "type": "string"
                                 }
                             },
-                            "required": [
-                                "path",
-                                "message"
-                            ]
+                            "required": ["path", "message"]
                         }
                     }
                 },
-                "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "code"
-                ]
+                "required": ["type", "title", "status", "code"]
             },
             "UpdateOrganization": {
                 "type": "object",
@@ -187,9 +159,7 @@
                         "maxLength": 100
                     }
                 },
-                "required": [
-                    "name"
-                ]
+                "required": ["name"]
             },
             "OrganizationMemberList": {
                 "type": "object",
@@ -201,16 +171,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "OrganizationMember": {
                 "type": "object",
@@ -225,10 +189,7 @@
                         "type": "string"
                     },
                     "image": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "explicitRole": {
                         "allOf": [
@@ -236,10 +197,7 @@
                                 "$ref": "#/components/schemas/OrgRole"
                             },
                             {
-                                "type": [
-                                    "string",
-                                    "null"
-                                ]
+                                "type": ["string", "null"]
                             }
                         ]
                     },
@@ -255,32 +213,20 @@
                                 "$ref": "#/components/schemas/OrgRole"
                             },
                             {
-                                "type": [
-                                    "string",
-                                    "null"
-                                ]
+                                "type": ["string", "null"]
                             }
                         ]
                     },
                     "disabledAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "createdAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "lastVerifiedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -308,10 +254,7 @@
                         "$ref": "#/components/schemas/OrgRole"
                     }
                 },
-                "required": [
-                    "githubId",
-                    "role"
-                ]
+                "required": ["githubId", "role"]
             },
             "UpdateOrganizationMember": {
                 "type": "object",
@@ -334,16 +277,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "AccessRule": {
                 "type": "object",
@@ -356,22 +293,13 @@
                         "$ref": "#/components/schemas/AccessRuleKind"
                     },
                     "githubUserId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "githubOrgSlug": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "githubTeamSlug": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "role": {
                         "$ref": "#/components/schemas/OrgRole"
@@ -397,11 +325,7 @@
             },
             "AccessRuleKind": {
                 "type": "string",
-                "enum": [
-                    "github_user",
-                    "github_org",
-                    "github_team"
-                ]
+                "enum": ["github_user", "github_org", "github_team"]
             },
             "CreateAccessRule": {
                 "type": "object",
@@ -427,10 +351,7 @@
                         "$ref": "#/components/schemas/OrgRole"
                     }
                 },
-                "required": [
-                    "kind",
-                    "role"
-                ]
+                "required": ["kind", "role"]
             },
             "AuditLogList": {
                 "type": "object",
@@ -442,16 +363,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "AuditLogItem": {
                 "type": "object",
@@ -461,54 +376,33 @@
                         "format": "uuid"
                     },
                     "organizationId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "uuid"
                     },
                     "actorUserId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "actorName": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "actorEmail": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "action": {
                         "type": "string"
                     },
                     "targetType": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "targetId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "metadata": {
                         "type": "object",
                         "additionalProperties": {}
                     },
                     "requestId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "createdAt": {
                         "type": "string",
@@ -539,16 +433,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "Project": {
                 "type": "object",
@@ -569,9 +457,7 @@
                     },
                     "visibility": {
                         "type": "string",
-                        "enum": [
-                            "public"
-                        ]
+                        "enum": ["public"]
                     },
                     "defaultLocale": {
                         "type": "string"
@@ -654,10 +540,7 @@
                                     "maxLength": 50
                                 }
                             },
-                            "required": [
-                                "slug",
-                                "name"
-                            ]
+                            "required": ["slug", "name"]
                         },
                         "minItems": 1,
                         "maxItems": 10
@@ -667,10 +550,7 @@
                         "additionalProperties": {}
                     }
                 },
-                "required": [
-                    "slug",
-                    "name"
-                ]
+                "required": ["slug", "name"]
             },
             "UpdateProject": {
                 "type": "object",
@@ -711,9 +591,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ProjectTarget": {
                 "type": "object",
@@ -743,10 +621,7 @@
                         "$ref": "#/components/schemas/Delivery"
                     },
                     "label": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "createdAt": {
                         "type": "string",
@@ -767,26 +642,15 @@
             },
             "Platform": {
                 "type": "string",
-                "enum": [
-                    "windows",
-                    "linux",
-                    "macos"
-                ]
+                "enum": ["windows", "linux", "macos"]
             },
             "Arch": {
                 "type": "string",
-                "enum": [
-                    "x64",
-                    "arm64",
-                    "universal"
-                ]
+                "enum": ["x64", "arm64", "universal"]
             },
             "Delivery": {
                 "type": "string",
-                "enum": [
-                    "direct",
-                    "package_repo"
-                ]
+                "enum": ["direct", "package_repo"]
             },
             "CreateProjectTarget": {
                 "type": "object",
@@ -812,20 +676,13 @@
                         "maxLength": 80
                     }
                 },
-                "required": [
-                    "platform",
-                    "arch",
-                    "packageFormat"
-                ]
+                "required": ["platform", "arch", "packageFormat"]
             },
             "UpdateProjectTarget": {
                 "type": "object",
                 "properties": {
                     "label": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "minLength": 1,
                         "maxLength": 80
                     }
@@ -841,9 +698,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "Channel": {
                 "type": "object",
@@ -904,10 +759,7 @@
                         "maxLength": 50
                     }
                 },
-                "required": [
-                    "slug",
-                    "name"
-                ]
+                "required": ["slug", "name"]
             },
             "UpdateChannel": {
                 "type": "object",
@@ -918,9 +770,7 @@
                         "maxLength": 50
                     }
                 },
-                "required": [
-                    "name"
-                ]
+                "required": ["name"]
             },
             "PreviewMarkdownResult": {
                 "type": "object",
@@ -929,9 +779,7 @@
                         "type": "string"
                     }
                 },
-                "required": [
-                    "html"
-                ]
+                "required": ["html"]
             },
             "PreviewMarkdown": {
                 "type": "object",
@@ -941,9 +789,7 @@
                         "maxLength": 20000
                     }
                 },
-                "required": [
-                    "bodyMarkdown"
-                ]
+                "required": ["bodyMarkdown"]
             },
             "AnnouncementList": {
                 "type": "object",
@@ -955,16 +801,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "Announcement": {
                 "type": "object",
@@ -985,24 +825,15 @@
                         "$ref": "#/components/schemas/AnnouncementState"
                     },
                     "startsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "endsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "publishedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "pinned": {
@@ -1068,11 +899,7 @@
             },
             "AnnouncementState": {
                 "type": "string",
-                "enum": [
-                    "draft",
-                    "published",
-                    "archived"
-                ]
+                "enum": ["draft", "published", "archived"]
             },
             "AnnouncementTranslationSummary": {
                 "type": "object",
@@ -1087,23 +914,14 @@
                         "type": "integer"
                     },
                     "reviewedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "stale": {
                         "type": "boolean"
                     }
                 },
-                "required": [
-                    "locale",
-                    "title",
-                    "sourceVersion",
-                    "reviewedAt",
-                    "stale"
-                ]
+                "required": ["locale", "title", "sourceVersion", "reviewedAt", "stale"]
             },
             "AnnouncementDetail": {
                 "allOf": [
@@ -1145,10 +963,7 @@
                         "type": "integer"
                     },
                     "reviewedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "stale": {
@@ -1188,10 +1003,7 @@
                         "format": "uri"
                     }
                 },
-                "required": [
-                    "label",
-                    "url"
-                ]
+                "required": ["label", "url"]
             },
             "CreateAnnouncement": {
                 "type": "object",
@@ -1200,17 +1012,11 @@
                         "type": "boolean"
                     },
                     "startsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "endsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "scopeChannels": {
@@ -1227,11 +1033,7 @@
                         "type": "array",
                         "items": {
                             "type": "string",
-                            "enum": [
-                                "windows",
-                                "linux",
-                                "macos"
-                            ]
+                            "enum": ["windows", "linux", "macos"]
                         },
                         "maxItems": 3
                     },
@@ -1268,9 +1070,7 @@
                                         "maxLength": 35
                                     }
                                 },
-                                "required": [
-                                    "locale"
-                                ]
+                                "required": ["locale"]
                             }
                         ]
                     },
@@ -1278,17 +1078,11 @@
                         "type": "boolean"
                     },
                     "startsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "endsAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "scopeChannels": {
@@ -1305,11 +1099,7 @@
                         "type": "array",
                         "items": {
                             "type": "string",
-                            "enum": [
-                                "windows",
-                                "linux",
-                                "macos"
-                            ]
+                            "enum": ["windows", "linux", "macos"]
                         },
                         "maxItems": 3
                     },
@@ -1324,9 +1114,7 @@
                         "maxItems": 20
                     }
                 },
-                "required": [
-                    "rowVersion"
-                ]
+                "required": ["rowVersion"]
             },
             "UpsertAnnouncementTranslation": {
                 "type": "object",
@@ -1352,10 +1140,7 @@
                         "type": "boolean"
                     }
                 },
-                "required": [
-                    "title",
-                    "bodyMarkdown"
-                ]
+                "required": ["title", "bodyMarkdown"]
             },
             "PublishAnnouncement": {
                 "type": "object",
@@ -1365,9 +1150,7 @@
                         "exclusiveMinimum": 0
                     }
                 },
-                "required": [
-                    "rowVersion"
-                ]
+                "required": ["rowVersion"]
             },
             "ArchiveAnnouncement": {
                 "type": "object",
@@ -1377,9 +1160,7 @@
                         "exclusiveMinimum": 0
                     }
                 },
-                "required": [
-                    "rowVersion"
-                ]
+                "required": ["rowVersion"]
             },
             "LobbyServiceList": {
                 "type": "object",
@@ -1391,9 +1172,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "LobbyService": {
                 "type": "object",
@@ -1473,10 +1252,7 @@
                         "maximum": 3600
                     }
                 },
-                "required": [
-                    "slug",
-                    "name"
-                ]
+                "required": ["slug", "name"]
             },
             "UpdateLobbyService": {
                 "type": "object",
@@ -1509,9 +1285,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ServiceCredential": {
                 "type": "object",
@@ -1530,24 +1304,15 @@
                         }
                     },
                     "expiresAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "revokedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "lastUsedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "createdAt": {
@@ -1577,9 +1342,7 @@
                                 "type": "string"
                             }
                         },
-                        "required": [
-                            "token"
-                        ]
+                        "required": ["token"]
                     }
                 ]
             },
@@ -1587,19 +1350,14 @@
                 "type": "object",
                 "properties": {
                     "expiresAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "allowedActions": {
                         "type": "array",
                         "items": {
                             "type": "string",
-                            "enum": [
-                                "heartbeat"
-                            ]
+                            "enum": ["heartbeat"]
                         },
                         "minItems": 1,
                         "maxItems": 1
@@ -1616,9 +1374,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "StorageMirror": {
                 "type": "object",
@@ -1642,10 +1398,7 @@
                         "$ref": "#/components/schemas/MirrorKind"
                     },
                     "endpoint": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "hasCredentials": {
                         "type": "boolean"
@@ -1705,10 +1458,7 @@
             },
             "MirrorKind": {
                 "type": "string",
-                "enum": [
-                    "ftp",
-                    "http"
-                ]
+                "enum": ["ftp", "http"]
             },
             "CreateStorageMirror": {
                 "type": "object",
@@ -1722,10 +1472,7 @@
                         "$ref": "#/components/schemas/MirrorKind"
                     },
                     "endpoint": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "minLength": 1,
                         "maxLength": 500
                     },
@@ -1751,12 +1498,7 @@
                         "type": "boolean"
                     }
                 },
-                "required": [
-                    "name",
-                    "kind",
-                    "publicBaseUrl",
-                    "groupName"
-                ]
+                "required": ["name", "kind", "publicBaseUrl", "groupName"]
             },
             "UpdateStorageMirror": {
                 "type": "object",
@@ -1767,10 +1509,7 @@
                         "maxLength": 80
                     },
                     "endpoint": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "minLength": 1,
                         "maxLength": 500
                     },
@@ -1807,16 +1546,10 @@
                         }
                     },
                     "nextCursor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
-                "required": [
-                    "items",
-                    "nextCursor"
-                ]
+                "required": ["items", "nextCursor"]
             },
             "Release": {
                 "type": "object",
@@ -1876,11 +1609,7 @@
             },
             "ReleaseState": {
                 "type": "string",
-                "enum": [
-                    "processing",
-                    "ready",
-                    "failed"
-                ]
+                "enum": ["processing", "ready", "failed"]
             },
             "ReleaseDetail": {
                 "allOf": [
@@ -1951,19 +1680,13 @@
                                 }
                             }
                         },
-                        "required": [
-                            "artifacts"
-                        ]
+                        "required": ["artifacts"]
                     }
                 ]
             },
             "ArtifactFormat": {
                 "type": "string",
-                "enum": [
-                    "single_file",
-                    "zip",
-                    "tar_gz"
-                ]
+                "enum": ["single_file", "zip", "tar_gz"]
             },
             "ArtifactMirrorStateList": {
                 "type": "object",
@@ -1975,9 +1698,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ArtifactMirrorState": {
                 "type": "object",
@@ -1991,36 +1712,21 @@
                     },
                     "kind": {
                         "type": "string",
-                        "enum": [
-                            "ftp",
-                            "http"
-                        ]
+                        "enum": ["ftp", "http"]
                     },
                     "required": {
                         "type": "boolean"
                     },
                     "state": {
                         "type": "string",
-                        "enum": [
-                            "pending",
-                            "syncing",
-                            "ready",
-                            "failed",
-                            "cancelled"
-                        ]
+                        "enum": ["pending", "syncing", "ready", "failed", "cancelled"]
                     },
                     "verifiedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "errorCode": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     }
                 },
                 "required": [
@@ -2047,16 +1753,10 @@
                         "$ref": "#/components/schemas/JobState"
                     },
                     "stage": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "progress": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ]
+                        "type": ["integer", "null"]
                     },
                     "attempt": {
                         "type": "integer"
@@ -2065,22 +1765,13 @@
                         "type": "integer"
                     },
                     "errorCode": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "errorMessage": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "result": {
-                        "type": [
-                            "object",
-                            "null"
-                        ],
+                        "type": ["object", "null"],
                         "additionalProperties": {}
                     },
                     "revision": {
@@ -2091,17 +1782,11 @@
                         "format": "date-time"
                     },
                     "startedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "finishedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -2124,19 +1809,11 @@
             },
             "JobKind": {
                 "type": "string",
-                "enum": [
-                    "mirror_object"
-                ]
+                "enum": ["mirror_object"]
             },
             "JobState": {
                 "type": "string",
-                "enum": [
-                    "queued",
-                    "running",
-                    "succeeded",
-                    "failed",
-                    "cancelled"
-                ]
+                "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
             },
             "SigningKeyList": {
                 "type": "object",
@@ -2148,9 +1825,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "SigningKey": {
                 "type": "object",
@@ -2172,10 +1847,7 @@
                         "type": "string"
                     },
                     "publicKeyArmor": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "dependentPackages": {
                         "type": "array",
@@ -2191,17 +1863,11 @@
                         "format": "date-time"
                     },
                     "validTo": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "revokedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "createdAt": {
@@ -2225,29 +1891,15 @@
             },
             "SigningKeyUsage": {
                 "type": "string",
-                "enum": [
-                    "sparkle_feed",
-                    "apt_repo",
-                    "rpm_repo",
-                    "rpm_package"
-                ]
+                "enum": ["sparkle_feed", "apt_repo", "rpm_repo", "rpm_package"]
             },
             "SigningScheme": {
                 "type": "string",
-                "enum": [
-                    "ml-dsa-87",
-                    "rsa-4096",
-                    "openpgp-rsa4096",
-                    "openpgp-pqc-mldsa87"
-                ]
+                "enum": ["ml-dsa-87", "rsa-4096", "openpgp-rsa4096", "openpgp-pqc-mldsa87"]
             },
             "SigningKeyState": {
                 "type": "string",
-                "enum": [
-                    "active",
-                    "retired",
-                    "revoked"
-                ]
+                "enum": ["active", "retired", "revoked"]
             },
             "CreateSigningKey": {
                 "type": "object",
@@ -2264,30 +1916,20 @@
                         "maxLength": 65536
                     }
                 },
-                "required": [
-                    "usage",
-                    "scheme",
-                    "publicKey"
-                ]
+                "required": ["usage", "scheme", "publicKey"]
             },
             "UpdateSigningKey": {
                 "type": "object",
                 "properties": {
                     "state": {
                         "type": "string",
-                        "enum": [
-                            "active",
-                            "retired",
-                            "revoked"
-                        ]
+                        "enum": ["active", "retired", "revoked"]
                     },
                     "usage": {
                         "$ref": "#/components/schemas/SigningKeyUsage"
                     }
                 },
-                "required": [
-                    "state"
-                ]
+                "required": ["state"]
             },
             "ReleaseNoteList": {
                 "type": "object",
@@ -2299,9 +1941,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ReleaseNote": {
                 "type": "object",
@@ -2321,18 +1961,10 @@
                         "format": "date-time"
                     }
                 },
-                "required": [
-                    "releaseId",
-                    "locale",
-                    "notesMarkdown",
-                    "updatedAt"
-                ]
+                "required": ["releaseId", "locale", "notesMarkdown", "updatedAt"]
             },
             "SparkleConfig": {
-                "type": [
-                    "object",
-                    "null"
-                ],
+                "type": ["object", "null"],
                 "properties": {
                     "projectId": {
                         "type": "string",
@@ -2357,10 +1989,7 @@
                         "$ref": "#/components/schemas/SparkleNotesMode"
                     },
                     "enclosureBaseUrl": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "includeMirrorsExtension": {
                         "type": "boolean"
@@ -2390,10 +2019,7 @@
             },
             "SparkleNotesMode": {
                 "type": "string",
-                "enum": [
-                    "inline_markdown",
-                    "external_html"
-                ]
+                "enum": ["inline_markdown", "external_html"]
             },
             "UpsertSparkleConfig": {
                 "type": "object",
@@ -2427,10 +2053,7 @@
                         "$ref": "#/components/schemas/SparkleNotesMode"
                     },
                     "enclosureBaseUrl": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "pattern": "^https:\\/\\/[^/\\s]+(?::\\d+)?(?:\\/[^?\\s#]*)?$"
                     },
                     "includeMirrorsExtension": {
@@ -2438,16 +2061,10 @@
                         "default": true
                     }
                 },
-                "required": [
-                    "bundleIdentifier",
-                    "feedTitle"
-                ]
+                "required": ["bundleIdentifier", "feedTitle"]
             },
             "SparkleArtifactMetadata": {
-                "type": [
-                    "object",
-                    "null"
-                ],
+                "type": ["object", "null"],
                 "properties": {
                     "artifactId": {
                         "type": "string",
@@ -2464,16 +2081,10 @@
                         "type": "string"
                     },
                     "minMacosVersion": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "maxMacosVersion": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "installationType": {
                         "$ref": "#/components/schemas/SparkleInstallationType"
@@ -2482,16 +2093,10 @@
                         "type": "boolean"
                     },
                     "phasedRolloutIntervalSeconds": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ]
+                        "type": ["integer", "null"]
                     },
                     "appleTeamId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "createdAt": {
                         "type": "string",
@@ -2519,10 +2124,7 @@
             },
             "SparkleInstallationType": {
                 "type": "string",
-                "enum": [
-                    "application",
-                    "package"
-                ]
+                "enum": ["application", "package"]
             },
             "SparklePublicationList": {
                 "type": "object",
@@ -2534,9 +2136,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "SparklePublication": {
                 "type": "object",
@@ -2554,19 +2154,12 @@
                         "format": "uuid"
                     },
                     "releaseId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "uuid"
                     },
                     "kind": {
                         "type": "string",
-                        "enum": [
-                            "release",
-                            "pause",
-                            "renewal"
-                        ]
+                        "enum": ["release", "pause", "renewal"]
                     },
                     "deploymentSequence": {
                         "type": "integer"
@@ -2599,10 +2192,7 @@
                         ]
                     },
                     "renewedFromId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "uuid"
                     },
                     "createdAt": {
@@ -2610,17 +2200,11 @@
                         "format": "date-time"
                     },
                     "verifiedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "publishedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -2653,9 +2237,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "SparklePointer": {
                 "type": "object",
@@ -2680,13 +2262,7 @@
                         "$ref": "#/components/schemas/SparklePublication"
                     }
                 },
-                "required": [
-                    "channelId",
-                    "targetId",
-                    "publicationId",
-                    "updatedAt",
-                    "publication"
-                ]
+                "required": ["channelId", "targetId", "publicationId", "updatedAt", "publication"]
             },
             "ProjectRepoConfigList": {
                 "type": "object",
@@ -2698,9 +2274,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ProjectRepoConfig": {
                 "type": "object",
@@ -2774,10 +2348,7 @@
             },
             "RepoFormat": {
                 "type": "string",
-                "enum": [
-                    "apt",
-                    "rpm"
-                ]
+                "enum": ["apt", "rpm"]
             },
             "UpsertRepoConfig": {
                 "type": "object",
@@ -2828,9 +2399,7 @@
                         "maximum": 50
                     }
                 },
-                "required": [
-                    "allowedPackageNames"
-                ]
+                "required": ["allowedPackageNames"]
             },
             "RepoPackageList": {
                 "type": "object",
@@ -2842,9 +2411,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "RepoPackage": {
                 "type": "object",
@@ -2869,28 +2436,16 @@
                         "$ref": "#/components/schemas/RepoFormat"
                     },
                     "packageName": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "packageVersion": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "epoch": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "releaseTag": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "repoArch": {
                         "$ref": "#/components/schemas/RepoArch"
@@ -2902,25 +2457,16 @@
                         "type": "string"
                     },
                     "verifiedSha256": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "size": {
                         "type": "integer"
                     },
                     "verifiedSize": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ]
+                        "type": ["integer", "null"]
                     },
                     "controlMetadata": {
-                        "type": [
-                            "object",
-                            "null"
-                        ],
+                        "type": ["object", "null"],
                         "additionalProperties": {}
                     },
                     "rpmSigFingerprints": {
@@ -2933,23 +2479,14 @@
                         "$ref": "#/components/schemas/RepoPackageState"
                     },
                     "errorCode": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "deleteAfterAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "verifiedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "createdAt": {
@@ -2989,21 +2526,11 @@
             },
             "RepoArch": {
                 "type": "string",
-                "enum": [
-                    "amd64",
-                    "arm64",
-                    "x86_64",
-                    "aarch64"
-                ]
+                "enum": ["amd64", "arm64", "x86_64", "aarch64"]
             },
             "RepoPackageState": {
                 "type": "string",
-                "enum": [
-                    "verifying",
-                    "verified",
-                    "rejected",
-                    "retired"
-                ]
+                "enum": ["verifying", "verified", "rejected", "retired"]
             },
             "ChannelRepoMembershipList": {
                 "type": "object",
@@ -3015,9 +2542,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ChannelRepoMembership": {
                 "type": "object",
@@ -3045,10 +2570,7 @@
                         "format": "date-time"
                     },
                     "removedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -3072,9 +2594,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "RepoPublication": {
                 "type": "object",
@@ -3103,62 +2623,35 @@
                         "$ref": "#/components/schemas/RepoPublicationState"
                     },
                     "unsignedEntryKey": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "unsignedEntrySha256": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "signedEntryKey": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "detachedSigKey": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "signingKeyId": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "validUntil": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "packageCount": {
                         "type": "integer"
                     },
                     "errorCode": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "errorMessage": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "deleteAfterAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "createdAt": {
@@ -3166,17 +2659,11 @@
                         "format": "date-time"
                     },
                     "verifiedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     },
                     "publishedAt": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "date-time"
                     }
                 },
@@ -3204,34 +2691,16 @@
                 ]
             },
             "RpmArch": {
-                "type": [
-                    "string",
-                    "null"
-                ],
-                "enum": [
-                    "x86_64",
-                    "aarch64",
-                    null
-                ]
+                "type": ["string", "null"],
+                "enum": ["x86_64", "aarch64", null]
             },
             "RepoPublicationSource": {
                 "type": "string",
-                "enum": [
-                    "release",
-                    "withdrawal",
-                    "renewal",
-                    "rebuild"
-                ]
+                "enum": ["release", "withdrawal", "renewal", "rebuild"]
             },
             "RepoPublicationState": {
                 "type": "string",
-                "enum": [
-                    "building",
-                    "awaiting_signature",
-                    "verified",
-                    "rejected",
-                    "superseded"
-                ]
+                "enum": ["building", "awaiting_signature", "verified", "rejected", "superseded"]
             },
             "ChannelRepoPointerList": {
                 "type": "object",
@@ -3243,9 +2712,7 @@
                         }
                     }
                 },
-                "required": [
-                    "items"
-                ]
+                "required": ["items"]
             },
             "ChannelRepoPointer": {
                 "type": "object",
@@ -3261,10 +2728,7 @@
                         "type": "string"
                     },
                     "aptComponent": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "publicationId": {
                         "type": "string",
@@ -3306,9 +2770,7 @@
     "paths": {
         "/api/v3/organizations": {
             "get": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "listOrganizations",
                 "summary": "列出当前用户可访问的组织",
                 "responses": {
@@ -3387,9 +2849,7 @@
         },
         "/api/v3/organizations/{orgId}": {
             "get": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "getOrganization",
                 "summary": "获取组织详情",
                 "parameters": [
@@ -3477,9 +2937,7 @@
                 }
             },
             "patch": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "updateOrganization",
                 "summary": "修改组织展示名称",
                 "parameters": [
@@ -3578,9 +3036,7 @@
         },
         "/api/v3/organizations/{orgId}/members": {
             "get": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "listOrganizationMembers",
                 "summary": "列出组织成员和有效角色",
                 "parameters": [
@@ -3668,9 +3124,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "addOrganizationMember",
                 "summary": "按 GitHub 数字 ID 添加显式成员",
                 "parameters": [
@@ -3769,9 +3223,7 @@
         },
         "/api/v3/organizations/{orgId}/members/{userId}": {
             "patch": {
-                "tags": [
-                    "Organizations"
-                ],
+                "tags": ["Organizations"],
                 "operationId": "updateOrganizationMember",
                 "summary": "修改成员角色或禁用成员",
                 "parameters": [
@@ -3879,9 +3331,7 @@
         },
         "/api/v3/organizations/{orgId}/access-rules": {
             "get": {
-                "tags": [
-                    "Access"
-                ],
+                "tags": ["Access"],
                 "operationId": "listOrganizationAccessRules",
                 "summary": "列出组织的 GitHub 登录规则",
                 "parameters": [
@@ -3969,9 +3419,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Access"
-                ],
+                "tags": ["Access"],
                 "operationId": "createOrganizationAccessRule",
                 "summary": "创建 GitHub 用户、组织或 Team 登录规则",
                 "parameters": [
@@ -4070,9 +3518,7 @@
         },
         "/api/v3/organizations/{orgId}/access-rules/{ruleId}": {
             "delete": {
-                "tags": [
-                    "Access"
-                ],
+                "tags": ["Access"],
                 "operationId": "deleteOrganizationAccessRule",
                 "summary": "删除登录规则",
                 "parameters": [
@@ -4164,9 +3610,7 @@
         },
         "/api/v3/organizations/{orgId}/audit-logs": {
             "get": {
-                "tags": [
-                    "Audit"
-                ],
+                "tags": ["Audit"],
                 "operationId": "listOrganizationAuditLogs",
                 "summary": "查询组织审计日志",
                 "parameters": [
@@ -4325,9 +3769,7 @@
         },
         "/api/v3/organizations/{orgId}/projects": {
             "get": {
-                "tags": [
-                    "Projects"
-                ],
+                "tags": ["Projects"],
                 "operationId": "listOrganizationProjects",
                 "summary": "列出组织下的项目",
                 "parameters": [
@@ -4415,9 +3857,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Projects"
-                ],
+                "tags": ["Projects"],
                 "operationId": "createOrganizationProject",
                 "summary": "创建项目",
                 "parameters": [
@@ -4516,9 +3956,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}": {
             "get": {
-                "tags": [
-                    "Projects"
-                ],
+                "tags": ["Projects"],
                 "operationId": "getOrganizationProject",
                 "summary": "获取项目详情",
                 "parameters": [
@@ -4615,9 +4053,7 @@
                 }
             },
             "patch": {
-                "tags": [
-                    "Projects"
-                ],
+                "tags": ["Projects"],
                 "operationId": "updateOrganizationProject",
                 "summary": "修改项目设置",
                 "parameters": [
@@ -4725,9 +4161,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/targets": {
             "get": {
-                "tags": [
-                    "Targets"
-                ],
+                "tags": ["Targets"],
                 "operationId": "listProjectTargets",
                 "summary": "列出项目目标",
                 "parameters": [
@@ -4824,9 +4258,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Targets"
-                ],
+                "tags": ["Targets"],
                 "operationId": "createProjectTarget",
                 "summary": "创建项目目标",
                 "parameters": [
@@ -4934,9 +4366,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/targets/{targetId}": {
             "patch": {
-                "tags": [
-                    "Targets"
-                ],
+                "tags": ["Targets"],
                 "operationId": "updateProjectTarget",
                 "summary": "修改项目目标",
                 "parameters": [
@@ -5051,9 +4481,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Targets"
-                ],
+                "tags": ["Targets"],
                 "operationId": "deleteProjectTarget",
                 "summary": "删除项目目标",
                 "parameters": [
@@ -5154,9 +4582,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/channels": {
             "get": {
-                "tags": [
-                    "Channels"
-                ],
+                "tags": ["Channels"],
                 "operationId": "listProjectChannels",
                 "summary": "列出项目频道",
                 "parameters": [
@@ -5253,9 +4679,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Channels"
-                ],
+                "tags": ["Channels"],
                 "operationId": "createProjectChannel",
                 "summary": "创建项目频道",
                 "parameters": [
@@ -5363,9 +4787,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/channels/{channelId}": {
             "patch": {
-                "tags": [
-                    "Channels"
-                ],
+                "tags": ["Channels"],
                 "operationId": "updateProjectChannel",
                 "summary": "修改项目频道",
                 "parameters": [
@@ -5480,9 +4902,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Channels"
-                ],
+                "tags": ["Channels"],
                 "operationId": "deleteProjectChannel",
                 "summary": "删除项目频道",
                 "parameters": [
@@ -5583,9 +5003,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/preview": {
             "post": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "previewAnnouncementMarkdown",
                 "summary": "预览并净化公告 Markdown",
                 "parameters": [
@@ -5693,9 +5111,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements": {
             "get": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "listProjectAnnouncements",
                 "summary": "列出项目公告",
                 "parameters": [
@@ -5792,9 +5208,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "createProjectAnnouncement",
                 "summary": "创建公告草稿",
                 "parameters": [
@@ -5902,9 +5316,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/{announcementId}": {
             "get": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "getProjectAnnouncement",
                 "summary": "获取公告详情和翻译",
                 "parameters": [
@@ -6010,9 +5422,7 @@
                 }
             },
             "patch": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "updateProjectAnnouncement",
                 "summary": "修改公告元数据",
                 "parameters": [
@@ -6127,9 +5537,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "deleteProjectAnnouncement",
                 "summary": "删除公告草稿",
                 "parameters": [
@@ -6159,6 +5567,15 @@
                         "required": true,
                         "name": "announcementId",
                         "in": "path"
+                    },
+                    {
+                        "schema": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0
+                        },
+                        "required": true,
+                        "name": "rowVersion",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6230,9 +5647,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/{announcementId}/publish": {
             "post": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "publishProjectAnnouncement",
                 "summary": "发布公告",
                 "parameters": [
@@ -6334,6 +5749,16 @@
                             }
                         }
                     },
+                    "422": {
+                        "description": "缺少项目默认语言的公告译文",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
                     "503": {
                         "description": "依赖服务暂时不可用",
                         "content": {
@@ -6349,9 +5774,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/{announcementId}/archive": {
             "post": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "archiveProjectAnnouncement",
                 "summary": "归档公告",
                 "parameters": [
@@ -6468,9 +5891,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/{announcementId}/translations/{locale}": {
             "get": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "getAnnouncementTranslation",
                 "summary": "获取公告翻译",
                 "parameters": [
@@ -6586,9 +6007,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "upsertAnnouncementTranslation",
                 "summary": "保存公告翻译",
                 "parameters": [
@@ -6713,9 +6132,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "deleteAnnouncementTranslation",
                 "summary": "删除公告翻译",
                 "parameters": [
@@ -6835,9 +6252,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/announcements/{announcementId}/translations/{locale}/copy": {
             "post": {
-                "tags": [
-                    "Announcements"
-                ],
+                "tags": ["Announcements"],
                 "operationId": "copyDefaultAnnouncementTranslation",
                 "summary": "从默认语言复制公告翻译",
                 "parameters": [
@@ -6955,9 +6370,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/lobby": {
             "get": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "getProjectLobby",
                 "summary": "获取项目大厅配置",
                 "parameters": [
@@ -7056,9 +6469,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/lobby/services": {
             "get": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "listLobbyServices",
                 "summary": "列出大厅服务",
                 "parameters": [
@@ -7155,9 +6566,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "createLobbyService",
                 "summary": "创建大厅服务",
                 "parameters": [
@@ -7265,9 +6674,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/lobby/services/{serviceId}": {
             "patch": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "updateLobbyService",
                 "summary": "修改大厅服务",
                 "parameters": [
@@ -7382,9 +6789,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "deleteLobbyService",
                 "summary": "删除大厅服务",
                 "parameters": [
@@ -7485,9 +6890,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/lobby/services/{serviceId}/credentials": {
             "get": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "listLobbyCredentials",
                 "summary": "列出大厅服务凭证",
                 "parameters": [
@@ -7593,9 +6996,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "createLobbyCredential",
                 "summary": "创建大厅服务凭证",
                 "parameters": [
@@ -7712,9 +7113,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/lobby/services/{serviceId}/credentials/{credentialId}": {
             "delete": {
-                "tags": [
-                    "Lobby"
-                ],
+                "tags": ["Lobby"],
                 "operationId": "revokeLobbyCredential",
                 "summary": "撤销大厅服务凭证",
                 "parameters": [
@@ -7824,9 +7223,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/mirrors/probe": {
             "post": {
-                "tags": [
-                    "Mirrors"
-                ],
+                "tags": ["Mirrors"],
                 "operationId": "probeHttpMirror",
                 "summary": "测试 HTTPS 镜像地址",
                 "parameters": [
@@ -7860,9 +7257,7 @@
                                         "format": "uri"
                                     }
                                 },
-                                "required": [
-                                    "url"
-                                ]
+                                "required": ["url"]
                             }
                         }
                     }
@@ -7879,9 +7274,7 @@
                                             "type": "number"
                                         }
                                     },
-                                    "required": [
-                                        "status"
-                                    ]
+                                    "required": ["status"]
                                 }
                             }
                         }
@@ -7951,9 +7344,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/mirrors": {
             "get": {
-                "tags": [
-                    "Mirrors"
-                ],
+                "tags": ["Mirrors"],
                 "operationId": "listStorageMirrors",
                 "summary": "列出项目镜像",
                 "parameters": [
@@ -8050,9 +7441,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Mirrors"
-                ],
+                "tags": ["Mirrors"],
                 "operationId": "createStorageMirror",
                 "summary": "创建项目镜像",
                 "parameters": [
@@ -8160,9 +7549,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/mirrors/{mirrorId}": {
             "patch": {
-                "tags": [
-                    "Mirrors"
-                ],
+                "tags": ["Mirrors"],
                 "operationId": "updateStorageMirror",
                 "summary": "修改项目镜像",
                 "parameters": [
@@ -8277,9 +7664,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Mirrors"
-                ],
+                "tags": ["Mirrors"],
                 "operationId": "deleteStorageMirror",
                 "summary": "删除项目镜像",
                 "parameters": [
@@ -8380,9 +7765,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/releases": {
             "get": {
-                "tags": [
-                    "Releases"
-                ],
+                "tags": ["Releases"],
                 "operationId": "listProjectReleases",
                 "summary": "列出项目版本",
                 "parameters": [
@@ -8481,9 +7864,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/releases/{releaseId}": {
             "get": {
-                "tags": [
-                    "Releases"
-                ],
+                "tags": ["Releases"],
                 "operationId": "getProjectRelease",
                 "summary": "获取版本详情",
                 "parameters": [
@@ -8591,9 +7972,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/releases/{releaseId}/artifacts/{artifactId}/mirrors": {
             "get": {
-                "tags": [
-                    "Releases"
-                ],
+                "tags": ["Releases"],
                 "operationId": "getArtifactMirrorStates",
                 "summary": "获取产物的镜像同步状态",
                 "parameters": [
@@ -8710,9 +8089,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/releases/{releaseId}/artifacts/{artifactId}/mirrors/{mirrorId}/resync": {
             "post": {
-                "tags": [
-                    "Releases"
-                ],
+                "tags": ["Releases"],
                 "operationId": "resyncArtifactMirror",
                 "summary": "重新同步产物镜像",
                 "parameters": [
@@ -8838,9 +8215,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/jobs/{jobId}": {
             "get": {
-                "tags": [
-                    "Jobs"
-                ],
+                "tags": ["Jobs"],
                 "operationId": "getJob",
                 "summary": "获取任务快照",
                 "parameters": [
@@ -8948,9 +8323,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/jobs/{jobId}/cancellations": {
             "post": {
-                "tags": [
-                    "Jobs"
-                ],
+                "tags": ["Jobs"],
                 "operationId": "cancelJob",
                 "summary": "请求取消任务",
                 "parameters": [
@@ -9058,9 +8431,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/jobs/{jobId}/retries": {
             "post": {
-                "tags": [
-                    "Jobs"
-                ],
+                "tags": ["Jobs"],
                 "operationId": "retryJob",
                 "summary": "重试任务",
                 "parameters": [
@@ -9168,9 +8539,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/jobs/{jobId}/events": {
             "get": {
-                "tags": [
-                    "Jobs"
-                ],
+                "tags": ["Jobs"],
                 "operationId": "streamJobEvents",
                 "summary": "订阅任务事件",
                 "parameters": [
@@ -9278,9 +8647,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/signing-keys": {
             "get": {
-                "tags": [
-                    "SigningKeys"
-                ],
+                "tags": ["SigningKeys"],
                 "operationId": "listSigningKeys",
                 "summary": "列出项目签名公钥",
                 "parameters": [
@@ -9385,9 +8752,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "SigningKeys"
-                ],
+                "tags": ["SigningKeys"],
                 "operationId": "createSigningKey",
                 "summary": "登记签名公钥",
                 "parameters": [
@@ -9495,9 +8860,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/signing-keys/{keyId}": {
             "patch": {
-                "tags": [
-                    "SigningKeys"
-                ],
+                "tags": ["SigningKeys"],
                 "operationId": "updateSigningKey",
                 "summary": "退休或撤销签名公钥",
                 "parameters": [
@@ -9614,9 +8977,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/releases/{releaseId}/notes": {
             "get": {
-                "tags": [
-                    "Publishing"
-                ],
+                "tags": ["Publishing"],
                 "operationId": "listReleaseNotes",
                 "summary": "列出发布说明翻译",
                 "parameters": [
@@ -9724,9 +9085,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/config": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getSparkleConfig",
                 "summary": "获取项目 Sparkle 配置",
                 "parameters": [
@@ -9761,9 +9120,7 @@
                                             "$ref": "#/components/schemas/SparkleConfig"
                                         }
                                     },
-                                    "required": [
-                                        "config"
-                                    ]
+                                    "required": ["config"]
                                 }
                             }
                         }
@@ -9831,9 +9188,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "upsertSparkleConfig",
                 "summary": "更新项目 Sparkle 配置",
                 "parameters": [
@@ -9941,9 +9296,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/artifacts/{artifactId}/metadata": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getSparkleArtifactMetadata",
                 "summary": "获取 macOS 产物 Sparkle 元数据",
                 "parameters": [
@@ -9987,9 +9340,7 @@
                                             "$ref": "#/components/schemas/SparkleArtifactMetadata"
                                         }
                                     },
-                                    "required": [
-                                        "metadata"
-                                    ]
+                                    "required": ["metadata"]
                                 }
                             }
                         }
@@ -10059,9 +9410,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/publications": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "listSparklePublications",
                 "summary": "列出 Sparkle 发布记录",
                 "parameters": [
@@ -10169,9 +9518,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/publications/{publicationId}": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getSparklePublication",
                 "summary": "获取单条 Sparkle 发布记录",
                 "parameters": [
@@ -10279,9 +9626,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/publications/{publicationId}/content": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "getSparklePublicationContent",
                 "summary": "下载 Sparkle Appcast XML 原始字节",
                 "parameters": [
@@ -10389,9 +9734,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/sparkle/channels/{channelId}/pointers": {
             "get": {
-                "tags": [
-                    "Sparkle"
-                ],
+                "tags": ["Sparkle"],
                 "operationId": "listSparkleChannelPointers",
                 "summary": "查看频道当前激活的 Sparkle 指针",
                 "parameters": [
@@ -10499,9 +9842,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/configs": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "listRepoConfigs",
                 "summary": "获取项目 APT/RPM 软件仓库配置",
                 "parameters": [
@@ -10600,9 +9941,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/configs/{format}": {
             "put": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "upsertRepoConfig",
                 "summary": "创建或更新项目 APT/RPM 仓库配置",
                 "parameters": [
@@ -10718,9 +10057,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/packages": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "listRepoPackages",
                 "summary": "列出项目软件仓库安装包 (.deb / .rpm)",
                 "parameters": [
@@ -10827,9 +10164,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/channels/{channelId}/packages": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "listChannelRepoPackages",
                 "summary": "列出频道关联的软件仓库安装包",
                 "parameters": [
@@ -10945,9 +10280,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/publications": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "listRepoPublications",
                 "summary": "列出软件仓库快照出版物",
                 "parameters": [
@@ -11063,9 +10396,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/publications/{publicationId}": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "getRepoPublication",
                 "summary": "获取软件仓库快照出版物详情",
                 "parameters": [
@@ -11173,9 +10504,7 @@
         },
         "/api/v3/organizations/{orgId}/projects/{projectId}/repositories/channels/{channelId}/pointers": {
             "get": {
-                "tags": [
-                    "Repositories"
-                ],
+                "tags": ["Repositories"],
                 "operationId": "listChannelRepoPointers",
                 "summary": "查看频道当前激活的 APT/RPM 快照指针",
                 "parameters": [

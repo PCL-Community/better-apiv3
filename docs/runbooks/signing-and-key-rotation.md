@@ -1,7 +1,7 @@
 # Signing and rotation
 
-Use the [channel setup procedure](automated-publishing.md)
-and [signer instructions](../../signer/README.md). Each channel has an independent ML-DSA-87 key and
+Use the [channel setup procedure](automated-publishing.md) and
+[signer instructions](../../signer/README.md). Each channel has an independent ML-DSA-87 key and
 RSA-4096 key. Only public SPKI values and API token digests are entered in project settings. Keep
 signing devices, offline root devices and GitHub App installations separate.
 

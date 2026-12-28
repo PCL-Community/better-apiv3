@@ -9,8 +9,8 @@ The worker publishes a signed pause feed for Sparkle and regenerates APT and RPM
 the affected packages. Check each destination on the release page until withdrawal is complete. The
 worker retries pending withdrawals. Verify GitHub and any external mirrors separately. Record the
 affected release ID, commit, file digests and channel sequence. Preserve signer ledgers and audit
-events. If the signers cannot be trusted, stop publication and follow
-the [rotation procedure](signing-and-key-rotation.md).
+events. If the signers cannot be trusted, stop publication and follow the
+[rotation procedure](signing-and-key-rotation.md).
 
 Fix the underlying issue and publish a new release with a higher version code. Confirm the public
 index, download hashes, release notes and repository versions.

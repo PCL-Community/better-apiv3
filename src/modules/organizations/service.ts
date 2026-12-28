@@ -30,9 +30,7 @@ import type {
 } from "./types";
 
 function iso(value: Date | null): string | null {
-    return value
-        ? value.toISOString()
-        : null;
+    return value ? value.toISOString() : null;
 }
 
 export function toOrganizationDto(organization: typeof organizations.$inferSelect, role: OrgRole) {
@@ -164,14 +162,10 @@ export async function updateMember(
 
         const computedDisabledAt =
             input.disabled === undefined
-                ? (
-                    explicit?.disabledAt ?? null
-                )
+                ? (explicit?.disabledAt ?? null)
                 : input.disabled
-                    ? (
-                        explicit?.disabledAt ?? new Date()
-                    )
-                    : null;
+                  ? (explicit?.disabledAt ?? new Date())
+                  : null;
 
         const nextExplicitRole = input.role ?? explicit?.role ?? "viewer";
         const nextEffectiveRole = computedDisabledAt
@@ -273,17 +267,11 @@ export async function createAccessRule(
     const db = getDb();
     await requireOrganizationRole(userId, organizationId, "owner", db);
 
-    const githubUserId = input.kind === "github_user"
-        ? input.githubUserId?.trim()
-        : null;
+    const githubUserId = input.kind === "github_user" ? input.githubUserId?.trim() : null;
     const githubOrgSlug =
-        input.kind === "github_user"
-            ? null
-            : input.githubOrgSlug?.trim().toLowerCase();
+        input.kind === "github_user" ? null : input.githubOrgSlug?.trim().toLowerCase();
     const githubTeamSlug =
-        input.kind === "github_team"
-            ? input.githubTeamSlug?.trim().toLowerCase()
-            : null;
+        input.kind === "github_team" ? input.githubTeamSlug?.trim().toLowerCase() : null;
 
     const rule = await db.transaction(async (tx) => {
         const [created] = await tx
@@ -362,9 +350,7 @@ export async function deleteAccessRule(
         }
 
         // Deletion cascades to organization_role_grants; ensure at least one owner remains.
-        if ((
-                await countEffectiveOwners(tx, organizationId)
-            ) <= 0) {
+        if ((await countEffectiveOwners(tx, organizationId)) <= 0) {
             throw ApiError.conflict("LAST_OWNER", "不能删除会导致组织没有 Owner 的登录规则");
         }
 
@@ -425,10 +411,7 @@ export async function addMember(
         const currentRole = explicit?.disabledAt
             ? null
             : highestRole([explicit?.role, ...grants.map((grant) => grant.role)]);
-        const nextEffectiveRole = highestRole([
-            input.role,
-            ...grants.map((grant) => grant.role),
-        ]);
+        const nextEffectiveRole = highestRole([input.role, ...grants.map((grant) => grant.role)]);
         if (currentRole === "owner" && nextEffectiveRole !== "owner") {
             const ownerCount = await countEffectiveOwners(tx, organizationId);
             if (ownerCount <= 1) {

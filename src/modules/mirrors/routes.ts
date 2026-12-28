@@ -91,32 +91,40 @@ const deleteRoute = createRoute({
 export function createMirrorRoutes() {
     const app = new OpenAPIHono<AppEnv>();
 
-    app.openapi(createRoute({
-        method: "post",
-        path: "/{orgId}/projects/{projectId}/mirrors/probe",
-        tags, operationId: "probeHttpMirror", summary: "测试 HTTPS 镜像地址",
-        request: {
-            params: ProjectParamsSchema,
-            body: { content: { "application/json": { schema: z.object({ url: httpsUrlSchema }) } } },
-        },
-        responses: {
-            200: {
-                description: "镜像响应状态", content: {
-                    "application/json": { schema: z.object({ status: z.number() }) },
+    app.openapi(
+        createRoute({
+            method: "post",
+            path: "/{orgId}/projects/{projectId}/mirrors/probe",
+            tags,
+            operationId: "probeHttpMirror",
+            summary: "测试 HTTPS 镜像地址",
+            request: {
+                params: ProjectParamsSchema,
+                body: {
+                    content: { "application/json": { schema: z.object({ url: httpsUrlSchema }) } },
                 },
             },
-            ...errorResponses,
+            responses: {
+                200: {
+                    description: "镜像响应状态",
+                    content: {
+                        "application/json": { schema: z.object({ status: z.number() }) },
+                    },
+                },
+                ...errorResponses,
+            },
+        }),
+        async (c) => {
+            const { orgId, projectId } = c.req.valid("param");
+            const status = await probeHttpMirror(
+                c.get("session").user.id,
+                orgId,
+                projectId,
+                c.req.valid("json").url,
+            );
+            return c.json({ status }, 200);
         },
-    }), async c => {
-        const { orgId, projectId } = c.req.valid("param");
-        const status = await probeHttpMirror(
-            c.get("session").user.id,
-            orgId,
-            projectId,
-            c.req.valid("json").url,
-        );
-        return c.json({ status }, 200);
-    });
+    );
 
     app.openapi(listRoute, async (c) => {
         const session = c.get("session");

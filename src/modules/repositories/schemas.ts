@@ -2,9 +2,7 @@ import { repoFormatValues } from "@/infrastructure/db/schema/enums";
 import { z } from "@hono/zod-openapi";
 
 export const RepoFormatSchema = z.enum(repoFormatValues).openapi("RepoFormat");
-export const RepoArchSchema = z
-    .enum(["amd64", "arm64", "x86_64", "aarch64"])
-    .openapi("RepoArch");
+export const RepoArchSchema = z.enum(["amd64", "arm64", "x86_64", "aarch64"]).openapi("RepoArch");
 export const RpmArchSchema = z.enum(["x86_64", "aarch64"]).openapi("RpmArch");
 export const RepoPackageStateSchema = z
     .enum(["verifying", "verified", "rejected", "retired"])

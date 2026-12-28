@@ -23,15 +23,9 @@ export const StorageMirrorSchema = z
         kind: MirrorKindSchema,
         endpoint: z.string().nullable(),
         hasCredentials: z.boolean(),
-        syncStatus: z.enum([
-            "idle",
-            "pending",
-            "syncing",
-            "ready",
-            "cancelled",
-            "retrying",
-            "failed",
-        ]).optional(),
+        syncStatus: z
+            .enum(["idle", "pending", "syncing", "ready", "cancelled", "retrying", "failed"])
+            .optional(),
         publicBaseUrl: z.string(),
         groupName: z.string(),
         priority: z.number().int(),
@@ -92,13 +86,13 @@ export const UpdateStorageMirrorSchema = z
     })
     .refine(
         (value) =>
-            value.name !== undefined ||
-            value.endpoint !== undefined ||
-            value.publicBaseUrl !== undefined ||
-            value.groupName !== undefined ||
-            value.priority !== undefined ||
-            value.required !== undefined ||
-            value.enabled !== undefined,
+            value.name !== undefined
+            || value.endpoint !== undefined
+            || value.publicBaseUrl !== undefined
+            || value.groupName !== undefined
+            || value.priority !== undefined
+            || value.required !== undefined
+            || value.enabled !== undefined,
         { message: "至少提供一个要修改的字段" },
     )
     .openapi("UpdateStorageMirror");

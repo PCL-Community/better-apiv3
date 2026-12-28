@@ -34,7 +34,7 @@ import { conflict, missing, readConfig, targetsFor } from "./service";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 const issuer = "https://token.actions.githubusercontent.com";
-const jwks = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks"));
+const jwks = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks`));
 
 export async function verifyReceipt(
     token: string,
@@ -43,7 +43,7 @@ export async function verifyReceipt(
     metadata: string,
 ) {
     const a = parseApproval(plan.approval);
-    const ref = "refs/heads/" + a.ref;
+    const ref = `refs/heads/${a.ref}`;
     const workflow = (name: string) => `${a.repository}/.github/workflows/${name}@${ref}`;
     const audience = `apiv3:v1:${a.id}:${sha256(plan.approval)}:${sha256(metadata)}`;
     const { payload: claims } = await jwtVerify(token, jwks, {
@@ -57,34 +57,27 @@ export async function verifyReceipt(
         throw ApiError.unauthorized("构建身份无效");
     });
     if (
-        claims.aud !== audience ||
-        claims.repository !== a.repository ||
-        claims.repository_id !== String(a.repositoryId) ||
-        claims.sha !== a.commit ||
-        claims.ref !== ref ||
-        claims.event_name !== "workflow_dispatch" ||
-        (
-            plan.state === "dispatching" && !plan.runId
-                ? typeof claims.run_id !== "string" || !/^[1-9]\d*$/.test(claims.run_id) ||
-        !Number.isSafeInteger(Number(claims.run_id))
-        || plan.pastRuns.includes(Number(claims.run_id))
-                : claims.run_id !== String(plan.runId)
-        ) ||
-        claims.run_attempt !== String(plan.runAttempt) ||
-        claims.workflow_ref !== workflow(a.workflow) ||
-        claims.workflow_sha !== a.commit ||
-        (
-            claims.ref_protected !== "true" && claims.ref_protected !== true
-        ) ||
-        (
-            claims.job_workflow_ref !== undefined &&
-            (
-                ![a.workflow, ...settings.reusableWorkflows]
-                    .map(workflow)
-                    .includes(String(claims.job_workflow_ref)) ||
-                claims.job_workflow_sha !== a.commit
-            )
-        )
+        claims.aud !== audience
+        || claims.repository !== a.repository
+        || claims.repository_id !== String(a.repositoryId)
+        || claims.sha !== a.commit
+        || claims.ref !== ref
+        || claims.event_name !== "workflow_dispatch"
+        || (plan.state === "dispatching" && !plan.runId
+            ? typeof claims.run_id !== "string"
+              || !/^[1-9]\d*$/.test(claims.run_id)
+              || !Number.isSafeInteger(Number(claims.run_id))
+              || plan.pastRuns.includes(Number(claims.run_id))
+            : claims.run_id !== String(plan.runId))
+        || claims.run_attempt !== String(plan.runAttempt)
+        || claims.workflow_ref !== workflow(a.workflow)
+        || claims.workflow_sha !== a.commit
+        || (claims.ref_protected !== "true" && claims.ref_protected !== true)
+        || (claims.job_workflow_ref !== undefined
+            && (![a.workflow, ...settings.reusableWorkflows]
+                .map(workflow)
+                .includes(String(claims.job_workflow_ref))
+                || claims.job_workflow_sha !== a.commit))
     ) {
         throw ApiError.forbidden("BUILD_IDENTITY_INVALID", "构建身份与计划不符");
     }
@@ -105,7 +98,7 @@ async function withVerifiedFile(
         async function* checked() {
             const reader = body.getReader();
             try {
-                for (; ;) {
+                for (;;) {
                     const { value, done } = await reader.read();
                     if (done) {
                         break;
@@ -121,25 +114,22 @@ async function withVerifiedFile(
                     yield value;
                 }
             } finally {
-                await reader.cancel().catch(() => {
-                });
+                await reader.cancel().catch(() => {});
             }
         }
 
-        await pipeline(
-            checked(),
-            createWriteStream(path, { flags: "wx", mode: 0o600 }),
-            { signal },
-        );
+        await pipeline(checked(), createWriteStream(path, { flags: "wx", mode: 0o600 }), {
+            signal,
+        });
         if (count !== file.bytes || hash.digest("hex") !== file.sha256) {
             throw conflict("文件大小或 SHA-256 不匹配");
         }
         if (file.target) {
             const format = detectArtifactFormat(file.name, header);
             if (
-                !format ||
-                file.target.format !== format ||
-                validateArtifactFormat(file.target.packageFormat, format)
+                !format
+                || file.target.format !== format
+                || validateArtifactFormat(file.target.packageFormat, format)
             ) {
                 throw conflict("文件与更新格式不符");
             }
@@ -159,7 +149,9 @@ async function storeReservedFile(
     try {
         await getDb().transaction(async (tx) => {
             // The uncommitted delete keeps the reservation visible but locked during the PUT.
-            const [claim] = await tx.delete(pending).where(eq(pending.id, reserved.id))
+            const [claim] = await tx
+                .delete(pending)
+                .where(eq(pending.id, reserved.id))
                 .returning({ key: pending.objectKey });
             if (!claim) {
                 throw conflict("上传已过期");
@@ -205,49 +197,35 @@ export async function receiveFile(planId: string, req: Request) {
     }
     const db = getDb();
     const [plan] = await db.select().from(plans).where(eq(plans.id, planId));
-    if (!plan || (
-        plan.state !== "dispatching" && (
-                       !plan.runId || plan.state !== "building"
-                   )
-    )) {
+    if (!plan || (plan.state !== "dispatching" && (!plan.runId || plan.state !== "building"))) {
         throw missing();
     }
     const config = await readConfig(plan.channelId);
     const a = parseApproval(plan.approval);
     if (
-        config.revision !== plan.revision ||
-        Date.parse(a.expiresAt) <= Date.now() ||
-        (
-            !a.publishGithub && f.publish
-        ) ||
-        (
-            f.repository &&
-            (
-                !a.repositories?.includes(f.repository) ||
-                !a.targets.some((t) => t.platform === "linux" && t.arch === f.arch)
-            )
-        ) ||
-        (
-            f.sparkle && (
-                          !a.sparkle || !a.macBuildNumber ||
-                          f.sparkleVersion !== String(a.macBuildNumber)
-                      )
-        ) ||
-        (
-            a.sparkle && f.target?.platform === "macos" && !f.sparkle
-        )
+        config.revision !== plan.revision
+        || Date.parse(a.expiresAt) <= Date.now()
+        || (f.installerFor && !a.sparkle)
+        || (!a.publishGithub && f.publish && !f.installerFor)
+        || (f.repository
+            && (!a.repositories?.includes(f.repository)
+                || !a.targets.some((t) => t.platform === "linux" && t.arch === f.arch)))
+        || (f.sparkle
+            && (!a.sparkle || !a.macBuildNumber || f.sparkleVersion !== String(a.macBuildNumber)))
+        || (a.sparkle && f.target?.platform === "macos" && !f.sparkle)
     ) {
         throw conflict("已过期或不允许上传");
     }
     await verifyReceipt(token, plan, config.settings, metadata);
     if (plan.state === "dispatching") {
-        throw ApiError.unavailable("RUN_RECOVERY_PENDING", "正在确认本次构建的运行编号，请稍后重试");
+        throw ApiError.unavailable(
+            "RUN_RECOVERY_PENDING",
+            "正在确认本次构建的运行编号，请稍后重试",
+        );
     }
     const targets = await targetsFor(db, a.projectId, config.settings);
     const target = f.target;
-    const targetId = target
-        ? targets.find((t) => targetKey(t) === targetKey(target))?.id
-        : null;
+    const targetId = target ? targets.find((t) => targetKey(t) === targetKey(target))?.id : null;
     if (target && !targetId) {
         throw conflict("目标不在计划内");
     }
@@ -267,8 +245,8 @@ export async function receiveFile(planId: string, req: Request) {
             return true;
         }
         if (
-            targetId &&
-            (
+            targetId
+            && (
                 await reader
                     .select({ id: files.targetId })
                     .from(files)
@@ -278,9 +256,7 @@ export async function receiveFile(planId: string, req: Request) {
             throw conflict("该目标已上传");
         }
         const [total] = await reader.select({ files: count() }).from(files).where(matches);
-        if ((
-                total?.files ?? 0
-            ) >= 128) {
+        if ((total?.files ?? 0) >= 128) {
             throw conflict("文件数量超过上限");
         }
         await checkStorageQuota(reader, a.projectId, f.bytes, objectKey);
@@ -288,16 +264,17 @@ export async function receiveFile(planId: string, req: Request) {
     }
 
     const checkActiveUpload = async (tx: Tx) => {
-        await tx.select({ id: projects.id })
+        await tx
+            .select({ id: projects.id })
             .from(projects)
             .where(eq(projects.id, a.projectId))
             .for("update");
         const [active] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
         if (
-            active?.state !== "building" ||
-            active.runId !== plan.runId ||
-            active.runAttempt !== plan.runAttempt ||
-            active.buildNumber !== plan.buildNumber
+            active?.state !== "building"
+            || active.runId !== plan.runId
+            || active.runAttempt !== plan.runAttempt
+            || active.buildNumber !== plan.buildNumber
         ) {
             throw conflict("任务已停止");
         }
@@ -340,12 +317,15 @@ export async function receiveFile(planId: string, req: Request) {
             if (await checkActiveUpload(tx)) {
                 return;
             }
-            const [row] = await tx.insert(pending).values({
-                projectId: a.projectId,
-                objectKey,
-                size: f.bytes,
-                checkAt: sql`now() + interval '15 minutes'`,
-            }).returning({ id: pending.id });
+            const [row] = await tx
+                .insert(pending)
+                .values({
+                    projectId: a.projectId,
+                    objectKey,
+                    size: f.bytes,
+                    checkAt: sql`now() + interval '15 minutes'`,
+                })
+                .returning({ id: pending.id });
             return row!;
         });
         if (reserved) {

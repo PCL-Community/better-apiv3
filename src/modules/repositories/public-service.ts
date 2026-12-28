@@ -1,11 +1,13 @@
 import { getNamespaceVersion, getOrLoadCached } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
+    channelRepoMemberships,
     channelRepoPointers,
     channels,
     organizations,
     projectRepoConfigs,
     projects,
+    repoKeyrings,
     repoPackages,
     repoPublicationFiles,
     repoPublications,
@@ -40,11 +42,7 @@ type CachedRepoFileMeta = {
     validUntilIso: string | null;
 };
 
-async function loadPublicRepoProject(
-    orgSlug: string,
-    projectSlug: string,
-    format: RepoFormat,
-) {
+async function loadPublicRepoProject(orgSlug: string, projectSlug: string, format: RepoFormat) {
     const db = getDb();
     const [row] = await db
         .select({
@@ -61,12 +59,7 @@ async function loadPublicRepoProject(
                 eq(projectRepoConfigs.format, format),
             ),
         )
-        .where(
-            and(
-                eq(organizations.slug, orgSlug),
-                eq(projects.slug, projectSlug),
-            ),
-        )
+        .where(and(eq(organizations.slug, orgSlug), eq(projects.slug, projectSlug)))
         .limit(1);
     if (!row || !row.enabled) {
         throw ApiError.notFound("REPO_NOT_FOUND", "软件仓库不存在或未启用");
@@ -134,15 +127,11 @@ function assertNotExpired(validUntilIso: string | null, format: RepoFormat): num
     if (!validUntilIso) {
         return 60;
     }
-    const remainingSeconds = Math.floor((
-                                            Date.parse(validUntilIso) - Date.now()
-                                        ) / 1000);
+    const remainingSeconds = Math.floor((Date.parse(validUntilIso) - Date.now()) / 1000);
     if (remainingSeconds <= 0) {
         throw ApiError.unavailable(
             "REPO_SNAPSHOT_EXPIRED",
-            format === "apt"
-                ? "APT 仓库快照已超过 Valid-Until 有效期"
-                : "RPM 仓库快照已过期",
+            format === "apt" ? "APT 仓库快照已超过 Valid-Until 有效期" : "RPM 仓库快照已过期",
         );
     }
     return Math.max(1, Math.min(60, remainingSeconds));
@@ -180,28 +169,60 @@ async function readPointerFile(input: {
     };
 }
 
+export async function keyringProjectId(org: string, project: string) {
+    const [proj] = await getDb()
+        .select({ id: projects.id })
+        .from(projects)
+        .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+        .where(and(eq(organizations.slug, org), eq(projects.slug, project)))
+        .limit(1);
+    if (!proj) {
+        throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
+    }
+    return proj.id;
+}
+
 export async function getPublicRepoKeyring(input: {
     org: string;
     project: string;
     format: RepoFormat;
     encoding: "binary" | "armor";
+    sha256?: string;
 }): Promise<{ bytes: Uint8Array; contentType: string }> {
-    const db = getDb();
-    const [proj] = await db
-        .select({ id: projects.id })
-        .from(projects)
-        .innerJoin(organizations, eq(projects.organizationId, organizations.id))
-        .where(and(eq(organizations.slug, input.org), eq(projects.slug, input.project)))
-        .limit(1);
-    if (!proj) {
-        throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
+    const projectId = await keyringProjectId(input.org, input.project);
+    if (input.sha256 !== undefined) {
+        const [ring] = await getDb()
+            .select()
+            .from(repoKeyrings)
+            .where(
+                and(
+                    eq(repoKeyrings.projectId, projectId),
+                    eq(repoKeyrings.format, input.format),
+                    eq(repoKeyrings.sha256, input.sha256),
+                ),
+            );
+        if (!ring || input.encoding !== (input.format === "apt" ? "binary" : "armor")) {
+            throw ApiError.notFound("KEYRING_NOT_FOUND", "软件源密钥包不存在");
+        }
+        return {
+            bytes: Buffer.from(ring.bytesBase64, "base64"),
+            contentType:
+                input.encoding === "binary" ? "application/pgp-keys" : "text/plain; charset=utf-8",
+        };
     }
-    const usages: SigningKeyUsage[] =
-        input.format === "apt"
-            ? ["apt_repo"]
-            : ["rpm_repo", "rpm_package"];
-    const rows = await db
+    const { bytes, contentType } = await activeRepoKeyring(projectId, input.format, input.encoding);
+    return { bytes, contentType };
+}
+
+export async function activeRepoKeyring(
+    projectId: string,
+    format: RepoFormat,
+    encoding: "binary" | "armor",
+) {
+    const usages: SigningKeyUsage[] = format === "apt" ? ["apt_repo"] : ["rpm_repo", "rpm_package"];
+    const rows = await getDb()
         .select({
+            usage: signingKeys.usage,
             fingerprint: signingKeys.fingerprint,
             publicKeyDer: signingKeys.publicKeyDer,
             publicKeyArmor: signingKeys.publicKeyArmor,
@@ -209,12 +230,12 @@ export async function getPublicRepoKeyring(input: {
         .from(signingKeys)
         .where(
             and(
-                eq(signingKeys.projectId, proj.id),
+                eq(signingKeys.projectId, projectId),
                 inArray(signingKeys.usage, usages),
                 eq(signingKeys.state, "active"),
             ),
         )
-        .orderBy(desc(signingKeys.createdAt));
+        .orderBy(signingKeys.fingerprint, signingKeys.usage);
 
     const seen = new Set<string>();
     const deduped = rows.filter((row) => {
@@ -224,12 +245,15 @@ export async function getPublicRepoKeyring(input: {
         seen.add(row.fingerprint);
         return true;
     });
-    if (deduped.length === 0) {
+    if (
+        !rows.some((row) => row.usage !== "rpm_package")
+        || rows.some((row) => !row.publicKeyArmor)
+    ) {
         throw ApiError.notFound("SIGNING_KEYS_MISSING", "项目暂无有效的 OpenPGP 公钥");
     }
-    if (input.encoding === "binary") {
+    if (encoding === "binary") {
         const bytes = buildOpenPgpKeyringBinary(deduped.map((k) => k.publicKeyDer));
-        return { bytes, contentType: "application/pgp-keys" };
+        return { bytes, contentType: "application/pgp-keys", rows };
     }
     const armors = deduped
         .map((k) => k.publicKeyArmor)
@@ -241,6 +265,7 @@ export async function getPublicRepoKeyring(input: {
     return {
         bytes: Buffer.from(text, "utf8"),
         contentType: "text/plain; charset=utf-8",
+        rows,
     };
 }
 
@@ -490,9 +515,9 @@ export async function resolvePublicRepoPackageDownload(input: {
             throw ApiError.notFound("REPO_PACKAGE_NOT_FOUND", "APT 组件不匹配");
         }
         if (
-            input.aptPackageName &&
-            input.aptPrefix &&
-            aptPoolPrefix(input.aptPackageName) !== input.aptPrefix
+            input.aptPackageName
+            && input.aptPrefix
+            && aptPoolPrefix(input.aptPackageName) !== input.aptPrefix
         ) {
             throw ApiError.notFound("REPO_PACKAGE_NOT_FOUND", "APT Pool 路径不匹配");
         }
@@ -506,16 +531,12 @@ export async function resolvePublicRepoPackageDownload(input: {
                 eq(repoPackages.projectId, proj.projectId),
                 eq(repoPackages.format, input.format),
                 eq(repoPackages.fileName, input.fileName),
-                ...(
-                    input.aptPackageName
-                        ? [eq(repoPackages.packageName, input.aptPackageName)]
-                        : []
-                ),
-                ...(
-                    input.rpmArch
-                        ? [eq(repoPackages.repoArch, input.rpmArch)]
-                        : []
-                ),
+                sql`exists (select 1 from ${channelRepoMemberships} m
+                    where m.repo_package_id = ${repoPackages.id})`,
+                ...(input.aptPackageName
+                    ? [eq(repoPackages.packageName, input.aptPackageName)]
+                    : []),
+                ...(input.rpmArch ? [eq(repoPackages.repoArch, input.rpmArch)] : []),
                 sql`(${repoPackages.state} = 'verified' OR (${repoPackages.state} = 'retired' AND (${repoPackages.deleteAfterAt} IS NULL OR ${repoPackages.deleteAfterAt} > now())))`,
             ),
         )

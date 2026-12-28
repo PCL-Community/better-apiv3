@@ -31,8 +31,9 @@ describe("review fixes unit tests", () => {
 
             const payload = encrypted.slice("enc:v1:".length);
             const [ivPart, tagPart, dataPart] = payload.split(".");
-            const truncatedTag = Buffer.from(tagPart!, "base64url").subarray(0, 8).toString(
-                "base64url");
+            const truncatedTag = Buffer.from(tagPart!, "base64url")
+                .subarray(0, 8)
+                .toString("base64url");
             expect(() => decryptSecret(`enc:v1:${ivPart}.${truncatedTag}.${dataPart}`)).toThrow(
                 /Invalid secret IV or auth tag length/,
             );
@@ -46,7 +47,7 @@ describe("review fixes unit tests", () => {
 
     describe("verifyManifestSignature malformed key safety (L2)", () => {
         it("returns false instead of throwing on malformed SPKI DER or signature", () => {
-            const bytes = Buffer.from("{\"schemaVersion\":1}", "utf8");
+            const bytes = Buffer.from('{"schemaVersion":1}', "utf8");
             expect(
                 verifyManifestSignature({
                     bytes,
@@ -209,10 +210,10 @@ describe("review fixes unit tests", () => {
             const breaking = diffPublicOpenApi(baseDoc, nextDoc);
             expect(breaking).toEqual(
                 expect.arrayContaining([
-                    expect.stringContaining("request enum value \"b\" removed"),
+                    expect.stringContaining('request enum value "b" removed'),
                     expect.stringContaining("request type narrowed"),
                     expect.stringContaining("response type changed"),
-                    expect.stringContaining("new response enum value \"failed\" added"),
+                    expect.stringContaining('new response enum value "failed" added'),
                 ]),
             );
         });

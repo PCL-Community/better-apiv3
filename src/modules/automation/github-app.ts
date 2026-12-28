@@ -27,12 +27,10 @@ export function checkInstallation(
     }
     const { actions, contents } = data.permissions;
     if (
-        data.suspended_at ||
-        (
-            purpose === "build"
-                ? actions !== "write" || !["read", "write"].includes(contents ?? "")
-                : contents !== "write"
-        )
+        data.suspended_at
+        || (purpose === "build"
+            ? actions !== "write" || !["read", "write"].includes(contents ?? "")
+            : contents !== "write")
     ) {
         throw ApiError.forbidden(
             "GITHUB_APP_PERMISSIONS",
@@ -49,7 +47,7 @@ export async function findInstallation(
     purpose: "build" | "release",
 ) {
     const data = installationSchema.parse(
-        await githubRequest(jwt, "/repos/" + repository + "/installation"),
+        await githubRequest(jwt, `/repos/${repository}/installation`),
     );
     return checkInstallation(data, app, purpose);
 }
@@ -67,11 +65,7 @@ export async function mintToken(
             `/app/installations/${id}/access_tokens`,
             "POST",
             {
-                ...(
-                    repositoryId
-                        ? { repository_ids: [repositoryId] }
-                        : {}
-                ),
+                ...(repositoryId ? { repository_ids: [repositoryId] } : {}),
                 permissions,
             },
             signal,
@@ -95,9 +89,7 @@ export async function installation(config: Repository, purpose: "build" | "relea
     const result = await mintToken(
         jwt,
         id,
-        purpose === "build"
-            ? { actions: "write", contents: "read" }
-            : { contents: "write" },
+        purpose === "build" ? { actions: "write", contents: "read" } : { contents: "write" },
         config.repositoryId,
     );
     if (cached.size >= 512) {

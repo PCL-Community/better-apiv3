@@ -25,9 +25,7 @@ const rank: Record<OrgRole, number> = {
 };
 
 export function isOrgRole(value: string): value is OrgRole {
-    return (
-        orgRoleValues as readonly string[]
-    ).includes(value);
+    return (orgRoleValues as readonly string[]).includes(value);
 }
 
 export function roleRank(role: OrgRole): number {

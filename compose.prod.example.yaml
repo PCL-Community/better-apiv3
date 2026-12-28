@@ -1,164 +1,170 @@
 # Production reference deployment stack for better-apiv3.
 # Copy to compose.prod.yaml and supply secrets via your secret manager or .env.prod.
 services:
-  web:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: better-apiv3-web:latest
-    restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,noexec,nosuid,nodev
-    volumes:
-      - webscratch:/var/tmp/apiv3
-      - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    ports:
-      - "127.0.0.1:3000:3000"
-    env_file:
-      - .env.prod
-    environment:
-      NODE_ENV: production
-      TMPDIR: /var/tmp/apiv3
-      AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
-      PORT: "3000"
-      HOSTNAME: "0.0.0.0"
-      DB_POOL_MAX: "20"
-      DB_STATEMENT_TIMEOUT_MS: "15000"
-      RATE_LIMIT_ENABLED: "true"
-      S3_CONDITIONAL_WRITE: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_started
-    deploy:
-      resources:
-        limits:
-          cpus: "2.0"
-          memory: 1536M
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/v3/ready').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 25s
+    web:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        image: better-apiv3-web:latest
+        restart: unless-stopped
+        read_only: true
+        tmpfs:
+            - /tmp:size=64m,noexec,nosuid,nodev
+        volumes:
+            - webscratch:/var/tmp/apiv3
+            - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
+        security_opt:
+            - no-new-privileges:true
+        cap_drop:
+            - ALL
+        ports:
+            - "127.0.0.1:3000:3000"
+        env_file:
+            - .env.prod
+        environment:
+            NODE_ENV: production
+            TMPDIR: /var/tmp/apiv3
+            AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
+            PORT: "3000"
+            HOSTNAME: "0.0.0.0"
+            DB_POOL_MAX: "20"
+            DB_STATEMENT_TIMEOUT_MS: "15000"
+            RATE_LIMIT_ENABLED: "true"
+            S3_CONDITIONAL_WRITE: "true"
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+            seaweedfs:
+                condition: service_started
+        deploy:
+            resources:
+                limits:
+                    cpus: "2.0"
+                    memory: 1536M
+        healthcheck:
+            test:
+                [
+                    "CMD",
+                    "node",
+                    "-e",
+                    "fetch('http://127.0.0.1:3000/v3/ready?scope=deployment').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+                ]
+            interval: 15s
+            timeout: 5s
+            retries: 5
+            start_period: 25s
 
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile.worker
-    image: better-apiv3-worker:latest
-    restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,noexec,nosuid,nodev
-    volumes:
-      - workerscratch:/var/tmp/apiv3
-      - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
-      - ${APIV3_RELEASE_DIR:?Set APIV3_RELEASE_DIR}:/run/credentials/release:ro,Z
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    ports:
-      - "127.0.0.1:9101:9101"
-    env_file:
-      - .env.prod
-    environment:
-      NODE_ENV: production
-      TMPDIR: /var/tmp/apiv3
-      AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
-      DB_POOL_MAX: "10"
-      DB_STATEMENT_TIMEOUT_MS: "30000"
-      WORKER_METRICS_PORT: "9101"
-      S3_CONDITIONAL_WRITE: "true"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_started
-    deploy:
-      resources:
-        limits:
-          cpus: "2.0"
-          memory: 3072M
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:9101/readyz').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+    worker:
+        build:
+            context: .
+            dockerfile: Dockerfile.worker
+        image: better-apiv3-worker:latest
+        restart: unless-stopped
+        read_only: true
+        tmpfs:
+            - /tmp:size=64m,noexec,nosuid,nodev
+        volumes:
+            - workerscratch:/var/tmp/apiv3
+            - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
+            - ${APIV3_RELEASE_DIR:?Set APIV3_RELEASE_DIR}:/run/credentials/release:ro,Z
+        security_opt:
+            - no-new-privileges:true
+        cap_drop:
+            - ALL
+        ports:
+            - "127.0.0.1:9101:9101"
+        env_file:
+            - .env.prod
+        environment:
+            NODE_ENV: production
+            TMPDIR: /var/tmp/apiv3
+            AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
+            DB_POOL_MAX: "10"
+            DB_STATEMENT_TIMEOUT_MS: "30000"
+            WORKER_METRICS_PORT: "9101"
+            S3_CONDITIONAL_WRITE: "true"
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+            seaweedfs:
+                condition: service_started
+        deploy:
+            resources:
+                limits:
+                    cpus: "2.0"
+                    memory: 3072M
+        healthcheck:
+            test:
+                [
+                    "CMD",
+                    "node",
+                    "-e",
+                    "fetch('http://127.0.0.1:9101/readyz').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+                ]
+            interval: 15s
+            timeout: 5s
+            retries: 5
+            start_period: 20s
 
-  postgres:
-    image: docker.io/library/postgres:18-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-apiv3_migrator}
-      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-better_apiv3}
-    volumes:
-      - pgdata:/var/lib/postgresql
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-apiv3_migrator} -d ${POSTGRES_DB:-better_apiv3}" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+    postgres:
+        image: docker.io/library/postgres:18-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: ${POSTGRES_ADMIN_USER:-apiv3_migrator}
+            POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
+            POSTGRES_DB: ${POSTGRES_DB:-better_apiv3}
+        volumes:
+            - pgdata:/var/lib/postgresql
+        healthcheck:
+            test:
+                [
+                    "CMD-SHELL",
+                    "pg_isready -U ${POSTGRES_ADMIN_USER:-apiv3_migrator} -d
+                    ${POSTGRES_DB:-better_apiv3}",
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 10
 
-  redis:
-    image: docker.io/library/redis:8-alpine
-    restart: unless-stopped
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-    command:
-      [
-        "sh",
-        "-c",
-        "printf 'requirepass %s\\n' \"$REDIS_PASSWORD\" | redis-server - --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction",
-      ]
-    volumes:
-      - redisdata:/data
-    healthcheck:
-      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
-      interval: 10s
-      timeout: 3s
-      retries: 10
+    redis:
+        image: docker.io/library/redis:8-alpine
+        restart: unless-stopped
+        environment:
+            REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+            REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+        command:
+            [
+                "sh",
+                "-c",
+                "printf 'requirepass %s\\n' \"$REDIS_PASSWORD\" | redis-server - --appendonly yes
+                --maxmemory 512mb --maxmemory-policy noeviction",
+            ]
+        volumes:
+            - redisdata:/data
+        healthcheck:
+            test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+            interval: 10s
+            timeout: 3s
+            retries: 10
 
-  seaweedfs:
-    image: docker.io/chrislusf/seaweedfs:4.56
-    restart: unless-stopped
-    command: [ "mini", "-dir=/data" ]
-    environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
-      S3_BUCKET: ${S3_BUCKET:-updates-prod}
-    volumes:
-      - seaweeddata:/data
+    seaweedfs:
+        image: docker.io/chrislusf/seaweedfs:4.56
+        restart: unless-stopped
+        command: ["mini", "-dir=/data"]
+        environment:
+            AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
+            AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
+            S3_BUCKET: ${S3_BUCKET:-updates-prod}
+        volumes:
+            - seaweeddata:/data
 
 volumes:
-  webscratch:
-  workerscratch:
-  pgdata:
-  redisdata:
-  seaweeddata:
+    webscratch:
+    workerscratch:
+    pgdata:
+    redisdata:
+    seaweeddata:

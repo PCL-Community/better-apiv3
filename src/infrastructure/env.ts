@@ -7,29 +7,17 @@ if (process.env.NODE_ENV !== "production") {
 
 const optionalString = () =>
     z.preprocess(
-        (value) => (
-            typeof value === "string" && value.trim() === ""
-                ? undefined
-                : value
-        ),
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
         z.string().min(1).optional(),
     );
 
 const optionalBoolean = () =>
     z.preprocess(
-        (value) => (
-            typeof value === "string" && value.trim() === ""
-                ? undefined
-                : value
-        ),
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
         z
             .enum(["true", "false"])
             .optional()
-            .transform((value) => (
-                value === undefined
-                    ? undefined
-                    : value === "true"
-            )),
+            .transform((value) => (value === undefined ? undefined : value === "true")),
     );
 
 const envSchema = z.object({
@@ -54,8 +42,16 @@ const envSchema = z.object({
     S3_FORCE_PATH_STYLE: optionalBoolean(),
     S3_CONDITIONAL_WRITE: optionalBoolean().transform((value) => value ?? false),
 
-    UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(2 * 1024 * 1024 * 1024),
-    PROJECT_MAX_STORAGE_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024 * 1024),
+    UPLOAD_MAX_BYTES: z.coerce
+        .number()
+        .int()
+        .positive()
+        .default(2 * 1024 * 1024 * 1024),
+    PROJECT_MAX_STORAGE_BYTES: z.coerce
+        .number()
+        .int()
+        .positive()
+        .default(20 * 1024 * 1024 * 1024),
 
     WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
     WORKER_METRICS_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
@@ -70,15 +66,15 @@ const envSchema = z.object({
     MANIFEST_EXPIRY_DAYS: z.coerce.number().int().positive().max(365).default(30),
 
     MIRROR_CREDENTIAL_KEY: z.preprocess(
-        (value) => (
-            typeof value === "string" && value.trim() === ""
-                ? undefined
-                : value
-        ),
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
         z.string().min(32).optional(),
     ),
     MIRROR_VERIFY_READBACK: optionalBoolean().transform((value) => value ?? true),
-    MIRROR_READBACK_MAX_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
+    MIRROR_READBACK_MAX_BYTES: z.coerce
+        .number()
+        .int()
+        .positive()
+        .default(64 * 1024 * 1024),
     MIRROR_MAX_RETRIES: z.coerce.number().int().positive().max(20).default(5),
 
     RATE_LIMIT_ENABLED: optionalBoolean(),
@@ -88,11 +84,7 @@ const envSchema = z.object({
     SSE_MAX_USER_CONNECTIONS: z.coerce.number().int().positive().default(5),
     PUBLIC_CACHE_STALE_GRACE_SECONDS: z.coerce.number().int().min(0).max(3_600).default(300),
     INTERNAL_METRICS_TOKEN: z.preprocess(
-        (value) => (
-            typeof value === "string" && value.trim() === ""
-                ? undefined
-                : value
-        ),
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
         z.string().min(16).optional(),
     ),
 
@@ -100,11 +92,7 @@ const envSchema = z.object({
     GITHUB_CLIENT_ID: z.string().min(1),
     GITHUB_CLIENT_SECRET: z.string().min(1),
     BOOTSTRAP_OWNER_GITHUB_ID: z.preprocess(
-        (value) => (
-            typeof value === "string" && value.trim() === ""
-                ? undefined
-                : value
-        ),
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
         z.string().regex(/^\d+$/, "must be a numeric GitHub ID").optional(),
     ),
     LOGIN_ALLOWED_GITHUB_IDS: optionalString(),

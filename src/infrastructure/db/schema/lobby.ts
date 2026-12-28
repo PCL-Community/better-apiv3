@@ -52,8 +52,11 @@ export const lobbyServices = pgTable(
             sql`${table.slug}
             ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`,
         ),
-        check("lobby_services_stale_positive", sql`${table.staleAfterSeconds}
-        > 0`),
+        check(
+            "lobby_services_stale_positive",
+            sql`${table.staleAfterSeconds}
+        > 0`,
+        ),
     ],
 );
 
@@ -68,8 +71,10 @@ export const serviceCredentials = pgTable(
         tokenPrefix: text("token_prefix").notNull(),
         allowedActions: text("allowed_actions")
             .array()
-            .default(sql`ARRAY
-            ['heartbeat']::text[]`)
+            .default(
+                sql`ARRAY
+            ['heartbeat']::text[]`,
+            )
             .notNull(),
         expiresAt: timestampColumn("expires_at"),
         revokedAt: timestampColumn("revoked_at"),

@@ -9,9 +9,7 @@ export const ABSOLUTE_SESSION_MS = 12 * 60 * 60 * 1000;
 
 export function isSessionAbsoluteExpired(session: { createdAt: Date | string }): boolean {
     const createdAt =
-        session.createdAt instanceof Date
-            ? session.createdAt
-            : new Date(session.createdAt);
+        session.createdAt instanceof Date ? session.createdAt : new Date(session.createdAt);
     return Date.now() - createdAt.getTime() > ABSOLUTE_SESSION_MS;
 }
 

@@ -20,11 +20,11 @@
 3. Restore object versions referenced by the database at `T`. Check for Nightly builds, retired
    packages and repository snapshots that the worker may have pruned since `T`.
 4. Run the consistency verification tool before opening public traffic.
-   ```bash
-   bun run verify:consistency
-   ```
-   Check the restored channel heads, release indexes, artifacts, Sparkle feeds and repository
-   snapshots. Compare channel sequences against both signing ledgers before resuming publication.
-   Follow the [renewal runbook](manifest-renewal.md) for expired heads.
+    ```bash
+    bun run verify:consistency
+    ```
+    Check the restored channel heads, release indexes, artifacts, Sparkle feeds and repository
+    snapshots. Compare channel sequences against both signing ledgers before resuming publication.
+    Follow the [renewal runbook](manifest-renewal.md) for expired heads.
 5. Start `worker` and `web`, verify `/v3/ready` and `/readyz`, and flush/warm Redis caches as
    needed.

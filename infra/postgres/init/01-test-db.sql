@@ -1,1 +1,2 @@
-CREATE DATABASE better_apiv3_test OWNER app;
+CREATE
+DATABASE better_apiv3_test OWNER app;

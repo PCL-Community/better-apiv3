@@ -71,27 +71,21 @@ async function check(id: string, run: () => void | Promise<void>) {
         await run();
     } catch (error) {
         issues++;
-        console.error(`  [${id}] ${error instanceof Error
-            ? error.message
-            : String(error)}`);
+        console.error(`  [${id}] ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 
 function expectObject(key: string, size: number, hash: string) {
     const saved = objects.get(key);
     assert(
-        !saved || (
-                   saved.size === size && saved.sha256 === hash
-               ),
+        !saved || (saved.size === size && saved.sha256 === hash),
         `Conflicting sizes or SHA-256 digests for ${key}`,
     );
     objects.set(key, { size, sha256: hash });
 }
 
 async function checkObjects() {
-    console.log(`Checking ${objects.size} S3 objects by ${full
-        ? "size and SHA-256"
-        : "size"}...`);
+    console.log(`Checking ${objects.size} S3 objects by ${full ? "size and SHA-256" : "size"}...`);
     for (const [key, expected] of objects) {
         await check(key, async () => {
             if (!full) {
@@ -106,13 +100,15 @@ async function checkObjects() {
             const hash = createHash("sha256");
             const stream = await readObjectStream({ key });
             let size = 0;
-            await stream.pipeTo(new WritableStream({
-                write(chunk) {
-                    size += chunk.byteLength;
-                    assert(size <= expected.size, "Object larger than expected");
-                    hash.update(chunk);
-                },
-            }));
+            await stream.pipeTo(
+                new WritableStream({
+                    write(chunk) {
+                        size += chunk.byteLength;
+                        assert(size <= expected.size, "Object larger than expected");
+                        hash.update(chunk);
+                    },
+                }),
+            );
             assert(size === expected.size, `Size mismatch: DB=${expected.size}, S3=${size}`);
             assert(hash.digest("hex") === expected.sha256, "SHA-256 mismatch");
         });
@@ -139,23 +135,25 @@ function checkHead(config: AutomationChannel, plan: AutomationPlan, scope: Scope
     const { issuedAt, expiresAt, sequence, operation, ...binding } = JSON.parse(bytes);
     const approval = parseApproval(plan.approval);
     assert(plan.indexBytes && plan.indexSha, "Missing index");
-    assert(isDeepStrictEqual(binding, {
-        ...scope,
-        epoch: settings.epoch,
-        policyVersion: settings.policyVersion,
-        releaseId: plan.id,
-        authorizationSha256: sha256(plan.approval),
-        index: { sha256: plan.indexSha, bytes: Buffer.byteLength(plan.indexBytes) },
-    }), "Head does not match the channel policy, release, approval or index");
     assert(
-        approval.epoch === settings.epoch && approval.policyVersion === settings.policyVersion &&
-        approval.commit === config.lastCommit,
+        isDeepStrictEqual(binding, {
+            ...scope,
+            epoch: settings.epoch,
+            policyVersion: settings.policyVersion,
+            releaseId: plan.id,
+            authorizationSha256: sha256(plan.approval),
+            index: { sha256: plan.indexSha, bytes: Buffer.byteLength(plan.indexBytes) },
+        }),
+        "Head does not match the channel policy, release, approval or index",
+    );
+    assert(
+        approval.epoch === settings.epoch
+            && approval.policyVersion === settings.policyVersion
+            && approval.commit === config.lastCommit,
         "Channel policy or commit differs from the published approval",
     );
     assert(
-        config.paused
-            ? operation === "pause"
-            : operation === "publish" || operation === "renew",
+        config.paused ? operation === "pause" : operation === "publish" || operation === "renew",
         "Head operation does not match the channel state",
     );
     assert(
@@ -190,14 +188,24 @@ function checkIndex(
     );
     const { repositoryId, commit, version, versionCode, changes } = approval;
     const { targets, files: entries, ...header } = JSON.parse(plan.indexBytes);
-    assert(isDeepStrictEqual(header, {
-        ...scope, releaseId: plan.id, repositoryId, commit, version, versionCode, changes,
-    }), "Index does not match the approved release");
+    assert(
+        isDeepStrictEqual(header, {
+            ...scope,
+            releaseId: plan.id,
+            repositoryId,
+            commit,
+            version,
+            versionCode,
+            changes,
+        }),
+        "Index does not match the approved release",
+    );
     assert(Array.isArray(entries) && entries.length === files.length, "Index file count mismatch");
     const required = new Set(approval.targets.map(targetKey));
     assert(
-        Array.isArray(targets) && targets.length === required.size && products.length
-        === required.size,
+        Array.isArray(targets)
+            && targets.length === required.size
+            && products.length === required.size,
         "Approved target, index and artifact counts differ",
     );
     for (const file of files) {
@@ -212,11 +220,8 @@ function checkIndex(
         assert(
             isDeepStrictEqual(
                 entry,
-            info.publish && info.name.endsWith(".dmg")
-                ? { ...info, url: entry.url }
-                : info,
-            ) &&
-            file.objectKey === `automation/${scope.projectId}/${info.sha256}/${info.name}`,
+                info.publish && info.name.endsWith(".dmg") ? { ...info, url: entry.url } : info,
+            ) && file.objectKey === `automation/${scope.projectId}/${info.sha256}/${info.name}`,
             `File metadata differs from index or object key for ${file.name}`,
         );
         if (!target) {
@@ -225,26 +230,30 @@ function checkIndex(
         assert(required.delete(targetKey(target)), `Unexpected target for ${file.name}`);
         const artifact = products.find((item) => item.targetId === file.targetId);
         assert(
-            artifact?.fileName === info.name && artifact.projectId === scope.projectId &&
-            artifact.organizationId === scope.orgId && artifact.objectKey === file.objectKey &&
-            artifact.sha256 === info.sha256 && artifact.size === info.bytes &&
-            artifact.format === target.format,
+            artifact?.fileName === info.name
+                && artifact.projectId === scope.projectId
+                && artifact.organizationId === scope.orgId
+                && artifact.objectKey === file.objectKey
+                && artifact.sha256 === info.sha256
+                && artifact.size === info.bytes
+                && artifact.format === target.format,
             `Missing or inconsistent artifact for ${file.name}`,
         );
         const indexed = targets.find((item) => item.name === file.name);
         assert(
-            indexed && targetKey(indexed) === targetKey(target) && indexed.format === target.format
-            &&
-            indexed.sha256 === info.sha256 && indexed.bytes === info.bytes &&
-            indexed.url.startsWith("https://") && indexed.url.endsWith(`/${file.objectKey}`),
+            indexed
+                && targetKey(indexed) === targetKey(target)
+                && indexed.format === target.format
+                && indexed.sha256 === info.sha256
+                && indexed.bytes === info.bytes
+                && indexed.url.startsWith("https://")
+                && indexed.url.endsWith(`/${file.objectKey}`),
             `Index target differs from file ${file.name}`,
         );
         for (const patch of indexed.patches ?? []) {
             assert(
-                patch.targetSha256 === indexed.sha256 && isDeepStrictEqual(
-                                       patches.get(patch.name),
-                                       patch,
-                                   ),
+                patch.targetSha256 === indexed.sha256
+                    && isDeepStrictEqual(patches.get(patch.name), patch),
                 "Delta does not match its published target",
             );
             patches.delete(patch.name);
@@ -264,36 +273,38 @@ const patchSchema = z.strictObject({
 });
 
 async function checkAutomation(db: Reader) {
-    const configs = await db.select({
-        config: automationChannels,
-        scope: {
-            orgId: channels.organizationId,
-            projectId: channels.projectId,
-            project: projects.slug,
-            channelId: channels.id,
-            channel: channels.slug,
-        },
-    }).from(automationChannels)
+    const configs = await db
+        .select({
+            config: automationChannels,
+            scope: {
+                orgId: channels.organizationId,
+                projectId: channels.projectId,
+                project: projects.slug,
+                channelId: channels.id,
+                channel: channels.slug,
+            },
+        })
+        .from(automationChannels)
         .innerJoin(channels, eq(channels.id, automationChannels.channelId))
         .innerJoin(projects, eq(projects.id, channels.projectId));
-    const published = await db.select({ plan: automationPlans, release: releases })
+    const published = await db
+        .select({ plan: automationPlans, release: releases })
         .from(automationPlans)
         .innerJoin(releases, eq(releases.id, automationPlans.id))
         .where(or(isNotNull(automationPlans.publishedAt), eq(automationPlans.state, "published")));
-    const plansByChannel = Map.groupBy(
-        published,
-        ({ plan }) => plan.channelId,
-    );
-    const files = await db.select({
-        name: automationFiles.name,
-        planId: automationFiles.planId,
-        metadata: automationFiles.metadata,
-        derived: automationFiles.derived,
-        objectKey: automationFiles.objectKey,
-        size: automationFiles.size,
-        targetId: automationFiles.targetId,
-        target: projectTargets,
-    }).from(automationFiles)
+    const plansByChannel = Map.groupBy(published, ({ plan }) => plan.channelId);
+    const files = await db
+        .select({
+            name: automationFiles.name,
+            planId: automationFiles.planId,
+            metadata: automationFiles.metadata,
+            derived: automationFiles.derived,
+            objectKey: automationFiles.objectKey,
+            size: automationFiles.size,
+            targetId: automationFiles.targetId,
+            target: projectTargets,
+        })
+        .from(automationFiles)
         .leftJoin(projectTargets, eq(projectTargets.id, automationFiles.targetId));
     const products = await db.select().from(artifacts);
     const filesByPlan = new Map<string, FileRow[]>();
@@ -303,10 +314,11 @@ async function checkAutomation(db: Reader) {
             if (file.derived) {
                 const patch = patchSchema.parse(JSON.parse(file.metadata));
                 assert(
-                    patch.size === file.size && patch.name === file.name &&
-                    patch.name === `${patch.baseSha256}_${patch.targetSha256}.patch` &&
-                    patch.urls[0]!.endsWith(`/${file.objectKey}`) &&
-                    file.objectKey.endsWith(`/${patch.sha256}/${file.name}`),
+                    patch.size === file.size
+                        && patch.name === file.name
+                        && patch.name === `${patch.baseSha256}_${patch.targetSha256}.patch`
+                        && patch.urls[0]!.endsWith(`/${file.objectKey}`)
+                        && file.objectKey.endsWith(`/${patch.sha256}/${file.name}`),
                     "Invalid delta metadata",
                 );
                 expectObject(file.objectKey, patch.size, patch.sha256);
@@ -320,9 +332,10 @@ async function checkAutomation(db: Reader) {
             expectObject(file.objectKey, file.size, meta.sha256);
             if (meta.target || file.targetId) {
                 assert(
-                    meta.target && file.target?.delivery === "direct" &&
-                    targetKey(file.target) === targetKey(meta.target) &&
-                    file.objectKey.startsWith(`automation/${file.target.projectId}/`),
+                    meta.target
+                        && file.target?.delivery === "direct"
+                        && targetKey(file.target) === targetKey(meta.target)
+                        && file.objectKey.startsWith(`automation/${file.target.projectId}/`),
                     "File target differs from the registered project target",
                 );
             }
@@ -351,18 +364,18 @@ async function checkAutomation(db: Reader) {
             await check(`index ${plan.id}`, () => {
                 const approval = parseApproval(plan.approval);
                 assert(
-                    plan.publishedAt && approval.id === plan.id && release.state === "ready" &&
-                    approval.version === release.version && approval.versionCode
-                    === release.versionCode &&
-                    release.versionCommit === (
-                        approval.mode === "scheduled"
-                            ? approval.commit
-                            : null
-                    ) &&
-                    release.projectId === scope.projectId && release.organizationId === scope.orgId
-                    &&
-                    Object.entries(scope)
-                        .every(([key, value]) => approval[key as keyof Scope] === value),
+                    plan.publishedAt
+                        && approval.id === plan.id
+                        && release.state === "ready"
+                        && approval.version === release.version
+                        && approval.versionCode === release.versionCode
+                        && release.versionCommit
+                            === (approval.mode === "scheduled" ? approval.commit : null)
+                        && release.projectId === scope.projectId
+                        && release.organizationId === scope.orgId
+                        && Object.entries(scope).every(
+                            ([key, value]) => approval[key as keyof Scope] === value,
+                        ),
                     "Approval does not match the release or channel",
                 );
                 checkIndex(
@@ -377,9 +390,8 @@ async function checkAutomation(db: Reader) {
         }
     }
     for (const item of products) {
-        await check(
-            `artifact ${item.id}`,
-            () => expectObject(item.objectKey, item.size, item.sha256),
+        await check(`artifact ${item.id}`, () =>
+            expectObject(item.objectKey, item.size, item.sha256),
         );
     }
 }
@@ -391,12 +403,14 @@ const sparklePolicy = z.object({
 });
 
 async function checkSparkle(db: Reader) {
-    const rows = await db.select({
-        pointer: channelSparklePointers,
-        publication: sparklePublications,
-        projectId: channels.projectId,
-        target: projectTargets,
-    }).from(channelSparklePointers)
+    const rows = await db
+        .select({
+            pointer: channelSparklePointers,
+            publication: sparklePublications,
+            projectId: channels.projectId,
+            target: projectTargets,
+        })
+        .from(channelSparklePointers)
         .innerJoin(channels, eq(channels.id, channelSparklePointers.channelId))
         .innerJoin(projectTargets, eq(projectTargets.id, channelSparklePointers.targetId))
         .leftJoin(
@@ -407,11 +421,14 @@ async function checkSparkle(db: Reader) {
     for (const { pointer, publication, projectId, target } of rows) {
         await check(`sparkle ${pointer.publicationId}`, async () => {
             assert(
-                publication?.state === "verified" && publication.publishedAt &&
-                publication.channelId === pointer.channelId && publication.projectId === projectId
-                &&
-                publication.targetId === target.id && target.projectId === projectId &&
-                target.platform === "macos" && target.delivery === "direct",
+                publication?.state === "verified"
+                    && publication.publishedAt
+                    && publication.channelId === pointer.channelId
+                    && publication.projectId === projectId
+                    && publication.targetId === target.id
+                    && target.projectId === projectId
+                    && target.platform === "macos"
+                    && target.delivery === "direct",
                 "Pointer does not match a verified, published appcast for this target",
             );
             assert(
@@ -422,39 +439,45 @@ async function checkSparkle(db: Reader) {
             assert(sha256(bytes) === publication.sha256, "Sparkle XML SHA-256 mismatch");
 
             const policy = sparklePolicy.parse(publication.signaturePolicySnapshot);
-            const signatures = await db.select({
-                scheme: sparkleSignatures.scheme,
-                keyId: sparkleSignatures.keyId,
-                signatureBase64: sparkleSignatures.signatureBase64,
-                publicKeyDer: signingKeys.publicKeyDer,
-                state: signingKeys.state,
-            }).from(sparkleSignatures)
-                .innerJoin(signingKeys, and(
-                    eq(signingKeys.projectId, sparkleSignatures.projectId),
-                    eq(signingKeys.usage, "sparkle_feed"),
-                    eq(signingKeys.scheme, sparkleSignatures.scheme),
-                    eq(signingKeys.keyId, sparkleSignatures.keyId),
-                ))
-                .where(and(
-                    eq(sparkleSignatures.publicationId, publication.id),
-                    eq(sparkleSignatures.projectId, projectId),
-                ));
+            const signatures = await db
+                .select({
+                    scheme: sparkleSignatures.scheme,
+                    keyId: sparkleSignatures.keyId,
+                    signatureBase64: sparkleSignatures.signatureBase64,
+                    publicKeyDer: signingKeys.publicKeyDer,
+                    state: signingKeys.state,
+                })
+                .from(sparkleSignatures)
+                .innerJoin(
+                    signingKeys,
+                    and(
+                        eq(signingKeys.projectId, sparkleSignatures.projectId),
+                        eq(signingKeys.usage, "sparkle_feed"),
+                        eq(signingKeys.scheme, sparkleSignatures.scheme),
+                        eq(signingKeys.keyId, sparkleSignatures.keyId),
+                    ),
+                )
+                .where(
+                    and(
+                        eq(sparkleSignatures.publicationId, publication.id),
+                        eq(sparkleSignatures.projectId, projectId),
+                    ),
+                );
             for (const scheme of MANIFEST_SCHEMES) {
                 const required = policy.required.find((entry) => entry.scheme === scheme);
-                const sig = signatures.find((s) => s.scheme === scheme && s.keyId
-                                                   === required?.keyId);
+                const sig = signatures.find(
+                    (s) => s.scheme === scheme && s.keyId === required?.keyId,
+                );
                 assert(sig && sig.state !== "revoked", `Missing or revoked ${scheme} signature`);
                 assert(
-                    parseSigningPublicKey(sig.publicKeyDer, scheme).keyId === sig.keyId &&
-                    verifyManifestSignature({ ...sig, scheme, bytes, domain: "sparkle" }),
+                    parseSigningPublicKey(sig.publicKeyDer, scheme).keyId === sig.keyId
+                        && verifyManifestSignature({ ...sig, scheme, bytes, domain: "sparkle" }),
                     `Invalid ${scheme} signature`,
                 );
                 const key = sparkleSignatureKey({
                     projectId,
                     sha256: publication.sha256,
-                    suffix: scheme === "ml-dsa-87"
-                        ? "mldsa"
-                        : "rsa",
+                    suffix: scheme === "ml-dsa-87" ? "mldsa" : "rsa",
                 });
                 const stored = await readObjectBytes({ key });
                 assert(
@@ -467,25 +490,26 @@ async function checkSparkle(db: Reader) {
 }
 
 async function checkRepositories(db: Reader) {
-    const rows = await db.select({
-        pointer: channelRepoPointers,
-        publication: repoPublications,
-        projectId: channels.projectId,
-        channel: channels.slug,
-    }).from(channelRepoPointers)
+    const rows = await db
+        .select({
+            pointer: channelRepoPointers,
+            publication: repoPublications,
+            projectId: channels.projectId,
+            channel: channels.slug,
+        })
+        .from(channelRepoPointers)
         .innerJoin(channels, eq(channels.id, channelRepoPointers.channelId))
         .leftJoin(repoPublications, eq(repoPublications.id, channelRepoPointers.publicationId));
     console.log(`Checking ${rows.length} repository snapshots...`);
     for (const { pointer, publication, projectId, channel } of rows) {
         await check(`repo ${pointer.publicationId}`, async () => {
             assert(
-                publication?.state === "verified" && publication.publishedAt &&
-                publication.channelId === pointer.channelId && publication.projectId === projectId
-                &&
-                publication.format === pointer.format &&
-                (
-                    publication.repoArch ?? "__all__"
-                ) === pointer.repoArchKey,
+                publication?.state === "verified"
+                    && publication.publishedAt
+                    && publication.channelId === pointer.channelId
+                    && publication.projectId === projectId
+                    && publication.format === pointer.format
+                    && (publication.repoArch ?? "__all__") === pointer.repoArchKey,
                 "Pointer does not match a verified, published repository snapshot",
             );
             assert(
@@ -494,23 +518,25 @@ async function checkRepositories(db: Reader) {
             );
             assert(publication.signingKeyId, "Snapshot is missing the signing key ID");
             const apt = pointer.format === "apt";
-            const [key] = await db.select().from(signingKeys).where(and(
-                eq(signingKeys.projectId, projectId),
-                eq(
-                    signingKeys.usage,
-                    apt
-                        ? "apt_repo"
-                        : "rpm_repo",
-                ),
-                eq(signingKeys.keyId, publication.signingKeyId),
-            ));
+            const [key] = await db
+                .select()
+                .from(signingKeys)
+                .where(
+                    and(
+                        eq(signingKeys.projectId, projectId),
+                        eq(signingKeys.usage, apt ? "apt_repo" : "rpm_repo"),
+                        eq(signingKeys.keyId, publication.signingKeyId),
+                    ),
+                );
             assert(key && key.state !== "revoked", "Missing or revoked repository signing key");
             assert(
                 inspectOpenPgpPublicKey(key.publicKeyDer).fingerprint === key.keyId,
                 "Repository key fingerprint mismatch",
             );
             const certificates = [{ keyId: key.keyId, binaryBase64: key.publicKeyDer }];
-            const files = await db.select().from(repoPublicationFiles)
+            const files = await db
+                .select()
+                .from(repoPublicationFiles)
                 .where(eq(repoPublicationFiles.publicationId, publication.id));
             const remaining = new Map(files.map((file) => [file.logicalPath, file]));
 
@@ -529,16 +555,17 @@ async function checkRepositories(db: Reader) {
                 return bytes;
             }
 
-            const path = apt
-                ? `dists/${channel}/Release`
-                : "repodata/repomd.xml";
+            const path = apt ? `dists/${channel}/Release` : "repodata/repomd.xml";
             const dataBytes = await readEntry(path, publication.unsignedEntryKey);
             assert(sha256(dataBytes) === publication.unsignedEntrySha256, "Entry digest mismatch");
-            const signatureBytes = await readEntry(`${path}${apt
-                ? ".gpg"
-                : ".asc"}`, publication.detachedSigKey);
+            const signatureBytes = await readEntry(
+                `${path}${apt ? ".gpg" : ".asc"}`,
+                publication.detachedSigKey,
+            );
             const signature = await verifyDetachedOpenPgpSignature({
-                dataBytes, signatureBytes, certificates,
+                dataBytes,
+                signatureBytes,
+                certificates,
             });
             assert(signature.valid, signature.reason ?? "Invalid detached signature");
             if (apt) {
@@ -547,7 +574,9 @@ async function checkRepositories(db: Reader) {
                     publication.signedEntryKey,
                 );
                 const signed = await verifyClearsignedInRelease({
-                    inReleaseBytes, expectedReleaseBytes: dataBytes, certificates,
+                    inReleaseBytes,
+                    expectedReleaseBytes: dataBytes,
+                    certificates,
                 });
                 assert(signed.valid, signed.reason ?? "Invalid InRelease signature");
             } else {
@@ -562,18 +591,26 @@ async function checkRepositories(db: Reader) {
         });
     }
 
-    const packages = await db.select({
-        id: repoPackages.id,
-        objectKey: repoPackages.objectKey,
-        size: repoPackages.verifiedSize,
-        sha256: repoPackages.verifiedSha256,
-    }).from(repoPackages).where(or(
-        eq(repoPackages.state, "verified"),
-        and(
-            eq(repoPackages.state, "retired"),
-            or(isNull(repoPackages.deleteAfterAt), gt(repoPackages.deleteAfterAt, new Date())),
-        ),
-    ));
+    const packages = await db
+        .select({
+            id: repoPackages.id,
+            objectKey: repoPackages.objectKey,
+            size: repoPackages.verifiedSize,
+            sha256: repoPackages.verifiedSha256,
+        })
+        .from(repoPackages)
+        .where(
+            or(
+                eq(repoPackages.state, "verified"),
+                and(
+                    eq(repoPackages.state, "retired"),
+                    or(
+                        isNull(repoPackages.deleteAfterAt),
+                        gt(repoPackages.deleteAfterAt, new Date()),
+                    ),
+                ),
+            ),
+        );
     for (const pkg of packages) {
         await check(`package ${pkg.id}`, () => {
             assert(pkg.objectKey && pkg.size && pkg.sha256, "Missing package object metadata");
@@ -584,10 +621,10 @@ async function checkRepositories(db: Reader) {
 
 async function main() {
     const db = getDb();
-    await db.transaction(
-        checkAutomation,
-        { isolationLevel: "repeatable read", accessMode: "read only" },
-    );
+    await db.transaction(checkAutomation, {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+    });
     await checkSparkle(db);
     await checkRepositories(db);
     await checkObjects();

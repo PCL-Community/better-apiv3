@@ -11,7 +11,5 @@ export function isRepoPackage(format: string): boolean {
 }
 
 export function supportsPackageRepo(platform: Platform, arch: Arch): boolean {
-    return platform === "linux" && (
-        arch === "x64" || arch === "arm64"
-    );
+    return platform === "linux" && (arch === "x64" || arch === "arm64");
 }

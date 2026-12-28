@@ -28,29 +28,23 @@ import { join } from "node:path";
 import { JobError } from "../lib/errors";
 import { downloadWebStreamToFile } from "../lib/streams";
 
-export async function processBuildRepoSnapshot(
-    context: {
-        organizationId: string;
-        projectId: string;
-        payload: Record<string, unknown>;
-        packageIds: string[];
-        publicationId: string;
-    },
-): Promise<Record<string, unknown>> {
+export async function processBuildRepoSnapshot(context: {
+    organizationId: string;
+    projectId: string;
+    payload: Record<string, unknown>;
+    packageIds: string[];
+    publicationId: string;
+}): Promise<Record<string, unknown>> {
     const payload = context.payload;
     const channelId = String(payload.channelId ?? "");
-    const format = payload.format === "apt" || payload.format === "rpm"
-        ? payload.format
-        : null;
+    const format = payload.format === "apt" || payload.format === "rpm" ? payload.format : null;
     const repoArch =
-        payload.repoArch === "x86_64" || payload.repoArch === "aarch64"
-            ? payload.repoArch
-            : null;
+        payload.repoArch === "x86_64" || payload.repoArch === "aarch64" ? payload.repoArch : null;
     const source =
-        payload.source === "release" ||
-        payload.source === "withdrawal" ||
-        payload.source === "renewal" ||
-        payload.source === "rebuild"
+        payload.source === "release"
+        || payload.source === "withdrawal"
+        || payload.source === "renewal"
+        || payload.source === "rebuild"
             ? payload.source
             : "rebuild";
 
@@ -64,9 +58,7 @@ export async function processBuildRepoSnapshot(
         throw new JobError("JOB_PAYLOAD_INVALID", "RPM 快照必须指定 repoArch", false);
     }
 
-    const repoArchKey = format === "apt"
-        ? "__all__"
-        : repoArch!;
+    const repoArchKey = format === "apt" ? "__all__" : repoArch!;
     const advisoryKey = `repo-build:${channelId}:${format}:${repoArchKey}`;
     const pgClient = await getPool().connect();
     const startedAt = Date.now();
@@ -105,19 +97,22 @@ export async function processBuildRepoSnapshot(
             throw new JobError("REPO_NOT_CONFIGURED", "软件仓库配置未启用", false);
         }
 
-        const memberRows = await db.select({ pkg: repoPackages }).from(repoPackages).where(and(
-            inArray(repoPackages.id, context.packageIds),
-            eq(repoPackages.projectId, context.projectId),
-            eq(repoPackages.format, format),
-            eq(repoPackages.state, "verified"),
-            repoArch
-                ? eq(repoPackages.repoArch, repoArch)
-                : undefined,
-        ));
-        if ((
-                !memberRows.length && source !== "withdrawal" && source !== "renewal"
-            )
-            || memberRows.length !== context.packageIds.length) {
+        const memberRows = await db
+            .select({ pkg: repoPackages })
+            .from(repoPackages)
+            .where(
+                and(
+                    inArray(repoPackages.id, context.packageIds),
+                    eq(repoPackages.projectId, context.projectId),
+                    eq(repoPackages.format, format),
+                    eq(repoPackages.state, "verified"),
+                    repoArch ? eq(repoPackages.repoArch, repoArch) : undefined,
+                ),
+            );
+        if (
+            (!memberRows.length && source !== "withdrawal" && source !== "renewal")
+            || memberRows.length !== context.packageIds.length
+        ) {
             throw new JobError("REPO_PACKAGE_CHANGED", "发布所需的软件包已变更", false);
         }
         const publicationId = context.publicationId;
@@ -135,7 +130,9 @@ export async function processBuildRepoSnapshot(
                 const sha512 =
                     typeof control.sha512 === "string" && control.sha512.length === 128
                         ? control.sha512
-                        : createHash("sha512").update(pkg.verifiedSha256 ?? "").digest("hex");
+                        : createHash("sha512")
+                              .update(pkg.verifiedSha256 ?? "")
+                              .digest("hex");
                 return {
                     packageName: pkg.packageName ?? pkg.fileName,
                     packageVersion: pkg.packageVersion ?? "0.0.0",
@@ -219,9 +216,7 @@ export async function processBuildRepoSnapshot(
                 key: objectKey,
                 body: file.content,
                 contentType: file.contentType,
-                cacheControl: file.isImmutable
-                    ? "public, max-age=31536000, immutable"
-                    : "no-cache",
+                cacheControl: file.isImmutable ? "public, max-age=31536000, immutable" : "no-cache",
             });
             if (file.logicalPath === unsignedLogicalPath) {
                 unsignedEntryKey = objectKey;
@@ -271,9 +266,7 @@ export async function processBuildRepoSnapshot(
                         ${repoArchKey}`,
                     ),
                 );
-            const nextSequence = (
-                                     maxSeqRow?.value ?? 0
-                                 ) + 1;
+            const nextSequence = (maxSeqRow?.value ?? 0) + 1;
 
             const [inserted] = await tx
                 .insert(repoPublications)
@@ -298,17 +291,15 @@ export async function processBuildRepoSnapshot(
             }
             if (uploadedEntries.length > 0) {
                 await tx.insert(repoPublicationFiles).values(
-                    uploadedEntries.map((entry) => (
-                        {
-                            publicationId,
-                            logicalPath: entry.logicalPath,
-                            objectKey: entry.objectKey,
-                            sha256: entry.sha256,
-                            size: entry.size,
-                            contentType: entry.contentType,
-                            isImmutable: entry.isImmutable,
-                        }
-                    )),
+                    uploadedEntries.map((entry) => ({
+                        publicationId,
+                        logicalPath: entry.logicalPath,
+                        objectKey: entry.objectKey,
+                        sha256: entry.sha256,
+                        size: entry.size,
+                        contentType: entry.contentType,
+                        isImmutable: entry.isImmutable,
+                    })),
                 );
             }
             await recordAudit(tx, {
@@ -331,12 +322,7 @@ export async function processBuildRepoSnapshot(
             return inserted;
         });
 
-        getMetrics().repoBuildDurationSeconds.observe(
-            (
-                Date.now() - startedAt
-            ) / 1000,
-            { format },
-        );
+        getMetrics().repoBuildDurationSeconds.observe((Date.now() - startedAt) / 1000, { format });
 
         return {
             publicationId: publication.id,
@@ -347,13 +333,15 @@ export async function processBuildRepoSnapshot(
             unsignedEntrySha256: publication.unsignedEntrySha256,
         };
     } finally {
-        const unlocked = locked && await pgClient
-            .query<{ released: boolean }>(
-                "SELECT pg_advisory_unlock(hashtext($1)) AS released",
-                [advisoryKey],
-            )
-            .then(result => result.rows[0]?.released)
-            .catch(() => false);
+        const unlocked =
+            locked
+            && (await pgClient
+                .query<{ released: boolean }>(
+                    "SELECT pg_advisory_unlock(hashtext($1)) AS released",
+                    [advisoryKey],
+                )
+                .then((result) => result.rows[0]?.released)
+                .catch(() => false));
         pgClient.release(!unlocked);
     }
 }

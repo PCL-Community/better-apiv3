@@ -5,6 +5,7 @@ import {
     channelRepoPointers,
     channels,
     channelSparklePointers,
+    distributionJobs,
     jobs,
     organizations,
     projects,
@@ -19,6 +20,7 @@ import { getMetrics } from "@/infrastructure/metrics";
 import { deleteObject, getStorageBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { recordAuditSafe } from "@/modules/audit/service";
 import { renewDistributions } from "@/modules/automation/distribution-worker";
+import { servingConfig } from "@/modules/automation/service";
 import { retryDueMirrorStates, sampleVerifyMirrorStates } from "@/modules/mirrors/sync";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { cleanupNightlies } from "./cleanup-nightly";
@@ -32,8 +34,7 @@ export async function scanChannelHeadExpiries() {
             organization: organizations.slug,
             project: projects.slug,
             channel: channels.slug,
-            payload: sql<string>`${automationChannels.signedHead}->>'payload'`,
-            renewHours: sql<number>`(${automationChannels.settings}->>'renewHours')::int`,
+            config: automationChannels,
         })
         .from(automationChannels)
         .innerJoin(channels, eq(automationChannels.channelId, channels.id))
@@ -47,14 +48,13 @@ export async function scanChannelHeadExpiries() {
 
     const logger = getLogger();
     const now = Date.now();
-    for (const { payload, renewHours, ...labels } of rows) {
-        const windowSeconds = renewHours * 3600;
+    for (const { config, ...labels } of rows) {
+        const payload = config.signedHead!.payload;
+        const windowSeconds = servingConfig(config).settings.renewHours * 3600;
         metrics.channelHeadRenewalWindowSeconds.set(windowSeconds, labels);
         try {
             const { expiresAt } = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
-            const secondsRemaining = Math.floor((
-                                                    Date.parse(expiresAt) - now
-                                                ) / 1000);
+            const secondsRemaining = Math.floor((Date.parse(expiresAt) - now) / 1000);
             if (!Number.isFinite(secondsRemaining)) {
                 throw new Error("Invalid channel head expiry");
             }
@@ -87,8 +87,10 @@ export async function updateJobQueueMetrics(): Promise<void> {
             count: sql<number>`count(*)::int`,
         })
         .from(jobs)
-        .where(sql`${jobs.state}
-        IN ('queued', 'running')`)
+        .where(
+            sql`${jobs.state}
+        IN ('queued', 'running')`,
+        )
         .groupBy(jobs.state, jobs.kind);
 
     metrics.jobsQueueDepth.clear();
@@ -136,9 +138,7 @@ export async function scanSparkleExpiries(): Promise<{
     let criticalCount = 0;
 
     for (const row of rows) {
-        const secondsRemaining = Math.floor((
-                                                row.expiresAt.getTime() - nowMs
-                                            ) / 1000);
+        const secondsRemaining = Math.floor((row.expiresAt.getTime() - nowMs) / 1000);
         const targetLabel = `${row.platform}-${row.arch}-${row.packageFormat}`;
         metrics.sparkleSecondsUntilExpiry.set(secondsRemaining, {
             project: row.projectSlug,
@@ -212,9 +212,7 @@ export async function scanRepoExpiries(): Promise<{
         if (!row.validUntil) {
             continue;
         }
-        const secondsRemaining = Math.floor((
-                                                row.validUntil.getTime() - nowMs
-                                            ) / 1000);
+        const secondsRemaining = Math.floor((row.validUntil.getTime() - nowMs) / 1000);
         metrics.repoSecondsUntilExpiry.set(secondsRemaining, {
             project: row.projectSlug,
             channel: row.channelSlug,
@@ -302,8 +300,10 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
             try {
                 await deleteObject({ bucket, key: pkg.objectKey });
             } catch (error) {
-                getLogger()
-                    .warn({ err: error, packageId: pkg.id }, "failed to prune retired package");
+                getLogger().warn(
+                    { err: error, packageId: pkg.id },
+                    "failed to prune retired package",
+                );
                 continue;
             }
         }
@@ -322,6 +322,19 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
         packagesCleaned += 1;
     }
 
+    await db
+        .update(repoPublications)
+        .set({ state: "rejected", deleteAfterAt: now })
+        .where(
+            and(
+                isNull(repoPublications.publishedAt),
+                inArray(repoPublications.state, ["awaiting_signature", "verified"]),
+                inArray(repoPublications.source, ["renewal", "withdrawal"]),
+                sql`not exists (select 1 from ${distributionJobs} d
+            join ${automationChannels} c on c.current_id = d.plan_id
+            where d.pending_publication_id = ${repoPublications.id})`,
+            ),
+        );
     const expiredSnapshots = await db
         .select()
         .from(repoPublications)
@@ -352,8 +365,10 @@ export async function cleanupRetiredRepoObjects(limit = 50): Promise<{
                 await deleteObject({ bucket, key: file.objectKey });
             }
         } catch (error) {
-            getLogger()
-                .warn({ err: error, publicationId: pub.id }, "failed to prune repo snapshot");
+            getLogger().warn(
+                { err: error, publicationId: pub.id },
+                "failed to prune repo snapshot",
+            );
             continue;
         }
         await db.delete(repoPublications).where(eq(repoPublications.id, pub.id));

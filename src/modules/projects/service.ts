@@ -2,6 +2,8 @@ import { bumpNamespaceVersion } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import { isForeignKeyViolation, isUniqueViolation } from "@/infrastructure/db/errors";
 import {
+    announcements,
+    announcementTranslations,
     automationChannels,
     automationPlans,
     buildProfiles,
@@ -84,7 +86,7 @@ function toChannelDto(channel: typeof channels.$inferSelect): ChannelDto {
 
 function validateLocaleConfig(defaultLocale: string, supportedLocales: readonly string[]) {
     const normalizedDefault = normalizeProjectLocale(defaultLocale);
-    const normalizedSupported = supportedLocales.map(locale => {
+    const normalizedSupported = supportedLocales.map((locale) => {
         const code = normalizeProjectLocale(locale);
         if (!code) {
             throw ApiError.badRequest("INVALID_LOCALE_CONFIG", "语言代码格式不正确");
@@ -171,9 +173,12 @@ export async function createProject(
             }
 
             await tx.insert(channels).values(
-                channelInputs.map(({ slug, name }) => (
-                    { organizationId, projectId: project.id, slug, name }
-                )),
+                channelInputs.map(({ slug, name }) => ({
+                    organizationId,
+                    projectId: project.id,
+                    slug,
+                    name,
+                })),
             );
 
             await recordAudit(tx, {
@@ -219,21 +224,17 @@ export async function updateProject(
     input: UpdateProjectInput,
     requestId: string | null,
 ): Promise<ProjectDto> {
-    const changesLocales = input.defaultLocale !== undefined || input.supportedLocales
-                           !== undefined;
+    const changesLocales =
+        input.defaultLocale !== undefined || input.supportedLocales !== undefined;
     const db = getDb();
     const updated = await db.transaction(async (tx) => {
         const { project } = await requireProjectRole(
             userId,
             organizationId,
             projectId,
-            changesLocales
-                ? "maintainer"
-                : "editor",
+            changesLocales ? "maintainer" : "editor",
             tx,
-            changesLocales
-                ? "update"
-                : undefined,
+            changesLocales ? "update" : undefined,
         );
         const patch: Partial<typeof projects.$inferInsert> = { updatedAt: new Date() };
         if (input.name !== undefined) {
@@ -245,15 +246,36 @@ export async function updateProject(
                 input.supportedLocales ?? project.supportedLocales,
             );
             const removed = project.supportedLocales.filter(
-                locale => !localeConfig.supportedLocales.includes(locale),
+                (locale) => !localeConfig.supportedLocales.includes(locale),
             );
             const inUse = await findLocaleInUse(tx, projectId, removed);
             if (inUse) {
-                throw ApiError.conflict("LOCALE_IN_USE", `语言 ${inUse} 仍有公告翻译，不能直接移除`);
+                throw ApiError.conflict(
+                    "LOCALE_IN_USE",
+                    `语言 ${inUse} 仍有公告翻译，不能直接移除`,
+                );
             }
             if (project.defaultLocale !== localeConfig.defaultLocale) {
                 await preserveLegacyNotes(tx, projectId, project.defaultLocale);
                 await syncDefaultNotes(tx, projectId, localeConfig.defaultLocale);
+                await tx
+                    .update(announcements)
+                    .set({
+                        sourceVersion: sql`${announcements.sourceVersion} + 1`,
+                        rowVersion: sql`${announcements.rowVersion} + 1`,
+                    })
+                    .where(eq(announcements.projectId, projectId));
+                await tx
+                    .update(announcementTranslations)
+                    .set({ sourceVersion: announcements.sourceVersion })
+                    .from(announcements)
+                    .where(
+                        and(
+                            eq(announcements.projectId, projectId),
+                            eq(announcementTranslations.announcementId, announcements.id),
+                            eq(announcementTranslations.locale, localeConfig.defaultLocale),
+                        ),
+                    );
             }
             patch.defaultLocale = localeConfig.defaultLocale;
             patch.supportedLocales = localeConfig.supportedLocales;
@@ -290,7 +312,9 @@ export async function updateProject(
     });
 
     if (changesLocales) {
-        const [org] = await db.select({ slug: organizations.slug }).from(organizations)
+        const [org] = await db
+            .select({ slug: organizations.slug })
+            .from(organizations)
             .where(eq(organizations.id, organizationId));
         if (org) {
             await bumpNamespaceVersion(
@@ -413,11 +437,13 @@ export async function updateProjectTarget(
 }
 
 export async function targetChannels(projectId: string, db: Database = getDb()) {
-    return db.select({
-        id: channels.id,
-        name: channels.name,
-        targetIds: sql<string[]>`${automationChannels.settings}->'targetIds'`,
-    }).from(channels)
+    return db
+        .select({
+            id: channels.id,
+            name: channels.name,
+            targetIds: sql<string[]>`${automationChannels.settings}->'targetIds'`,
+        })
+        .from(channels)
         .innerJoin(automationChannels, eq(automationChannels.channelId, channels.id))
         .where(eq(channels.projectId, projectId))
         .orderBy(channels.name);
@@ -435,11 +461,14 @@ export async function deleteProjectTarget(
         await db.transaction(async (tx) => {
             await requireProjectRole(userId, organizationId, projectId, "editor", tx, "update");
             const usage = await targetChannels(projectId, tx);
-            const [source] = await tx.select({ profile: buildProfiles.profile })
+            const [source] = await tx
+                .select({ profile: buildProfiles.profile })
                 .from(buildProfiles)
                 .where(eq(buildProfiles.projectId, projectId));
-            if (source?.profile.targetIds.includes(targetId)
-                || usage.some(channel => channel.targetIds.includes(targetId))) {
+            if (
+                source?.profile.targetIds.includes(targetId)
+                || usage.some((channel) => channel.targetIds.includes(targetId))
+            ) {
                 throw ApiError.conflict(
                     "TARGET_IN_USE",
                     "请先从仓库构建描述和频道设置中移除此目标并重新导入",
@@ -447,10 +476,9 @@ export async function deleteProjectTarget(
             }
             const [deleted] = await tx
                 .delete(projectTargets)
-                .where(and(
-                    eq(projectTargets.projectId, projectId),
-                    eq(projectTargets.id, targetId),
-                ))
+                .where(
+                    and(eq(projectTargets.projectId, projectId), eq(projectTargets.id, targetId)),
+                )
                 .returning({ id: projectTargets.id, packageFormat: projectTargets.packageFormat });
 
             if (!deleted) {
@@ -601,6 +629,7 @@ export async function deleteProjectChannel(
             const [channel] = await tx
                 .select({
                     configured: automationChannels.channelId,
+                    slug: channels.slug,
                     planId: automationPlans.id,
                     draftId: releaseDrafts.id,
                 })
@@ -629,6 +658,22 @@ export async function deleteProjectChannel(
             }
             if (channel.planId) {
                 throw ApiError.conflict("CHANNEL_DEPLOYED", "频道已有发布任务，不能删除");
+            }
+            const [referenced] = await tx
+                .select({ id: announcements.id })
+                .from(announcements)
+                .where(
+                    and(
+                        eq(announcements.projectId, projectId),
+                        sql`${channel.slug} = ANY(${announcements.scopeChannels})`,
+                    ),
+                )
+                .limit(1);
+            if (referenced) {
+                throw ApiError.conflict(
+                    "CHANNEL_HAS_ANNOUNCEMENTS",
+                    "请先调整引用此频道的公告范围",
+                );
             }
             const remaining = await tx
                 .select({ id: channels.id })

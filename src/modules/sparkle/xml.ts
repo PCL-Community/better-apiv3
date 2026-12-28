@@ -5,19 +5,17 @@ import { z } from "zod";
 const httpsUrlSchema = z.url().refine((value) => value.startsWith("https://"), {
     message: "必须使用 HTTPS URL",
 });
-const publicPageUrlSchema = z.url().refine(
-    (value) =>
-        value.startsWith("https://") ||
-        (
-            process.env.NODE_ENV !== "production" &&
-            (
-                value.startsWith("http://localhost") || value.startsWith("http://127.0.0.1")
-            )
-        ),
-    {
-        message: "必须使用 HTTPS URL",
-    },
-);
+const publicPageUrlSchema = z
+    .url()
+    .refine(
+        (value) =>
+            value.startsWith("https://")
+            || (process.env.NODE_ENV !== "production"
+                && (value.startsWith("http://localhost") || value.startsWith("http://127.0.0.1"))),
+        {
+            message: "必须使用 HTTPS URL",
+        },
+    );
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 const macosVersionSchema = z.string().regex(/^\d+\.\d+(?:\.\d+)?$/);
 
@@ -53,25 +51,31 @@ export const BuildSparkleReleaseAppcastInputSchema = z.object({
     installationType: SparkleInstallationTypeSchema,
     criticalUpdate: z.boolean(),
     phasedRolloutIntervalSeconds: z.number().int().positive().nullable(),
-    appleTeamId: z.string().regex(/^[A-Z0-9]{10}$/).nullable(),
+    appleTeamId: z
+        .string()
+        .regex(/^[A-Z0-9]{10}$/)
+        .nullable(),
     notesMode: SparkleNotesModeSchema,
     inlineNotesMarkdown: z.string(),
     externalNotesLinks: z.array(SparkleExternalNoteLinkSchema),
     enclosureUrl: httpsUrlSchema,
     enclosureSize: z.number().int().positive(),
     enclosureSha256: sha256Schema,
-    edSignature: z.base64()
+    edSignature: z
+        .base64()
         .length(88)
         .refine((value) => Buffer.from(value, "base64").length === 64)
         .optional(),
     includeMirrorsExtension: z.boolean(),
     mirrors: z.array(SparkleMirrorItemSchema),
-    requiredKeys: z.array(
-        z.object({
-            scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
-            keyId: sha256Schema,
-        }),
-    ).min(2),
+    requiredKeys: z
+        .array(
+            z.object({
+                scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
+                keyId: sha256Schema,
+            }),
+        )
+        .min(2),
     publishedAt: z.date(),
     expiresAt: z.date(),
 });
@@ -85,12 +89,14 @@ export const BuildSparklePauseAppcastInputSchema = z.object({
     deploymentId: z.uuid(),
     deploymentSequence: z.number().int().positive(),
     publicationSequence: z.number().int().positive(),
-    requiredKeys: z.array(
-        z.object({
-            scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
-            keyId: sha256Schema,
-        }),
-    ).min(2),
+    requiredKeys: z
+        .array(
+            z.object({
+                scheme: z.enum(["ml-dsa-87", "rsa-4096"]),
+                keyId: sha256Schema,
+            }),
+        )
+        .min(2),
     publishedAt: z.date(),
     expiresAt: z.date(),
 });
@@ -185,8 +191,10 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
         `    <description>${escapeXml(parsed.feedDescription)}</description>`,
         `    <language>${escapeXml(parsed.feedLanguage)}</language>`,
         `    <apiv3:publication kind="release" bundleIdentifier="${escapeXml(parsed.bundleIdentifier)}" deploymentId="${escapeXml(
-            parsed.deploymentId)}" deploymentSequence="${parsed.deploymentSequence}" publicationSequence="${parsed.publicationSequence}" publishedAt="${escapeXml(
-            parsed.publishedAt.toISOString())}" expiresAt="${escapeXml(parsed.expiresAt.toISOString())}" />`,
+            parsed.deploymentId,
+        )}" deploymentSequence="${parsed.deploymentSequence}" publicationSequence="${parsed.publicationSequence}" publishedAt="${escapeXml(
+            parsed.publishedAt.toISOString(),
+        )}" expiresAt="${escapeXml(parsed.expiresAt.toISOString())}" />`,
         ...renderSignaturePolicyElements(sortedKeys),
         `    <item>`,
         `      <title>${escapeXml(parsed.releaseVersion)}</title>`,
@@ -221,7 +229,8 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
         for (const noteLink of sortedNotesLinks) {
             lines.push(
                 `      <sparkle:releaseNotesLink xml:lang="${escapeXml(noteLink.locale)}">${escapeXml(
-                    noteLink.url)}</sparkle:releaseNotesLink>`,
+                    noteLink.url,
+                )}</sparkle:releaseNotesLink>`,
             );
         }
     } else {
@@ -265,9 +274,7 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
         signaturePolicy: {
             scope: "sparkle_feed",
             domain: "apiv3-sparkle-v1",
-            required: sortedKeys.map((key) => (
-                { scheme: key.scheme, keyId: key.keyId }
-            )),
+            required: sortedKeys.map((key) => ({ scheme: key.scheme, keyId: key.keyId })),
         },
     };
 }
@@ -295,8 +302,10 @@ export function buildSparklePauseAppcastXml(input: BuildSparklePauseAppcastInput
         `    <description>${escapeXml(parsed.feedDescription)}</description>`,
         `    <language>${escapeXml(parsed.feedLanguage)}</language>`,
         `    <apiv3:publication kind="pause" bundleIdentifier="${escapeXml(parsed.bundleIdentifier)}" deploymentId="${escapeXml(
-            parsed.deploymentId)}" deploymentSequence="${parsed.deploymentSequence}" publicationSequence="${parsed.publicationSequence}" publishedAt="${escapeXml(
-            parsed.publishedAt.toISOString())}" expiresAt="${escapeXml(parsed.expiresAt.toISOString())}" />`,
+            parsed.deploymentId,
+        )}" deploymentSequence="${parsed.deploymentSequence}" publicationSequence="${parsed.publicationSequence}" publishedAt="${escapeXml(
+            parsed.publishedAt.toISOString(),
+        )}" expiresAt="${escapeXml(parsed.expiresAt.toISOString())}" />`,
         ...renderSignaturePolicyElements(sortedKeys),
         `  </channel>`,
         `</rss>`,
@@ -311,9 +320,7 @@ export function buildSparklePauseAppcastXml(input: BuildSparklePauseAppcastInput
         signaturePolicy: {
             scope: "sparkle_feed",
             domain: "apiv3-sparkle-v1",
-            required: sortedKeys.map((key) => (
-                { scheme: key.scheme, keyId: key.keyId }
-            )),
+            required: sortedKeys.map((key) => ({ scheme: key.scheme, keyId: key.keyId })),
         },
     };
 }

@@ -40,18 +40,24 @@ export const announcements = pgTable(
         pinned: boolean("pinned").default(false).notNull(),
         scopeChannels: text("scope_channels")
             .array()
-            .default(sql`ARRAY
-            []::text[]`)
+            .default(
+                sql`ARRAY
+            []::text[]`,
+            )
             .notNull(),
         scopePlatforms: text("scope_platforms")
             .array()
-            .default(sql`ARRAY
-            []::text[]`)
+            .default(
+                sql`ARRAY
+            []::text[]`,
+            )
             .notNull(),
         scopePackages: text("scope_packages")
             .array()
-            .default(sql`ARRAY
-            []::text[]`)
+            .default(
+                sql`ARRAY
+            []::text[]`,
+            )
             .notNull(),
         sourceVersion: integer("source_version").default(1).notNull(),
         rowVersion: integer("row_version").default(1).notNull(),
@@ -73,10 +79,16 @@ export const announcements = pgTable(
             foreignColumns: [projects.organizationId, projects.id],
             name: "announcements_project_fk",
         }).onDelete("cascade"),
-        check("announcements_source_version_positive", sql`${table.sourceVersion}
-        > 0`),
-        check("announcements_row_version_positive", sql`${table.rowVersion}
-        > 0`),
+        check(
+            "announcements_source_version_positive",
+            sql`${table.sourceVersion}
+        > 0`,
+        ),
+        check(
+            "announcements_row_version_positive",
+            sql`${table.rowVersion}
+        > 0`,
+        ),
         check(
             "announcements_time_window",
             sql`${table.startsAt}

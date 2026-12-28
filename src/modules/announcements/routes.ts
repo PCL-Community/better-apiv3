@@ -1,5 +1,5 @@
 import type { AppEnv } from "@/infrastructure/http/middleware";
-import { errorResponses } from "@/infrastructure/http/schemas";
+import { errorResponses, problemContent } from "@/infrastructure/http/schemas";
 import { renderMarkdown } from "@/lib/markdown";
 import { ProjectParamsSchema } from "@/modules/projects/schemas";
 import { requireProjectRole } from "@/modules/projects/service";
@@ -120,6 +120,7 @@ const publishRoute = createRoute({
             description: "已发布的公告",
             content: { "application/json": { schema: AnnouncementDetailSchema } },
         },
+        422: { description: "缺少项目默认语言的公告译文", content: problemContent },
         ...errorResponses,
     },
 });
@@ -149,7 +150,10 @@ const deleteRoute = createRoute({
     tags,
     operationId: "deleteProjectAnnouncement",
     summary: "删除公告草稿",
-    request: { params: AnnouncementParamsSchema },
+    request: {
+        params: AnnouncementParamsSchema,
+        query: z.object({ rowVersion: z.coerce.number().int().positive() }),
+    },
     responses: {
         204: { description: "已删除" },
         ...errorResponses,
@@ -337,6 +341,7 @@ export function createAnnouncementRoutes() {
             orgId,
             projectId,
             announcementId,
+            c.req.valid("query").rowVersion,
             c.get("requestId") ?? null,
         );
         return c.body(null, 204);

@@ -17,11 +17,7 @@ function ipv4ToUint32(ip: string): number | null {
         if (value < 0 || value > 255) {
             return null;
         }
-        result = (
-                     (
-                         result << 8
-                     ) | value
-                 ) >>> 0;
+        result = ((result << 8) | value) >>> 0;
     }
     return result;
 }
@@ -31,12 +27,8 @@ function isBlockedIpv4(ip: string): boolean {
     if (value === null) {
         return true;
     }
-    const first = (
-                      value >>> 24
-                  ) & 0xff;
-    const second = (
-                       value >>> 16
-                   ) & 0xff;
+    const first = (value >>> 24) & 0xff;
+    const second = (value >>> 16) & 0xff;
     // 0.0.0.0/8 (this host / unspecified)
     if (first === 0) {
         return true;
@@ -65,23 +57,15 @@ function isBlockedIpv4(ip: string): boolean {
     if (first === 192 && second === 168) {
         return true;
     }
-    if (first === 192 && second === 0 && (
-        (
-            (
-                value >>> 8
-            ) & 0xff
-        ) === 0 || (
-            (
-                value >>> 8
-            ) & 0xff
-        ) === 2
-    )) {
+    if (
+        first === 192
+        && second === 0
+        && (((value >>> 8) & 0xff) === 0 || ((value >>> 8) & 0xff) === 2)
+    ) {
         return true;
     }
     // 198.18.0.0/15 (benchmarking), 198.51.100.0/24
-    if (first === 198 && (
-        second === 18 || second === 19
-    )) {
+    if (first === 198 && (second === 18 || second === 19)) {
         return true;
     }
     // 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved / broadcast)
@@ -90,30 +74,20 @@ function isBlockedIpv4(ip: string): boolean {
 
 function parseIpv6Segments(ip: string): number[] | null {
     const zoneIndex = ip.indexOf("%");
-    const clean = zoneIndex >= 0
-        ? ip.slice(0, zoneIndex)
-        : ip;
+    const clean = zoneIndex >= 0 ? ip.slice(0, zoneIndex) : ip;
     const lower = clean.toLowerCase();
 
     // Handle embedded IPv4 suffix like ::ffff:127.0.0.1
     const lastColon = lower.lastIndexOf(":");
-    const tail = lastColon >= 0
-        ? lower.slice(lastColon + 1)
-        : "";
+    const tail = lastColon >= 0 ? lower.slice(lastColon + 1) : "";
     let normalized = lower;
     if (tail.includes(".")) {
         const ipv4 = ipv4ToUint32(tail);
         if (ipv4 === null) {
             return null;
         }
-        const hi = (
-            (
-                ipv4 >>> 16
-            ) & 0xffff
-        ).toString(16);
-        const lo = (
-            ipv4 & 0xffff
-        ).toString(16);
+        const hi = ((ipv4 >>> 16) & 0xffff).toString(16);
+        const lo = (ipv4 & 0xffff).toString(16);
         normalized = `${lower.slice(0, lastColon + 1)}${hi}:${lo}`;
     }
 
@@ -121,15 +95,9 @@ function parseIpv6Segments(ip: string): number[] | null {
     if (halves.length > 2) {
         return null;
     }
-    const left = halves[0]
-        ? halves[0].split(":").filter(Boolean)
-        : [];
-    const right = halves.length === 2 && halves[1]
-        ? halves[1].split(":").filter(Boolean)
-        : [];
-    const missing = 8 - (
-        left.length + right.length
-    );
+    const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+    const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+    const missing = 8 - (left.length + right.length);
     if (halves.length === 1 && missing !== 0) {
         return null;
     }
@@ -157,65 +125,53 @@ function isBlockedIpv6(ip: string): boolean {
     }
     // :: (unspecified) and ::1 (loopback)
     const allZeroPrefix =
-        segs[0] === 0 &&
-        segs[1] === 0 &&
-        segs[2] === 0 &&
-        segs[3] === 0 &&
-        segs[4] === 0 &&
-        segs[5] === 0;
-    if (allZeroPrefix && segs[6] === 0 && (
-        segs[7] === 0 || segs[7] === 1
-    )) {
+        segs[0] === 0
+        && segs[1] === 0
+        && segs[2] === 0
+        && segs[3] === 0
+        && segs[4] === 0
+        && segs[5] === 0;
+    if (allZeroPrefix && segs[6] === 0 && (segs[7] === 0 || segs[7] === 1)) {
         return true;
     }
     // ::ffff:0:0/96 IPv4-mapped IPv6
     if (
-        segs[0] === 0 &&
-        segs[1] === 0 &&
-        segs[2] === 0 &&
-        segs[3] === 0 &&
-        segs[4] === 0 &&
-        segs[5] === 0xffff
+        segs[0] === 0
+        && segs[1] === 0
+        && segs[2] === 0
+        && segs[3] === 0
+        && segs[4] === 0
+        && segs[5] === 0xffff
     ) {
-        const ipv4 = `${(
-                            segs[6]! >>> 8
-                        ) & 0xff}.${segs[6]! & 0xff}.${(
-                                                           segs[7]! >>> 8
-                                                       ) & 0xff}.${segs[7]! & 0xff}`;
+        const ipv4 = `${(segs[6]! >>> 8) & 0xff}.${segs[6]! & 0xff}.${
+            (segs[7]! >>> 8) & 0xff
+        }.${segs[7]! & 0xff}`;
         return isBlockedIpv4(ipv4);
     }
     // 64:ff9b::/96 (NAT64 well-known prefix)
     if (
-        segs[0] === 0x0064 &&
-        segs[1] === 0xff9b &&
-        segs[2] === 0 &&
-        segs[3] === 0 &&
-        segs[4] === 0 &&
-        segs[5] === 0
+        segs[0] === 0x0064
+        && segs[1] === 0xff9b
+        && segs[2] === 0
+        && segs[3] === 0
+        && segs[4] === 0
+        && segs[5] === 0
     ) {
-        const ipv4 = `${(
-                            segs[6]! >>> 8
-                        ) & 0xff}.${segs[6]! & 0xff}.${(
-                                                           segs[7]! >>> 8
-                                                       ) & 0xff}.${segs[7]! & 0xff}`;
+        const ipv4 = `${(segs[6]! >>> 8) & 0xff}.${segs[6]! & 0xff}.${
+            (segs[7]! >>> 8) & 0xff
+        }.${segs[7]! & 0xff}`;
         return isBlockedIpv4(ipv4);
     }
     // fc00::/7 (unique local)
-    if ((
-            segs[0]! & 0xfe00
-        ) === 0xfc00) {
+    if ((segs[0]! & 0xfe00) === 0xfc00) {
         return true;
     }
     // fe80::/10 (link-local)
-    if ((
-            segs[0]! & 0xffc0
-        ) === 0xfe80) {
+    if ((segs[0]! & 0xffc0) === 0xfe80) {
         return true;
     }
     // ff00::/8 (multicast)
-    if ((
-            segs[0]! & 0xff00
-        ) === 0xff00) {
+    if ((segs[0]! & 0xff00) === 0xff00) {
         return true;
     }
     return false;
@@ -234,7 +190,11 @@ export function isBlockedIpAddress(rawIp: string): boolean {
 }
 
 function stripBrackets(hostname: string): string {
-    return hostname.replace(/^\[|\]$/g, "").trim().toLowerCase().replace(/\.+$/, "");
+    return hostname
+        .replace(/^\[|]$/g, "")
+        .trim()
+        .toLowerCase()
+        .replace(/\.+$/, "");
 }
 
 export function isBlockedHostnameSyntax(hostname: string): boolean {
@@ -243,11 +203,11 @@ export function isBlockedHostnameSyntax(hostname: string): boolean {
         return true;
     }
     if (
-        host === "localhost" ||
-        host.endsWith(".localhost") ||
-        host.endsWith(".local") ||
-        host.endsWith(".internal") ||
-        host === "metadata.google.internal"
+        host === "localhost"
+        || host.endsWith(".localhost")
+        || host.endsWith(".local")
+        || host.endsWith(".internal")
+        || host === "metadata.google.internal"
     ) {
         return true;
     }
@@ -255,10 +215,7 @@ export function isBlockedHostnameSyntax(hostname: string): boolean {
         return isBlockedIpAddress(host);
     }
     // Block integer/hex/octal obfuscated IPv4 hostnames (e.g. 2130706433, 0x7f000001)
-    if (/^(?:0x[0-9a-f]+|\d+)$/.test(host)) {
-        return true;
-    }
-    return false;
+    return /^(?:0x[0-9a-f]+|\d+)$/.test(host);
 }
 
 export function assertSafeHostnameSyntax(hostname: string): void {

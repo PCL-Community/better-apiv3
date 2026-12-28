@@ -77,9 +77,12 @@ function createAuth() {
                             return;
                         }
 
-                        const accounts = await ctx.context.internalAdapter.findAccounts(session.userId);
-                        const githubAccount = accounts.find((account) => account.providerId
-                                                                         === "github");
+                        const accounts = await ctx.context.internalAdapter.findAccounts(
+                            session.userId,
+                        );
+                        const githubAccount = accounts.find(
+                            (account) => account.providerId === "github",
+                        );
                         const requestId = requestIdFromContext(ctx);
 
                         if (!githubAccount?.accessToken) {
@@ -140,12 +143,13 @@ function createAuth() {
                                     },
                                     requestId,
                                 });
-                                throw new APIError(error.retryable
-                                    ? "SERVICE_UNAVAILABLE"
-                                    : "FORBIDDEN", {
-                                    code: error.code,
-                                    message: error.message,
-                                });
+                                throw new APIError(
+                                    error.retryable ? "SERVICE_UNAVAILABLE" : "FORBIDDEN",
+                                    {
+                                        code: error.code,
+                                        message: error.message,
+                                    },
+                                );
                             }
 
                             getLogger().error({ err: error }, "login eligibility check failed");

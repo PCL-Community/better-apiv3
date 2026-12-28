@@ -1,169 +1,166 @@
 name: CI
 
 on:
-  push:
-    branches: [ "main", "master" ]
-  pull_request:
+    push:
+        branches: ["main", "master"]
+    pull_request:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
 
-    services:
-      redis:
-        image: redis:8-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
-      postgres:
-        image: postgres:18-alpine
+        services:
+            redis:
+                image: redis:8-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s
+                    --health-retries 20
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_USER: app
+                    POSTGRES_PASSWORD: devpassword
+                    POSTGRES_DB: better_apiv3_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U app -d better_apiv3_test" --health-interval 5s
+                    --health-timeout 5s --health-retries 20
+
         env:
-          POSTGRES_USER: app
-          POSTGRES_PASSWORD: devpassword
-          POSTGRES_DB: better_apiv3_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U app -d better_apiv3_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+            APP_ORIGIN: http://localhost:3000
+            BETTER_AUTH_URL: http://localhost:3000
+            BETTER_AUTH_SECRET: ci-only-secret-value-32-bytes-long
+            DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
+            TEST_DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
+            REDIS_URL: redis://127.0.0.1:6379
+            S3_ENDPOINT: http://127.0.0.1:8333
+            S3_REGION: us-east-1
+            S3_BUCKET: updates-test
+            S3_ACCESS_KEY_ID: devaccess
+            S3_SECRET_ACCESS_KEY: devsecret
+            S3_FORCE_PATH_STYLE: "true"
+            S3_PUBLIC_BASE_URL: https://cdn.e2e.test
+            MANIFEST_EXPIRY_DAYS: "30"
+            GITHUB_CLIENT_ID: ci-client-id
+            GITHUB_CLIENT_SECRET: ci-client-secret
+            BOOTSTRAP_OWNER_GITHUB_ID: "116699482"
 
-    env:
-      APP_ORIGIN: http://localhost:3000
-      BETTER_AUTH_URL: http://localhost:3000
-      BETTER_AUTH_SECRET: ci-only-secret-value-32-bytes-long
-      DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
-      TEST_DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
-      REDIS_URL: redis://127.0.0.1:6379
-      S3_ENDPOINT: http://127.0.0.1:8333
-      S3_REGION: us-east-1
-      S3_BUCKET: updates-test
-      S3_ACCESS_KEY_ID: devaccess
-      S3_SECRET_ACCESS_KEY: devsecret
-      S3_FORCE_PATH_STYLE: "true"
-      S3_PUBLIC_BASE_URL: https://cdn.e2e.test
-      MANIFEST_EXPIRY_DAYS: "30"
-      GITHUB_CLIENT_ID: ci-client-id
-      GITHUB_CLIENT_SECRET: ci-client-secret
-      BOOTSTRAP_OWNER_GITHUB_ID: "116699482"
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+            - name: Setup Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 26
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 26
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.5
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+            - name: Start SeaweedFS
+              run: |
+                  docker run -d --name seaweedfs \
+                    -p 8333:8333 \
+                    -e AWS_ACCESS_KEY_ID=devaccess \
+                    -e AWS_SECRET_ACCESS_KEY=devsecret \
+                    -e S3_BUCKET=updates-test \
+                    chrislusf/seaweedfs:4.56 mini -dir=/data
+                  for i in $(seq 1 30); do
+                    code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8333 || true)
+                    if [ "$code" != "000" ]; then exit 0; fi
+                    sleep 1
+                  done
+                  exit 1
 
-      - name: Start SeaweedFS
-        run: |
-          docker run -d --name seaweedfs \
-            -p 8333:8333 \
-            -e AWS_ACCESS_KEY_ID=devaccess \
-            -e AWS_SECRET_ACCESS_KEY=devsecret \
-            -e S3_BUCKET=updates-test \
-            chrislusf/seaweedfs:4.56 mini -dir=/data
-          for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8333 || true)
-            if [ "$code" != "000" ]; then exit 0; fi
-            sleep 1
-          done
-          exit 1
+            - name: Initialize storage
+              run: bun run storage:init
 
-      - name: Initialize storage
-        run: bun run storage:init
+            - name: Typecheck
+              run: bun run typecheck
 
-      - name: Typecheck
-        run: bun run typecheck
+            - name: Lint
+              run: bun run lint
 
-      - name: Lint
-        run: bun run lint
+            - name: Test
+              run: bun run test
 
-      - name: Test
-        run: bun run test
+            - name: Test standalone HSM signer
+              working-directory: signer
+              run: |
+                  cargo build --release --locked
+                  cargo test --locked
+                  node --test tests/signer.test.mjs
 
-      - name: Test standalone HSM signer
-        working-directory: signer
-        run: |
-          cargo build --release --locked
-          cargo test --locked
-          node --test tests/signer.test.mjs
+            - name: Build web
+              run: bun run build
 
-      - name: Build web
-        run: bun run build
+            - name: Build worker
+              run: bun run worker:build
 
-      - name: Build worker
-        run: bun run worker:build
+            - name: Check generated OpenAPI is current
+              run: bun run openapi:check
 
-      - name: Check generated OpenAPI is current
-        run: bun run openapi:check
+            - name: Check public OpenAPI and declared GET replacements
+              if: github.event_name == 'pull_request'
+              env:
+                  BASE_REF: ${{ github.base_ref }}
+              run: |
+                  bun run openapi:compat -- --git-ref "origin/$BASE_REF" --strict \
+                    --replace-get '/v3/{org}/{project}/updates/{channel}' '/v3/{org}/{project}/channels/{channel}/head' \
+                    --replace-get '/v3/{org}/{project}/manifests/{file}' '/v3/{org}/{project}/indexes/{file}' \
+                    --replace-get '/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/SHA256/{sha256}' '/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}' \
+                    --remove-response-field 'GET /v3/{org}/{project} 200.targets[].patchSupported'
 
-      - name: Check public OpenAPI and declared GET replacements
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          bun run openapi:compat -- --git-ref "origin/$BASE_REF" --strict \
-            --replace-get '/v3/{org}/{project}/updates/{channel}' '/v3/{org}/{project}/channels/{channel}/head' \
-            --replace-get '/v3/{org}/{project}/manifests/{file}' '/v3/{org}/{project}/indexes/{file}' \
-            --remove-response-field 'GET /v3/{org}/{project} 200.targets[].patchSupported'
+            - name: Dependency audit (high/critical)
+              run: bun audit --audit-level=high
+              continue-on-error: true
 
-      - name: Dependency audit (high/critical)
-        run: bun audit --audit-level=high
-        continue-on-error: true
+            - name: Install Playwright Chromium
+              run: bunx playwright install --with-deps chromium
 
-      - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+            - name: End-to-end tests
+              run: bun run e2e
 
-      - name: End-to-end tests
-        run: bun run e2e
+    containers:
+        runs-on: ubuntu-latest
+        needs: check
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
 
-  containers:
-    runs-on: ubuntu-latest
-    needs: check
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+            - name: Build web image
+              run: docker build -t better-apiv3-web:ci -f Dockerfile .
 
-      - name: Build web image
-        run: docker build -t better-apiv3-web:ci -f Dockerfile .
+            - name: Build worker image
+              run: docker build -t better-apiv3-worker:ci -f Dockerfile.worker .
 
-      - name: Build worker image
-        run: docker build -t better-apiv3-worker:ci -f Dockerfile.worker .
+            - name: Trivy scan web image
+              uses: aquasecurity/trivy-action@0.35.0
+              with:
+                  image-ref: better-apiv3-web:ci
+                  format: table
+                  exit-code: "0"
+                  severity: HIGH,CRITICAL
 
-      - name: Trivy scan web image
-        uses: aquasecurity/trivy-action@0.35.0
-        with:
-          image-ref: better-apiv3-web:ci
-          format: table
-          exit-code: "0"
-          severity: HIGH,CRITICAL
-
-      - name: Trivy scan worker image
-        uses: aquasecurity/trivy-action@0.35.0
-        with:
-          image-ref: better-apiv3-worker:ci
-          format: table
-          exit-code: "0"
-          severity: HIGH,CRITICAL
+            - name: Trivy scan worker image
+              uses: aquasecurity/trivy-action@0.35.0
+              with:
+                  image-ref: better-apiv3-worker:ci
+                  format: table
+                  exit-code: "0"
+                  severity: HIGH,CRITICAL

@@ -22,13 +22,14 @@ return current
 const globalForRateLimit = globalThis as typeof globalThis & {
     __betterApiv3RateLimits?: Map<string, LocalBucket>;
 };
-const localBuckets = globalForRateLimit.__betterApiv3RateLimits ??= new Map<string, LocalBucket>();
+const localBuckets = (globalForRateLimit.__betterApiv3RateLimits ??= new Map<
+    string,
+    LocalBucket
+>());
 
 function isRateLimitEnabled(): boolean {
     const env = getEnv();
-    return env.RATE_LIMIT_ENABLED !== undefined
-        ? env.RATE_LIMIT_ENABLED
-        : env.NODE_ENV !== "test";
+    return env.RATE_LIMIT_ENABLED === undefined ? env.NODE_ENV !== "test" : env.RATE_LIMIT_ENABLED;
 }
 
 function normalizeIp(raw: string | null | undefined): string | null {
@@ -36,8 +37,8 @@ function normalizeIp(raw: string | null | undefined): string | null {
     return !trimmed || trimmed.length > 64
         ? null
         : /^[0-9a-fA-F:.,]+$/.test(trimmed)
-            ? trimmed
-            : null;
+          ? trimmed
+          : null;
 }
 
 function clientIp(c: Context<AppEnv>): string {
@@ -74,20 +75,11 @@ export async function consumeRateLimit(input: {
     const now = Date.now();
     const windowMs = input.windowSeconds * 1000;
     const windowSlot = Math.floor(now / windowMs);
-    const resetAt = (
-                        windowSlot + 1
-                    ) * windowMs;
-    const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((
-                      resetAt - now
-                  ) / 1000),
-    );
+    const resetAt = (windowSlot + 1) * windowMs;
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
     const redisKey = `rl:${input.bucket}:${input.key}:${windowSlot}`;
 
-    const redis = process.env.NODE_ENV === "test"
-        ? null
-        : getRedis();
+    const redis = process.env.NODE_ENV === "test" ? null : getRedis();
     if (redis) {
         try {
             const count = Number(
@@ -146,9 +138,7 @@ export function rateLimitMiddleware(options: {
             return;
         }
         const limit = options.limit();
-        const key = options.keyExtractor
-            ? options.keyExtractor(c)
-            : clientIp(c);
+        const key = options.keyExtractor ? options.keyExtractor(c) : clientIp(c);
         const result = await consumeRateLimit({
             bucket: options.bucket,
             key,

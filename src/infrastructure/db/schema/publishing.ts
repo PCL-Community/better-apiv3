@@ -137,9 +137,7 @@ export const releaseNotes = pgTable(
             .$onUpdate(() => new Date())
             .notNull(),
     },
-    (table) => [
-        primaryKey({ columns: [table.releaseId, table.locale] }),
-    ],
+    (table) => [primaryKey({ columns: [table.releaseId, table.locale] })],
 );
 
 export type SigningKey = typeof signingKeys.$inferSelect;

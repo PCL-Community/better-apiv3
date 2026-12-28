@@ -11,9 +11,7 @@ function expectInspectionError(fn: () => unknown, code: string) {
         fn();
     } catch (error) {
         expect(error).toBeInstanceOf(PackageInspectionError);
-        expect((
-            error as PackageInspectionError
-        ).code).toBe(code);
+        expect((error as PackageInspectionError).code).toBe(code);
         return;
     }
     throw new Error(`expected PackageInspectionError ${code}`);
@@ -21,14 +19,25 @@ function expectInspectionError(fn: () => unknown, code: string) {
 
 describe("RPM package signatures", () => {
     const key = "AB".repeat(20);
-    const full = "OpenPGP V4 RSA/SHA256 signature, key fingerprint: " + key.toLowerCase() + ": OK";
-    const legacy = "Header V4 RSA/SHA256 Signature, key ID " + key.slice(-8) + ": OK";
+    const full = `OpenPGP V4 RSA/SHA256 signature, key fingerprint: ${key.toLowerCase()}: OK`;
+    const legacy = `Header V4 RSA/SHA256 Signature, key ID ${key.slice(-8)}: OK`;
 
     it("matches full fingerprints and distinguishes legacy digest fields from signatures", () => {
-        expect(rpmSignatureFingerprints("Header " + full + "\nLegacy " + full, [key]))
-            .toEqual([key]);
-        expect(rpmSignatureFingerprints(legacy + "\nMD5 digest: OK\nHeader SHA1 digest: OK", [key]))
-            .toEqual([key]);
+        expect(
+            rpmSignatureFingerprints(
+                `Header ${full}
+Legacy ${full}`,
+                [key],
+            ),
+        ).toEqual([key]);
+        expect(
+            rpmSignatureFingerprints(
+                `${legacy}
+MD5 digest: OK
+Header SHA1 digest: OK`,
+                [key],
+            ),
+        ).toEqual([key]);
     });
 
     it("requires a verified signature and an unambiguous trusted key", () => {
@@ -40,8 +49,11 @@ describe("RPM package signatures", () => {
             () => rpmSignatureFingerprints(full.replace("SHA256", "SHA1"), [key]),
             "RPM_PACKAGE_WEAK_SIGNATURE",
         );
-        const collision = "CD" + key.slice(2);
-        for (const [line, trusted] of [[full, [collision]], [legacy, [key, collision]]] as const) {
+        const collision = `CD${key.slice(2)}`;
+        for (const [line, trusted] of [
+            [full, [collision]],
+            [legacy, [key, collision]],
+        ] as const) {
             expectInspectionError(
                 () => rpmSignatureFingerprints(line, [...trusted]),
                 "RPM_PACKAGE_SIGNATURE_UNTRUSTED",
@@ -65,9 +77,7 @@ describe("deb control parsing", () => {
         expect(fields.Package).toBe("demo");
         expect(fields.Version).toBe("1.2.3");
         expect(fields.Depends).toBe("libc6 (>= 2.31), libssl3");
-        expect(fields.Description).toBe(
-            "short summary\n extended line one\n extended line two",
-        );
+        expect(fields.Description).toBe("short summary\n extended line one\n extended line two");
     });
 
     it("rejects CR, NUL, malformed fields, and orphan continuation lines", () => {
@@ -121,9 +131,10 @@ describe("deb contents listing parsing", () => {
             "REPO_PACKAGE_CONTENTS_INVALID",
         );
         expectInspectionError(
-            () => parseTarListing(
-                "-rw-r--r-- root/root not-a-number 2026-01-01 00:00 ./usr/bin/demo",
-            ),
+            () =>
+                parseTarListing(
+                    "-rw-r--r-- root/root not-a-number 2026-01-01 00:00 ./usr/bin/demo",
+                ),
             "REPO_PACKAGE_CONTENTS_INVALID",
         );
     });

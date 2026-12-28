@@ -44,10 +44,7 @@ the registered OpenPGP certificates. Omit unused destinations.
                         "pinFile": "/run/credentials/feed-rsa"
                     }
                 },
-                "keyIds": [
-                    "<ML-DSA-87 key ID>",
-                    "<RSA-4096 key ID>"
-                ]
+                "keyIds": ["<ML-DSA-87 key ID>", "<RSA-4096 key ID>"]
             }
         }
     }
@@ -65,9 +62,9 @@ Set the workflow's `APIV3_PACKAGE_SIGNER_URL` to the package signer's HTTPS endp
 `/sign-package` and set `SPARKLE_PUBLIC_KEY` to the Base64 encoding of the 32-byte public key. The
 archive signer uses `/usr/bin/unzip` and `/usr/bin/xmllint` to check the bundle and Mach-O
 architecture before signing. Its per-channel `sparkle` policy uses `bundleId`, `publicKey`,
-`command` (the absolute path to `signer/target/release/pkcs11`), `module`, `tokenSerial`,
-`ckaIdHex` and `pinFile`. Enable Sparkle on the channel before the first client build and include
-the feed keys in its root-signed channel authorization.
+`command` (the absolute path to `signer/target/release/pkcs11`), `module`, `tokenSerial`, `ckaIdHex`
+and `pinFile`. Enable Sparkle on the channel before the first client build and include the feed keys
+in its root-signed channel authorization.
 
 Each GnuPG home must be private, contain the corresponding public certificate and have access to a
 noninteractive signing agent or token. GnuPG runs in batch mode without a pinentry prompt. Provision
@@ -92,15 +89,14 @@ The additional APIv3 feed signatures protect the XML itself.
 
 The worker executes the configured file directly without arguments or a shell. Standard input
 contains a single JSON object with `projectId`, `channelId`, `planId`, `publicationId`,
-`destination`,
-`sha256` (lowercase hexadecimal) and `bytes` (Base64 of the exact unsigned index). APT and RPM
-requests include the list of active `fingerprints`. Sparkle requests include `required`, a list of
-objects with `scheme` and `keyId`. The environment contains only PATH, LANG and NODE_ENV. Write only
-the response JSON to stdout. Return a nonzero exit code on failure. The worker times out after 60
-seconds.
+`destination`, `sha256` (lowercase hexadecimal) and `bytes` (Base64 of the exact unsigned index).
+APT and RPM requests include the list of active `fingerprints`. Sparkle requests include `required`,
+a list of objects with `scheme` and `keyId`. The environment contains only PATH, LANG and NODE_ENV.
+Write only the response JSON to stdout. Return a nonzero exit code on failure. The worker times out
+after 60 seconds.
 
 | Destination | Required response                                                                                                               |
-|-------------|---------------------------------------------------------------------------------------------------------------------------------|
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | apt         | `{"inRelease":"<clear-signed Release>","releaseGpg":"<armored detached signature>"}`                                            |
 | rpm         | `{"ascSignature":"<armored detached signature of repomd.xml>"}`                                                                 |
 | sparkle     | `{"signatures":[{"scheme":"ml-dsa-87","keyId":"...","signature":"..."},{"scheme":"rsa-4096","keyId":"...","signature":"..."}]}` |

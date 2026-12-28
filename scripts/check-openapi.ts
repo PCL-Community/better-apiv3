@@ -40,9 +40,7 @@ function firstDifference(left: unknown, right: unknown, path = "$"): string | nu
         const rightObject = right as Record<string, unknown>;
 
         for (const key of Object.keys(leftObject)) {
-            if (!(
-                key in rightObject
-            )) {
+            if (!(key in rightObject)) {
                 return `${path}.${key}: missing in committed file`;
             }
             const difference = firstDifference(leftObject[key], rightObject[key], `${path}.${key}`);
@@ -52,9 +50,7 @@ function firstDifference(left: unknown, right: unknown, path = "$"): string | nu
         }
 
         for (const key of Object.keys(rightObject)) {
-            if (!(
-                key in leftObject
-            )) {
+            if (!(key in leftObject)) {
                 return `${path}.${key}: unexpected in committed file`;
             }
         }

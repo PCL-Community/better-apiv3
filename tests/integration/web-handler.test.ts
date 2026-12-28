@@ -5,9 +5,11 @@ import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe("production HTTP routing", () => {
-    const server = createServer(createWebHandler(async (req, res) => {
-        res.end(JSON.stringify({ method: req.method, url: req.url, body: await text(req) }));
-    }));
+    const server = createServer(
+        createWebHandler(async (req, res) => {
+            res.end(JSON.stringify({ method: req.method, url: req.url, body: await text(req) }));
+        }),
+    );
     let origin: string;
 
     beforeAll(async () => {
@@ -46,9 +48,7 @@ describe("production HTTP routing", () => {
         const url = `${origin}/v3/openapi.json`;
         const headers = { "accept-encoding": encoding };
         const response = await fetch(url, { headers });
-        expect(response.headers.get("content-encoding")).toBe(encoding === "gzip"
-            ? "gzip"
-            : null);
+        expect(response.headers.get("content-encoding")).toBe(encoding === "gzip" ? "gzip" : null);
         expect(await response.json()).toMatchObject({ openapi: "3.1.0" });
         const etag = response.headers.get("etag");
         expect(etag).toBeTruthy();
@@ -67,9 +67,7 @@ describe("production HTTP routing", () => {
         ["OPTIONS", "/v3/health"],
         ["POST", "/v3/org/project/lobby/services/auth/heartbeat?source=test"],
     ])("passes %s %s unchanged to Next", async (method, url) => {
-        const body = method === "POST"
-            ? JSON.stringify({ status: "operational" })
-            : undefined;
+        const body = method === "POST" ? JSON.stringify({ status: "operational" }) : undefined;
         const response = await fetch(origin + url, { method, body, redirect: "manual" });
         expect(await response.json()).toEqual({ method, url, body: body ?? "" });
     });

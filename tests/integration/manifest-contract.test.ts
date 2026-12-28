@@ -51,55 +51,48 @@ describe("manifest contract", () => {
     it("does not expose an unactivated channel or index", async () => {
         await seedProject();
         const app = createPublicApp();
-        const prefix = "/v3/" + ORG_SLUG + "/" + PROJECT_SLUG;
-        for (const path of ["/channels/stable/head", "/indexes/" + "a".repeat(64) + ".json"]) {
+        const prefix = `/v3/${ORG_SLUG}/${PROJECT_SLUG}`;
+        for (const path of ["/channels/stable/head", `/indexes/${"a".repeat(64)}.json`]) {
             const response = await app.request(prefix + path);
             expect(response.status).toBe(404);
             expect(response.headers.get("content-type")).toContain("application/problem+json");
         }
     });
-    it(
-        "returns public project metadata with channels and targets and preserves CORS on 304",
-        async () => {
-            await seedProject();
-            const app = createPublicApp();
-            const response = await app.request(`/v3/${ORG_SLUG}/${PROJECT_SLUG}`, {
-                headers: { origin: "https://example.com" },
-            });
-            expect(response.status).toBe(200);
-            const body = (
-                await response.json()
-            ) as {
-                organization: { slug: string };
-                project: { slug: string };
-                channels: Array<{ slug: string }>;
-                targets: Array<{ packageFormat: string }>;
-            };
-            expect(body.organization.slug).toBe(ORG_SLUG);
-            expect(body.project.slug).toBe(PROJECT_SLUG);
-            expect(body.channels.map((item) => item.slug)).toEqual(["stable"]);
-            expect(body.targets.map((item) => item.packageFormat)).toEqual(["portable"]);
+    it("returns public project metadata with channels and targets and preserves CORS on 304", async () => {
+        await seedProject();
+        const app = createPublicApp();
+        const response = await app.request(`/v3/${ORG_SLUG}/${PROJECT_SLUG}`, {
+            headers: { origin: "https://example.com" },
+        });
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            organization: { slug: string };
+            project: { slug: string };
+            channels: Array<{ slug: string }>;
+            targets: Array<{ packageFormat: string }>;
+        };
+        expect(body.organization.slug).toBe(ORG_SLUG);
+        expect(body.project.slug).toBe(PROJECT_SLUG);
+        expect(body.channels.map((item) => item.slug)).toEqual(["stable"]);
+        expect(body.targets.map((item) => item.packageFormat)).toEqual(["portable"]);
 
-            const etag = response.headers.get("etag");
-            expect(etag).toBeTruthy();
-            const cached = await app.request(`/v3/${ORG_SLUG}/${PROJECT_SLUG}`, {
-                headers: {
-                    origin: "https://example.com",
-                    "if-none-match": etag!,
-                },
-            });
-            expect(cached.status).toBe(304);
-            expect(cached.headers.get("access-control-allow-origin")).toBe("*");
-        },
-    );
+        const etag = response.headers.get("etag");
+        expect(etag).toBeTruthy();
+        const cached = await app.request(`/v3/${ORG_SLUG}/${PROJECT_SLUG}`, {
+            headers: {
+                origin: "https://example.com",
+                "if-none-match": etag!,
+            },
+        });
+        expect(cached.status).toBe(304);
+        expect(cached.headers.get("access-control-allow-origin")).toBe("*");
+    });
 
     it("hides missing projects with 404", async () => {
         const app = createPublicApp();
         const response = await app.request(`/v3/${ORG_SLUG}/missing`);
         expect(response.status).toBe(404);
-        const body = (
-            await response.json()
-        ) as { code: string };
+        const body = (await response.json()) as { code: string };
         expect(body.code).toBe("PROJECT_NOT_FOUND");
     });
 });

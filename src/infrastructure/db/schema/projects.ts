@@ -36,8 +36,10 @@ export const projects = pgTable(
         defaultLocale: text("default_locale").default("zh-CN").notNull(),
         supportedLocales: text("supported_locales")
             .array()
-            .default(sql`ARRAY
-            ['zh-CN']::text[]`)
+            .default(
+                sql`ARRAY
+            ['zh-CN']::text[]`,
+            )
             .notNull(),
         features: jsonb("features").$type<Record<string, unknown>>().default({}).notNull(),
         createdAt: timestampColumn("created_at").defaultNow().notNull(),
@@ -50,10 +52,16 @@ export const projects = pgTable(
         uniqueIndex("projects_organization_slug_idx").on(table.organizationId, table.slug),
         unique("projects_organization_id_unique").on(table.organizationId, table.id),
         index("projects_organization_id_idx").on(table.organizationId),
-        check("projects_slug_format", sql`${table.slug}
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`),
-        check("projects_visibility_public", sql`${table.visibility}
-        = 'public'`),
+        check(
+            "projects_slug_format",
+            sql`${table.slug}
+        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`,
+        ),
+        check(
+            "projects_visibility_public",
+            sql`${table.visibility}
+        = 'public'`,
+        ),
         check(
             "projects_default_locale_supported",
             sql`${table.defaultLocale}
@@ -61,12 +69,15 @@ export const projects = pgTable(
             ${table.supportedLocales}
             )`,
         ),
-        check("projects_supported_locales_not_empty", sql`cardinality
+        check(
+            "projects_supported_locales_not_empty",
+            sql`cardinality
         (
         ${table.supportedLocales}
         )
         >
-        0`),
+        0`,
+        ),
     ],
 );
 
@@ -97,8 +108,11 @@ export const projectTargets = pgTable(
             foreignColumns: [projects.organizationId, projects.id],
             name: "project_targets_project_fk",
         }).onDelete("cascade"),
-        check("project_targets_package_format", sql`${table.packageFormat}
-        ~ '^[a-z0-9][a-z0-9-]{0,31}$'`),
+        check(
+            "project_targets_package_format",
+            sql`${table.packageFormat}
+        ~ '^[a-z0-9][a-z0-9-]{0,31}$'`,
+        ),
     ],
 );
 
@@ -126,10 +140,16 @@ export const channels = pgTable(
             foreignColumns: [projects.organizationId, projects.id],
             name: "channels_project_fk",
         }).onDelete("cascade"),
-        check("channels_slug_format", sql`${table.slug}
-        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`),
-        check("channels_revision_nonnegative", sql`${table.revision}
-        >= 0`),
+        check(
+            "channels_slug_format",
+            sql`${table.slug}
+        ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'`,
+        ),
+        check(
+            "channels_revision_nonnegative",
+            sql`${table.revision}
+        >= 0`,
+        ),
     ],
 );
 

@@ -90,9 +90,7 @@ function toPublicationDto(row: PublicationRow): RepoPublicationDto {
         id: row.id,
         channelId: row.channelId,
         format: row.format,
-        repoArch: (
-                      row.repoArch as "x86_64" | "aarch64" | null
-                  ) ?? null,
+        repoArch: (row.repoArch as "x86_64" | "aarch64" | null) ?? null,
         publicationSequence: row.publicationSequence,
         source: row.source as RepoPublicationDto["source"],
         state: row.state as RepoPublicationDto["state"],
@@ -189,9 +187,7 @@ export async function requireActiveRepoOpenPgpKeys(
         publicKeyDer: string;
     }>
 > {
-    const usage = format === "apt"
-        ? "apt_repo"
-        : "rpm_repo";
+    const usage = format === "apt" ? "apt_repo" : "rpm_repo";
     const rows = await getDb()
         .select({
             keyId: signingKeys.keyId,
@@ -219,10 +215,7 @@ export async function requireActiveRepoOpenPgpKeys(
         } => typeof row.publicKeyArmor === "string" && row.publicKeyArmor.length > 0,
     );
     if (keys.length === 0) {
-        throw ApiError.conflict(
-            "SIGNING_KEYS_MISSING",
-            `项目缺少有效的 ${usage} OpenPGP 签名公钥`,
-        );
+        throw ApiError.conflict("SIGNING_KEYS_MISSING", `项目缺少有效的 ${usage} OpenPGP 签名公钥`);
     }
     return keys;
 }
@@ -293,41 +286,23 @@ export async function upsertRepoConfig(
                 set: {
                     enabled: input.enabled,
                     allowedPackageNames: dedupedNames,
-                    ...(
-                        input.aptOrigin !== undefined
-                            ? { aptOrigin: input.aptOrigin }
-                            : {}
-                    ),
-                    ...(
-                        input.aptLabel !== undefined
-                            ? { aptLabel: input.aptLabel }
-                            : {}
-                    ),
-                    ...(
-                        input.aptComponent !== undefined
-                            ? { aptComponent: input.aptComponent }
-                            : {}
-                    ),
-                    ...(
-                        input.aptValidUntilDays !== undefined
-                            ? { aptValidUntilDays: input.aptValidUntilDays }
-                            : {}
-                    ),
-                    ...(
-                        input.rpmRequirePackageSig !== undefined
-                            ? { rpmRequirePackageSig: input.rpmRequirePackageSig }
-                            : {}
-                    ),
-                    ...(
-                        input.retentionDays !== undefined
-                            ? { retentionDays: input.retentionDays }
-                            : {}
-                    ),
-                    ...(
-                        input.maxVersionsPerChannel !== undefined
-                            ? { maxVersionsPerChannel: input.maxVersionsPerChannel }
-                            : {}
-                    ),
+                    ...(input.aptOrigin !== undefined ? { aptOrigin: input.aptOrigin } : {}),
+                    ...(input.aptLabel !== undefined ? { aptLabel: input.aptLabel } : {}),
+                    ...(input.aptComponent !== undefined
+                        ? { aptComponent: input.aptComponent }
+                        : {}),
+                    ...(input.aptValidUntilDays !== undefined
+                        ? { aptValidUntilDays: input.aptValidUntilDays }
+                        : {}),
+                    ...(input.rpmRequirePackageSig !== undefined
+                        ? { rpmRequirePackageSig: input.rpmRequirePackageSig }
+                        : {}),
+                    ...(input.retentionDays !== undefined
+                        ? { retentionDays: input.retentionDays }
+                        : {}),
+                    ...(input.maxVersionsPerChannel !== undefined
+                        ? { maxVersionsPerChannel: input.maxVersionsPerChannel }
+                        : {}),
                     updatedAt: now,
                 },
             })
@@ -368,11 +343,7 @@ export async function listRepoPackages(
         .where(
             and(
                 eq(repoPackages.projectId, projectId),
-                ...(
-                    format
-                        ? [eq(repoPackages.format, format)]
-                        : []
-                ),
+                ...(format ? [eq(repoPackages.format, format)] : []),
             ),
         )
         .orderBy(desc(repoPackages.createdAt));
@@ -403,25 +374,19 @@ export async function listChannelRepoPackages(
             and(
                 eq(channelRepoMemberships.channelId, channelId),
                 isNull(channelRepoMemberships.removedAt),
-                ...(
-                    format
-                        ? [eq(channelRepoMemberships.format, format)]
-                        : []
-                ),
+                ...(format ? [eq(channelRepoMemberships.format, format)] : []),
             ),
         )
         .orderBy(desc(channelRepoMemberships.addedAt));
-    return rows.map(({ membership, pkg }) => (
-        {
-            id: membership.id,
-            channelId: membership.channelId,
-            format: membership.format,
-            repoPackageId: membership.repoPackageId,
-            package: toPackageDto(pkg),
-            addedAt: membership.addedAt.toISOString(),
-            removedAt: membership.removedAt?.toISOString() ?? null,
-        }
-    ));
+    return rows.map(({ membership, pkg }) => ({
+        id: membership.id,
+        channelId: membership.channelId,
+        format: membership.format,
+        repoPackageId: membership.repoPackageId,
+        package: toPackageDto(pkg),
+        addedAt: membership.addedAt.toISOString(),
+        removedAt: membership.removedAt?.toISOString() ?? null,
+    }));
 }
 
 export async function listRepoPublications(
@@ -437,16 +402,8 @@ export async function listRepoPublications(
         .where(
             and(
                 eq(repoPublications.projectId, projectId),
-                ...(
-                    filters?.format
-                        ? [eq(repoPublications.format, filters.format)]
-                        : []
-                ),
-                ...(
-                    filters?.channelId
-                        ? [eq(repoPublications.channelId, filters.channelId)]
-                        : []
-                ),
+                ...(filters?.format ? [eq(repoPublications.format, filters.format)] : []),
+                ...(filters?.channelId ? [eq(repoPublications.channelId, filters.channelId)] : []),
             ),
         )
         .orderBy(desc(repoPublications.createdAt), desc(repoPublications.publicationSequence));
@@ -464,10 +421,7 @@ export async function getRepoPublication(
         .select()
         .from(repoPublications)
         .where(
-            and(
-                eq(repoPublications.projectId, projectId),
-                eq(repoPublications.id, publicationId),
-            ),
+            and(eq(repoPublications.projectId, projectId), eq(repoPublications.id, publicationId)),
         )
         .limit(1);
     if (!row) {
@@ -485,16 +439,14 @@ export async function verifyRepoPublication(
         releaseGpg?: string;
         ascSignature?: string;
     },
+    fingerprints: string[],
 ): Promise<RepoPublicationDto> {
     const db = getDb();
     const [publication] = await db
         .select()
         .from(repoPublications)
         .where(
-            and(
-                eq(repoPublications.projectId, projectId),
-                eq(repoPublications.id, publicationId),
-            ),
+            and(eq(repoPublications.projectId, projectId), eq(repoPublications.id, publicationId)),
         )
         .limit(1);
     if (!publication) {
@@ -530,17 +482,18 @@ export async function verifyRepoPublication(
         throw ApiError.conflict("REPO_ENTRY_INTEGRITY_MISMATCH", "待签入口文件哈希不一致");
     }
 
-    const activeKeys = await requireActiveRepoOpenPgpKeys(projectId, publication.format);
-    const certificates = activeKeys.map((key) => (
-        {
-            keyId: key.keyId,
-            binaryBase64: key.publicKeyDer,
-        }
-    ));
+    const activeKeys = (await requireActiveRepoOpenPgpKeys(projectId, publication.format)).filter(
+        (key) => fingerprints.includes(key.fingerprint.toUpperCase()),
+    );
+    if (!activeKeys.length) {
+        throw ApiError.conflict("SIGNING_KEYS_MISSING", "更新索引指定的软件源签名密钥已停用");
+    }
+    const certificates = activeKeys.map((key) => ({
+        keyId: key.keyId,
+        binaryBase64: key.publicKeyDer,
+    }));
     const metrics = getMetrics();
-    const schemeForMetric = publication.format === "apt"
-        ? "apt_repo"
-        : "rpm_repo";
+    const schemeForMetric = publication.format === "apt" ? "apt_repo" : "rpm_repo";
 
     let signerFingerprint: string;
     const uploadedFiles: Array<{
@@ -568,9 +521,7 @@ export async function verifyRepoPublication(
                 certificates,
             });
             if (!inReleaseRes.valid || !inReleaseRes.matchedCertificateFingerprint) {
-                throw new Error(
-                    inReleaseRes.reason ?? "InRelease 清签名校验失败",
-                );
+                throw new Error(inReleaseRes.reason ?? "InRelease 清签名校验失败");
             }
             const releaseGpgRes = await verifyDetachedOpenPgpSignature({
                 dataBytes: unsignedBytes,
@@ -578,9 +529,7 @@ export async function verifyRepoPublication(
                 certificates,
             });
             if (!releaseGpgRes.valid || !releaseGpgRes.matchedCertificateFingerprint) {
-                throw new Error(
-                    releaseGpgRes.reason ?? "Release.gpg 分离签名校验失败",
-                );
+                throw new Error(releaseGpgRes.reason ?? "Release.gpg 分离签名校验失败");
             }
             if (
                 inReleaseRes.matchedCertificateFingerprint
@@ -604,16 +553,12 @@ export async function verifyRepoPublication(
                 metadata: {
                     projectId,
                     format: "apt",
-                    reason: error instanceof Error
-                        ? error.message
-                        : String(error),
+                    reason: error instanceof Error ? error.message : String(error),
                 },
             });
             throw ApiError.badRequest(
                 "SIGNATURE_INVALID",
-                error instanceof Error
-                    ? error.message
-                    : "APT OpenPGP 签名无效",
+                error instanceof Error ? error.message : "APT OpenPGP 签名无效",
             );
         }
 
@@ -699,16 +644,12 @@ export async function verifyRepoPublication(
                 metadata: {
                     projectId,
                     format: "rpm",
-                    reason: error instanceof Error
-                        ? error.message
-                        : String(error),
+                    reason: error instanceof Error ? error.message : String(error),
                 },
             });
             throw ApiError.badRequest(
                 "SIGNATURE_INVALID",
-                error instanceof Error
-                    ? error.message
-                    : "RPM repomd.xml.asc 签名无效",
+                error instanceof Error ? error.message : "RPM repomd.xml.asc 签名无效",
             );
         }
 
@@ -845,16 +786,14 @@ export async function listChannelRepoPointers(
         .innerJoin(repoPublications, eq(channelRepoPointers.publicationId, repoPublications.id))
         .where(eq(channelRepoPointers.channelId, channelId))
         .orderBy(channelRepoPointers.format, channelRepoPointers.repoArchKey);
-    return rows.map(({ pointer, publication, aptComponent }) => (
-        {
-            aptComponent,
-            channelId: pointer.channelId,
-            format: pointer.format,
-            repoArchKey: pointer.repoArchKey,
-            publicationId: pointer.publicationId,
-            revision: pointer.revision,
-            updatedAt: pointer.updatedAt.toISOString(),
-            publication: toPublicationDto(publication),
-        }
-    ));
+    return rows.map(({ pointer, publication, aptComponent }) => ({
+        aptComponent,
+        channelId: pointer.channelId,
+        format: pointer.format,
+        repoArchKey: pointer.repoArchKey,
+        publicationId: pointer.publicationId,
+        revision: pointer.revision,
+        updatedAt: pointer.updatedAt.toISOString(),
+        publication: toPublicationDto(publication),
+    }));
 }

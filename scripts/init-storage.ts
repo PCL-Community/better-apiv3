@@ -9,11 +9,11 @@ import {
 async function main(): Promise<void> {
     const env = getEnv();
     if (
-        !env.S3_ENDPOINT ||
-        !env.S3_REGION ||
-        !env.S3_BUCKET ||
-        !env.S3_ACCESS_KEY_ID ||
-        !env.S3_SECRET_ACCESS_KEY
+        !env.S3_ENDPOINT
+        || !env.S3_REGION
+        || !env.S3_BUCKET
+        || !env.S3_ACCESS_KEY_ID
+        || !env.S3_SECRET_ACCESS_KEY
     ) {
         throw new Error("S3 storage environment variables are incomplete");
     }
@@ -59,9 +59,7 @@ async function main(): Promise<void> {
     } catch (error) {
         console.warn(
             `could not configure CORS for ${bucket}: ${
-                error instanceof Error
-                    ? error.message
-                    : String(error)
+                error instanceof Error ? error.message : String(error)
             }`,
         );
     }

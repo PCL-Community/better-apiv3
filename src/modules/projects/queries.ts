@@ -29,11 +29,7 @@ export async function getProject(
         .from(projects)
         .where(and(eq(projects.organizationId, organizationId), eq(projects.id, projectId)))
         .limit(1);
-    const [row] = await (
-        lock
-            ? query.for(lock)
-            : query
-    );
+    const [row] = await (lock ? query.for(lock) : query);
     return row ?? null;
 }
 
@@ -62,11 +58,13 @@ export async function getProjectBySlugs(db: Database, orgSlug: string, projectSl
         })
         .from(projects)
         .innerJoin(organizations, eq(projects.organizationId, organizations.id))
-        .where(and(
-            eq(organizations.slug, orgSlug),
-            eq(projects.slug, projectSlug),
-            eq(projects.visibility, "public"),
-        ))
+        .where(
+            and(
+                eq(organizations.slug, orgSlug),
+                eq(projects.slug, projectSlug),
+                eq(projects.visibility, "public"),
+            ),
+        )
         .limit(1);
     return row ?? null;
 }
@@ -107,21 +105,27 @@ export async function getChannel(db: Database, projectId: string, channelId: str
 
 export async function projectTranslationUsage(db: Database, projectId: string) {
     const [announcementsByLocale, drafts] = await Promise.all([
-        db.select({
-            locale: announcementTranslations.locale,
-            id: announcements.id,
-            title: announcementTranslations.title,
-            state: announcements.state,
-        }).from(announcementTranslations)
+        db
+            .select({
+                locale: announcementTranslations.locale,
+                id: announcements.id,
+                title: announcementTranslations.title,
+                state: announcements.state,
+            })
+            .from(announcementTranslations)
             .innerJoin(announcements, eq(announcementTranslations.announcementId, announcements.id))
             .where(eq(announcements.projectId, projectId))
             .orderBy(desc(announcements.updatedAt)),
-        db.select({
-            id: releaseDrafts.id,
-            version: releaseDrafts.version,
-            channel: channels.name,
-            locales: sql<string[]>`array(select jsonb_object_keys(${releaseDrafts.translations}))`,
-        }).from(releaseDrafts)
+        db
+            .select({
+                id: releaseDrafts.id,
+                version: releaseDrafts.version,
+                channel: channels.name,
+                locales: sql<
+                    string[]
+                >`array(select jsonb_object_keys(${releaseDrafts.translations}))`,
+            })
+            .from(releaseDrafts)
             .innerJoin(channels, eq(releaseDrafts.channelId, channels.id))
             .where(eq(releaseDrafts.projectId, projectId))
             .orderBy(desc(releaseDrafts.updatedAt)),
@@ -129,11 +133,7 @@ export async function projectTranslationUsage(db: Database, projectId: string) {
     return { announcements: announcementsByLocale, drafts };
 }
 
-export async function findLocaleInUse(
-    db: Database,
-    projectId: string,
-    locales: string[],
-) {
+export async function findLocaleInUse(db: Database, projectId: string, locales: string[]) {
     if (!locales.length) {
         return null;
     }
@@ -141,10 +141,12 @@ export async function findLocaleInUse(
         .select({ locale: announcementTranslations.locale })
         .from(announcementTranslations)
         .innerJoin(announcements, eq(announcementTranslations.announcementId, announcements.id))
-        .where(and(
-            eq(announcements.projectId, projectId),
-            inArray(announcementTranslations.locale, locales),
-        ))
+        .where(
+            and(
+                eq(announcements.projectId, projectId),
+                inArray(announcementTranslations.locale, locales),
+            ),
+        )
         .limit(1);
     return row?.locale ?? null;
 }

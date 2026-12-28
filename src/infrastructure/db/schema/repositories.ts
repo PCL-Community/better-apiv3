@@ -25,6 +25,19 @@ const timestampColumn = (name: string) => timestamp(name, { withTimezone: true }
 
 export const repoFormat = pgEnum("repo_format", repoFormatValues);
 
+export const repoKeyrings = pgTable(
+    "repo_keyrings",
+    {
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        format: repoFormat("format").notNull(),
+        sha256: text("sha256").notNull(),
+        bytesBase64: text("bytes_base64").notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.projectId, table.format, table.sha256] })],
+);
+
 export const projectRepoConfigs = pgTable(
     "project_repo_configs",
     {
@@ -113,8 +126,10 @@ export const repoPackages = pgTable(
         controlMetadata: jsonb("control_metadata").$type<Record<string, unknown>>(),
         rpmSigFingerprints: text("rpm_sig_fingerprints")
             .array()
-            .default(sql`ARRAY
-            []::text[]`)
+            .default(
+                sql`ARRAY
+            []::text[]`,
+            )
             .notNull(),
         state: text("state").default("verifying").notNull(),
         errorCode: text("error_code"),
@@ -129,19 +144,16 @@ export const repoPackages = pgTable(
     },
     (table) => [
         uniqueIndex("repo_packages_release_target_idx").on(table.releaseId, table.targetId),
-        uniqueIndex("repo_packages_verified_nevra_idx")
-            .on(
-                table.projectId,
-                table.format,
-                table.packageName,
-                table.packageVersion,
-                table.repoArch,
-            )
-            .where(sql`${table.state}
+        uniqueIndex("repo_packages_verified_nevra_idx").on(
+            table.projectId,
+            table.format,
+            table.packageName,
+            table.packageVersion,
+            table.repoArch,
+        ).where(sql`${table.state}
             IN ('verified', 'retired')`),
         index("repo_packages_project_state_idx").on(table.projectId, table.format, table.state),
-        index("repo_packages_delete_after_idx")
-            .on(table.state, table.deleteAfterAt)
+        index("repo_packages_delete_after_idx").on(table.state, table.deleteAfterAt)
             .where(sql`${table.deleteAfterAt}
             IS NOT NULL`),
         foreignKey({
@@ -214,9 +226,11 @@ export const channelRepoMemberships = pgTable(
         removedAt: timestampColumn("removed_at"),
     },
     (table) => [
-        uniqueIndex("channel_repo_memberships_active_idx")
-            .on(table.channelId, table.format, table.repoPackageId)
-            .where(sql`${table.removedAt}
+        uniqueIndex("channel_repo_memberships_active_idx").on(
+            table.channelId,
+            table.format,
+            table.repoPackageId,
+        ).where(sql`${table.removedAt}
             IS NULL`),
         index("channel_repo_memberships_channel_idx").on(table.channelId, table.format),
         index("channel_repo_memberships_package_idx").on(table.repoPackageId),
@@ -273,12 +287,10 @@ export const repoPublications = pgTable(
             table.publicationSequence,
         ),
         index("repo_publications_project_state_idx").on(table.projectId, table.format, table.state),
-        index("repo_publications_valid_until_idx")
-            .on(table.state, table.validUntil)
+        index("repo_publications_valid_until_idx").on(table.state, table.validUntil)
             .where(sql`${table.validUntil}
             IS NOT NULL`),
-        index("repo_publications_delete_after_idx")
-            .on(table.state, table.deleteAfterAt)
+        index("repo_publications_delete_after_idx").on(table.state, table.deleteAfterAt)
             .where(sql`${table.deleteAfterAt}
             IS NOT NULL`),
         foreignKey({
@@ -291,8 +303,11 @@ export const repoPublications = pgTable(
             foreignColumns: [channels.organizationId, channels.id],
             name: "repo_publications_channel_fk",
         }).onDelete("cascade"),
-        check("repo_publications_sequence_positive", sql`${table.publicationSequence}
-        > 0`),
+        check(
+            "repo_publications_sequence_positive",
+            sql`${table.publicationSequence}
+        > 0`,
+        ),
         check(
             "repo_publications_source",
             sql`${table.source}
@@ -328,8 +343,11 @@ export const repoPublications = pgTable(
             ~
             '^[0-9a-f]{64}$'`,
         ),
-        check("repo_publications_package_count_nonnegative", sql`${table.packageCount}
-        >= 0`),
+        check(
+            "repo_publications_package_count_nonnegative",
+            sql`${table.packageCount}
+        >= 0`,
+        ),
     ],
 );
 
@@ -349,10 +367,16 @@ export const repoPublicationFiles = pgTable(
     (table) => [
         primaryKey({ columns: [table.publicationId, table.logicalPath] }),
         index("repo_publication_files_sha_idx").on(table.publicationId, table.sha256),
-        check("repo_publication_files_sha256", sql`${table.sha256}
-        ~ '^[0-9a-f]{64}$'`),
-        check("repo_publication_files_size_nonnegative", sql`${table.size}
-        >= 0`),
+        check(
+            "repo_publication_files_sha256",
+            sql`${table.sha256}
+        ~ '^[0-9a-f]{64}$'`,
+        ),
+        check(
+            "repo_publication_files_size_nonnegative",
+            sql`${table.size}
+        >= 0`,
+        ),
     ],
 );
 
@@ -390,8 +414,11 @@ export const channelRepoPointers = pgTable(
                 )
                 )`,
         ),
-        check("channel_repo_pointers_revision_positive", sql`${table.revision}
-        > 0`),
+        check(
+            "channel_repo_pointers_revision_positive",
+            sql`${table.revision}
+        > 0`,
+        ),
     ],
 );
 
