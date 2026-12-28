@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { routePath } from "hono/route";
 import type { Logger } from "pino";
 
 import type { AuthSession } from "../auth/types";
@@ -44,15 +45,13 @@ export function requestContext(options?: {
         await next();
 
         const durationMs = performance.now() - startedAt;
-        const matchedRoute = c.req.routePath;
+        const matchedRoute = routePath(c, -1);
         const route =
-            c.res.status === 404 && (
-                !matchedRoute || matchedRoute === "/*" || matchedRoute === "*"
-            )
+            c.res.status === 404 && (!matchedRoute || matchedRoute === "/*" || matchedRoute === "*")
                 ? "_unmatched"
                 : matchedRoute && matchedRoute !== "/*" && matchedRoute !== "*"
-                    ? matchedRoute
-                    : normalizeRoutePath(c.req.path);
+                  ? matchedRoute
+                  : normalizeRoutePath(c.req.path);
         const status = String(c.res.status);
         const metrics = getMetrics();
         metrics.httpRequestsTotal.inc({ surface, method: c.req.method, route, status });

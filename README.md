@@ -72,13 +72,13 @@ Select `pcl-preview/toolkit` and `main` to try importing. The `pcl-preview/witho
 repository demonstrates a missing build descriptor. Reopen the overview to renew a demo session.
 
 Press `Ctrl+C` to cancel a build or stop the demo. Once the demo is running, you can also stop it
-with `bun run demo --stop` from a second terminal. Run `bun run demo`
-again to resume. The launcher reuses the image until the source or lockfile changes. Run
-`bun run demo --rebuild` to rebuild without the layer cache after local dependency changes.
+with `bun run demo --stop` from a second terminal. Run `bun run demo` again to resume. The launcher
+reuses the image until the source or lockfile changes. Run `bun run demo --rebuild` to rebuild
+without the layer cache after local dependency changes.
 
-The Podman volumes `better-apiv3-demo-postgres` and `better-apiv3-demo-assets`
-preserve edits and sample files across restarts. Keep the corresponding Podman secrets
-`better-apiv3-demo-password` and `better-apiv3-demo-mirror` with the volumes.
+The Podman volumes `better-apiv3-demo-postgres` and `better-apiv3-demo-assets` preserve edits and
+sample files across restarts. Keep the corresponding Podman secrets `better-apiv3-demo-password` and
+`better-apiv3-demo-mirror` with the volumes.
 
 Only the web gateway listens on the host, at `127.0.0.1:3468`. The app, PostgreSQL and Redis share
 an isolated network namespace without external networking. GitHub responses are simulated. Package
@@ -169,7 +169,7 @@ See [load testing](tests/load/README.md) for the 300-user public read scenario.
 Detailed procedures live under `docs/runbooks/`:
 
 | Runbook                                                               | Scope                                                                      |
-|-----------------------------------------------------------------------|----------------------------------------------------------------------------|
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | [Deployment & Rollback](docs/runbooks/deployment.md)                  | Pre-deploy checks, migrations, rolling upgrades, smoke tests, and rollback |
 | [Signing & Key Rotation](docs/runbooks/signing-and-key-rotation.md)   | Offline ML-DSA-87 / RSA-4096 key lifecycle and rotation                    |
 | [Channel Renewal](docs/runbooks/manifest-renewal.md)                  | Renewing a signed channel head while keeping its release index             |
@@ -180,7 +180,7 @@ Detailed procedures live under `docs/runbooks/`:
 ## API & Documentation
 
 | Endpoint                                             | Access        | Description                                   |
-|------------------------------------------------------|---------------|-----------------------------------------------|
+| ---------------------------------------------------- | ------------- | --------------------------------------------- |
 | `GET /v3/health`                                     | Public        | Liveness check                                |
 | `GET /v3/ready`                                      | Public        | Readiness check (PostgreSQL, Redis, S3)       |
 | `GET /v3/openapi.json` / `/docs`                     | Public        | Public OpenAPI 3.1 spec & Scalar UI           |
@@ -218,7 +218,7 @@ standalone Sparkle feeds use the [distribution signer](docs/runbooks/distributio
 ## Commands
 
 | Command                                          | Description                                               |
-|--------------------------------------------------|-----------------------------------------------------------|
+| ------------------------------------------------ | --------------------------------------------------------- |
 | `bun run dev`                                    | Start the Next.js development server                      |
 | `bun run build` / `start`                        | Build and run the production web server                   |
 | `bun run worker`                                 | Start the BullMQ background worker in development         |

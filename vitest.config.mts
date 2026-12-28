@@ -7,7 +7,8 @@ config({ path: ".env.local", quiet: true });
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) {
     throw new Error(
-        "TEST_DATABASE_URL is required for tests (refusing to fall back to DATABASE_URL)");
+        "TEST_DATABASE_URL is required for tests (refusing to fall back to DATABASE_URL)",
+    );
 }
 const testDbName = new URL(testDatabaseUrl).pathname.replace(/^\/+/, "");
 if (!/(^|[_-])test($|[_-])/i.test(testDbName)) {

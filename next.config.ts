@@ -39,9 +39,7 @@ const nextConfig: NextConfig = {
         return [
             {
                 source: "/(.*)",
-                headers: isProduction
-                    ? productionSecurityHeaders
-                    : securityHeaders,
+                headers: isProduction ? productionSecurityHeaders : securityHeaders,
             },
             {
                 source: "/admin/:path*",
