@@ -10,21 +10,15 @@ export function ThemeToggle() {
     const { colorMode, setColorMode } = useTheme();
     const t = useTranslations("Nav");
 
-    const nextMode = colorMode === "day"
-        ? "night"
-        : colorMode === "night"
-            ? "auto"
-            : "day";
-    const modeLabel = colorMode === "day"
-        ? t("themeDay")
-        : colorMode === "night"
-            ? t("themeNight")
-            : t("themeAuto");
-    const icon = colorMode === "day"
-        ? SunIcon
-        : colorMode === "night"
-            ? MoonIcon
-            : DeviceDesktopIcon;
+    const nextMode = colorMode === "day" ? "night" : colorMode === "night" ? "auto" : "day";
+    const modeLabel =
+        colorMode === "day"
+            ? t("themeDay")
+            : colorMode === "night"
+              ? t("themeNight")
+              : t("themeAuto");
+    const icon =
+        colorMode === "day" ? SunIcon : colorMode === "night" ? MoonIcon : DeviceDesktopIcon;
 
     return (
         <IconButton
@@ -33,11 +27,8 @@ export function ThemeToggle() {
             icon={icon}
             variant="invisible"
             onClick={() => {
-                const secure = window.location.protocol === "https:"
-                    ? "; secure"
-                    : "";
-                document.cookie =
-                    `${COLOR_MODE_COOKIE}=${nextMode}; path=/; max-age=31536000; samesite=lax${secure}`;
+                const secure = window.location.protocol === "https:" ? "; secure" : "";
+                document.cookie = `${COLOR_MODE_COOKIE}=${nextMode}; path=/; max-age=31536000; samesite=lax${secure}`;
                 setColorMode(nextMode);
             }}
         />

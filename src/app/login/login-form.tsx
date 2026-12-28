@@ -13,9 +13,13 @@ export function LoginForm() {
 
     return (
         <div style={{ display: "grid", gap: 12 }}>
-            {error
-                ? <Banner variant="critical" title={error} onDismiss={() => setError(null)}/>
-                : null}
+            {error ? (
+                <Banner
+                    variant="critical"
+                    title={error}
+                    onDismiss={() => setError(null)}
+                />
+            ) : null}
             <Button
                 type="button"
                 variant="primary"
@@ -42,9 +46,7 @@ export function LoginForm() {
                     }
                 }}
             >
-                {pending
-                    ? t("redirecting")
-                    : t("signInWithGithub")}
+                {pending ? t("redirecting") : t("signInWithGithub")}
             </Button>
         </div>
     );

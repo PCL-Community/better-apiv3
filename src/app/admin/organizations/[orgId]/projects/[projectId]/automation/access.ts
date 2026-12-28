@@ -23,17 +23,15 @@ export function visiblePlans(
 ) {
     return access
         ? plans
-        : plans.map((plan) => (
-            {
-                ...plan,
-                repository: "",
-                commit: plan.versionCommit ?? "",
-                runId: null,
-                pastRuns: [],
-                followUps: [],
-                followUpAt: null,
-                error: null,
-                retryable: false,
-            }
-        ));
+        : plans.map((plan) => ({
+              ...plan,
+              repository: "",
+              commit: plan.versionCommit ?? "",
+              runId: null,
+              pastRuns: [],
+              followUps: [],
+              followUpAt: null,
+              error: null,
+              retryable: false,
+          }));
 }

@@ -34,18 +34,17 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function ChannelPage(
-    {
-        params, searchParams,
-    }: {
-        searchParams: Promise<{ tab?: string }>;
-        params: Promise<{
-            orgId: string;
-            projectId: string;
-            channelId: string
-        }>;
-    },
-) {
+export default async function ChannelPage({
+    params,
+    searchParams,
+}: {
+    searchParams: Promise<{ tab?: string }>;
+    params: Promise<{
+        orgId: string;
+        projectId: string;
+        channelId: string;
+    }>;
+}) {
     const { orgId, projectId, channelId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -78,45 +77,39 @@ export default async function ChannelPage(
         notFound();
     }
     const access = await publicationAccess(session.user.id, project, role);
-    const requested = (
-        await searchParams
-    ).tab;
-    const tab = requested === "history" || (
-        requested === "settings" && role !== "viewer"
-    )
-        ? requested
-        : "overview";
+    const requested = (await searchParams).tab;
+    const tab =
+        requested === "history" || (requested === "settings" && role !== "viewer")
+            ? requested
+            : "overview";
     const settings = tab === "settings" && !!access;
-    const [rows, targets, plans, updates, deletionRequiresOwner, profile, repositories, sparkle, mirrors] = await Promise.all(
-        [
-            settings
-                ? channelSettings(projectId, channelId)
-                : [],
-            settings
-                ? listProjectTargets(session.user.id, orgId, projectId)
-                : [],
-            tab === "history"
-                ? releasePlans(projectId, { channelId })
-                : releasePlans(projectId, { channelId }).limit(4),
-            currentUpdates(projectId),
-            tab === "settings" && role !== "owner" && (
-                !!access
-                    ? access.channels.some(item => item.id === channelId)
-                    : hasChannelAutomation(channelId)
-            ),
-            settings && access.owner
-                ? getBuildProfile(projectId)
-                : null,
-            settings && access.owner
-                ? listRepoConfigs(session.user.id, orgId, projectId)
-                : [],
-            settings && access.owner
-                ? getSparkleConfig(session.user.id, orgId, projectId)
-                : null,
-            settings && access.owner
-                ? listStorageMirrors(session.user.id, orgId, projectId)
-                : [],
-        ]);
+    const [
+        rows,
+        targets,
+        plans,
+        updates,
+        deletionRequiresOwner,
+        profile,
+        repositories,
+        sparkle,
+        mirrors,
+    ] = await Promise.all([
+        settings ? channelSettings(projectId, channelId) : [],
+        settings ? listProjectTargets(session.user.id, orgId, projectId) : [],
+        tab === "history"
+            ? releasePlans(projectId, { channelId })
+            : releasePlans(projectId, { channelId }).limit(4),
+        currentUpdates(projectId),
+        tab === "settings"
+            && role !== "owner"
+            && (!!access
+                ? access.channels.some((item) => item.id === channelId)
+                : hasChannelAutomation(channelId)),
+        settings && access.owner ? getBuildProfile(projectId) : null,
+        settings && access.owner ? listRepoConfigs(session.user.id, orgId, projectId) : [],
+        settings && access.owner ? getSparkleConfig(session.user.id, orgId, projectId) : null,
+        settings && access.owner ? listStorageMirrors(session.user.id, orgId, projectId) : [],
+    ]);
     const row = rows[0];
     return (
         <ProjectPage
@@ -143,20 +136,20 @@ export default async function ChannelPage(
                 tab={tab}
                 profile={profile}
                 available={{
-                    apt: repositories.some(repo => repo.format === "apt" && repo.enabled),
-                    rpm: repositories.some(repo => repo.format === "rpm" && repo.enabled),
+                    apt: repositories.some((repo) => repo.format === "apt" && repo.enabled),
+                    rpm: repositories.some((repo) => repo.format === "rpm" && repo.enabled),
                     sparkle: !!sparkle?.enabled,
-                    mirrors: mirrors.some(mirror => mirror.enabled),
+                    mirrors: mirrors.some((mirror) => mirror.enabled),
                 }}
                 channel={channel}
                 editable={role !== "viewer"}
                 access={access}
                 plans={visiblePlans(access, plans)}
                 dashboard={row ?? null}
-                targets={targets.filter(target => target.delivery === "direct")}
+                targets={targets.filter((target) => target.delivery === "direct")}
                 deletionRequiresOwner={deletionRequiresOwner}
                 canDelete={!deletionRequiresOwner && channels.length > 1 && !plans.length}
-                update={updates.find(item => item.channelId === channel.id) ?? null}
+                update={updates.find((item) => item.channelId === channel.id) ?? null}
             />
         </ProjectPage>
     );

@@ -28,25 +28,23 @@ import { startTransition, useOptimistic, useState } from "react";
 
 import { HealthLabel, useLobbyRefresh } from "./health";
 
-export function LobbyManager(
-    {
-        organizationId,
-        projectId,
-        services,
-        health,
-        canManage,
-        canManageCredentials,
-    }: {
-        organizationId: string;
-        projectId: string;
-        services: LobbyServiceDto[];
-        health: PublicLobbyStatusDto;
-        canManage: boolean;
-        canManageCredentials: boolean;
-    },
-) {
+export function LobbyManager({
+    organizationId,
+    projectId,
+    services,
+    health,
+    canManage,
+    canManageCredentials,
+}: {
+    organizationId: string;
+    projectId: string;
+    services: LobbyServiceDto[];
+    health: PublicLobbyStatusDto;
+    canManage: boolean;
+    canManageCredentials: boolean;
+}) {
     useLobbyRefresh();
-    const bySlug = new Map(health.services.map(s => [s.slug, s]));
+    const bySlug = new Map(health.services.map((s) => [s.slug, s]));
     const t = useTranslations("Lobby");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -99,9 +97,7 @@ export function LobbyManager(
         }
         const next = !service.maintenance;
         startTransition(async () => {
-            setToggleValues(current => (
-                { ...current, [service.id]: next }
-            ));
+            setToggleValues((current) => ({ ...current, [service.id]: next }));
             try {
                 await apiFetch(
                     `/api/v3/organizations/${organizationId}/projects/${projectId}/lobby/services/${service.id}`,
@@ -147,26 +143,33 @@ export function LobbyManager(
             renderCell: (service) => (
                 <div style={{ display: "grid", gap: 2 }}>
                     <Link
-                        href={`/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`}>
+                        href={`/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`}
+                    >
                         {service.name}
                     </Link>
-                    <Text size="small"
-                          style={{ color: "var(--fgColor-muted)" }}>{service.slug}</Text>
+                    <Text
+                        size="small"
+                        style={{ color: "var(--fgColor-muted)" }}
+                    >
+                        {service.slug}
+                    </Text>
                 </div>
             ),
         },
         {
             id: "status",
             header: t("currentStatus"),
-            renderCell: (service) => <HealthLabel status={bySlug.get(service.slug)?.status}/>,
+            renderCell: (service) => <HealthLabel status={bySlug.get(service.slug)?.status} />,
         },
         {
             id: "critical",
             header: t("colCritical"),
             renderCell: (service) =>
-                service.critical
-                    ? <Label variant="attention">{t("criticalLabel")}</Label>
-                    : <Label>{t("normalLabel")}</Label>,
+                service.critical ? (
+                    <Label variant="attention">{t("criticalLabel")}</Label>
+                ) : (
+                    <Label>{t("normalLabel")}</Label>
+                ),
         },
         {
             id: "maintenance",
@@ -197,29 +200,29 @@ export function LobbyManager(
             header: "",
             renderCell: (service) => (
                 <span style={{ display: "inline-flex", gap: 4 }}>
-          <IconButton
-              aria-label={t("manageCredentialsAriaLabel")}
-              title={t("manageCredentialsAriaLabel")}
-              icon={KeyIcon}
-              variant="invisible"
-              disabled={!canManageCredentials}
-              onClick={() => {
-                  router.push(
-                      `/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`,
-                  );
-              }}
-          />
-          <IconButton
-              aria-label={t("deleteServiceAriaLabel")}
-              title={t("deleteServiceAriaLabel")}
-              icon={TrashIcon}
-              variant="invisible"
-              onClick={() => {
-                  setError(null);
-                  setDeleteTarget(service);
-              }}
-          />
-        </span>
+                    <IconButton
+                        aria-label={t("manageCredentialsAriaLabel")}
+                        title={t("manageCredentialsAriaLabel")}
+                        icon={KeyIcon}
+                        variant="invisible"
+                        disabled={!canManageCredentials}
+                        onClick={() => {
+                            router.push(
+                                `/admin/organizations/${organizationId}/projects/${projectId}/lobby/${service.id}`,
+                            );
+                        }}
+                    />
+                    <IconButton
+                        aria-label={t("deleteServiceAriaLabel")}
+                        title={t("deleteServiceAriaLabel")}
+                        icon={TrashIcon}
+                        variant="invisible"
+                        onClick={() => {
+                            setError(null);
+                            setDeleteTarget(service);
+                        }}
+                    />
+                </span>
             ),
         });
     }
@@ -228,32 +231,31 @@ export function LobbyManager(
         <>
             <div style={{ display: "grid", gap: 16 }}>
                 <ListToolbar
-                    filters={services.length
-                        ? (
+                    filters={
+                        services.length ? (
                             <>
                                 <Text weight="semibold">{t("overallStatus")}</Text>
-                                <HealthLabel status={health.status}/>
-                                {health.status === "unavailable" || health.status === "maintenance"
-                                    ? <Text size="small">{t("connectionsPaused")}</Text>
-                                    : null}
+                                <HealthLabel status={health.status} />
+                                {health.status === "unavailable"
+                                || health.status === "maintenance" ? (
+                                    <Text size="small">{t("connectionsPaused")}</Text>
+                                ) : null}
                             </>
-                        )
-                        : null}
+                        ) : null
+                    }
                     action={
-                        canManage
-                            ? (
-                                <Button
-                                    variant="primary"
-                                    leadingVisual={PlusIcon}
-                                    onClick={() => {
-                                        setError(null);
-                                        setCreateOpen(true);
-                                    }}
-                                >
-                                    {t("addService")}
-                                </Button>
-                            )
-                            : null
+                        canManage ? (
+                            <Button
+                                variant="primary"
+                                leadingVisual={PlusIcon}
+                                onClick={() => {
+                                    setError(null);
+                                    setCreateOpen(true);
+                                }}
+                            >
+                                {t("addService")}
+                            </Button>
+                        ) : null
                     }
                 />
                 <AdminDataTable
@@ -265,122 +267,118 @@ export function LobbyManager(
                 />
             </div>
 
-            {createOpen
-                ? (
-                    <FormDialog
-                        title={t("createDialogTitle")}
-                        subtitle={t("createDialogSubtitle")}
-                        confirmLabel={t("addService")}
-                        pending={pending}
-                        confirmDisabled={!slug.trim() || !name.trim()}
-                        onCancel={() => {
-                            if (!pending) {
-                                setCreateOpen(false);
-                                setSlug("");
-                                setName("");
-                                setCritical(true);
-                                setStaleAfterSeconds(90);
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void createService();
-                        }}
-                    >
-                        <div className="gh-dialog-stack">
-                            {error
-                                ? <Banner variant="critical" title={error}/>
-                                : null}
-                            <div className="dialog-grid-2">
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("slugLabel")}</FormControl.Label>
-                                    <TextInput
-                                        block
-                                        value={slug}
-                                        placeholder="auth"
-                                        onChange={(event) => setSlug(event.target.value.toLowerCase())}
-                                    />
-                                    <FormControl.Caption>
-                                        {t("slugCaption")}
-                                    </FormControl.Caption>
-                                </FormControl>
-                                <FormControl disabled={pending}>
-                                    <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
-                                    <TextInput
-                                        block
-                                        value={name}
-                                        placeholder={t("displayNamePlaceholder")}
-                                        onChange={(event) => setName(event.target.value)}
-                                    />
-                                    <FormControl.Caption>
-                                        {t("displayNameCaption")}
-                                    </FormControl.Caption>
-                                </FormControl>
-                            </div>
+            {createOpen ? (
+                <FormDialog
+                    title={t("createDialogTitle")}
+                    subtitle={t("createDialogSubtitle")}
+                    confirmLabel={t("addService")}
+                    pending={pending}
+                    confirmDisabled={!slug.trim() || !name.trim()}
+                    onCancel={() => {
+                        if (!pending) {
+                            setCreateOpen(false);
+                            setSlug("");
+                            setName("");
+                            setCritical(true);
+                            setStaleAfterSeconds(90);
+                            setError(null);
+                        }
+                    }}
+                    onConfirm={() => {
+                        void createService();
+                    }}
+                >
+                    <div className="gh-dialog-stack">
+                        {error ? (
+                            <Banner
+                                variant="critical"
+                                title={error}
+                            />
+                        ) : null}
+                        <div className="dialog-grid-2">
                             <FormControl disabled={pending}>
-                                <FormControl.Label>{t("staleThresholdSecondsLabel")}</FormControl.Label>
+                                <FormControl.Label>{t("slugLabel")}</FormControl.Label>
                                 <TextInput
                                     block
-                                    type="number"
-                                    min={10}
-                                    value={String(staleAfterSeconds)}
-                                    onChange={(event) => setStaleAfterSeconds(Number(event.target.value))}
+                                    value={slug}
+                                    placeholder="auth"
+                                    onChange={(event) => setSlug(event.target.value.toLowerCase())}
                                 />
-                                <FormControl.Caption>
-                                    {t("staleThresholdCaption")}
-                                </FormControl.Caption>
+                                <FormControl.Caption>{t("slugCaption")}</FormControl.Caption>
                             </FormControl>
-                            <div className="gh-dialog-option-list">
-                                <DialogOptionRow
-                                    title={t("criticalOptionTitle")}
-                                    description={t("criticalOptionDesc")}
-                                    checked={critical}
-                                    disabled={pending}
-                                    onChange={setCritical}
+                            <FormControl disabled={pending}>
+                                <FormControl.Label>{t("displayNameLabel")}</FormControl.Label>
+                                <TextInput
+                                    block
+                                    value={name}
+                                    placeholder={t("displayNamePlaceholder")}
+                                    onChange={(event) => setName(event.target.value)}
                                 />
-                            </div>
+                                <FormControl.Caption>{t("displayNameCaption")}</FormControl.Caption>
+                            </FormControl>
                         </div>
-                    </FormDialog>
-                )
-                : null}
+                        <FormControl disabled={pending}>
+                            <FormControl.Label>{t("staleThresholdSecondsLabel")}</FormControl.Label>
+                            <TextInput
+                                block
+                                type="number"
+                                min={10}
+                                value={String(staleAfterSeconds)}
+                                onChange={(event) =>
+                                    setStaleAfterSeconds(Number(event.target.value))
+                                }
+                            />
+                            <FormControl.Caption>{t("staleThresholdCaption")}</FormControl.Caption>
+                        </FormControl>
+                        <div className="gh-dialog-option-list">
+                            <DialogOptionRow
+                                title={t("criticalOptionTitle")}
+                                description={t("criticalOptionDesc")}
+                                checked={critical}
+                                disabled={pending}
+                                onChange={setCritical}
+                            />
+                        </div>
+                    </div>
+                </FormDialog>
+            ) : null}
 
-            {deleteTarget
-                ? (
-                    <ConfirmDialog
-                        title={t("deleteServiceTitle")}
-                        confirmLabel={tCommon("delete")}
-                        pending={pending}
-                        onCancel={() => {
-                            if (!pending) {
-                                setDeleteTarget(null);
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void deleteService();
-                        }}
-                    >
-                        {error
-                            ? <Banner variant="critical" title={error}/>
-                            : null}
-                        <div className="gh-dialog-summary">
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("serviceNameLabel")}</span>
-                                <span className="gh-dialog-kv-value">{deleteTarget.name}</span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("serviceSlugLabel")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <code className="gh-code">{deleteTarget.slug}</code>
-                                </span>
-                            </div>
+            {deleteTarget ? (
+                <ConfirmDialog
+                    title={t("deleteServiceTitle")}
+                    confirmLabel={tCommon("delete")}
+                    pending={pending}
+                    onCancel={() => {
+                        if (!pending) {
+                            setDeleteTarget(null);
+                            setError(null);
+                        }
+                    }}
+                    onConfirm={() => {
+                        void deleteService();
+                    }}
+                >
+                    {error ? (
+                        <Banner
+                            variant="critical"
+                            title={error}
+                        />
+                    ) : null}
+                    <div className="gh-dialog-summary">
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("serviceNameLabel")}</span>
+                            <span className="gh-dialog-kv-value">{deleteTarget.name}</span>
                         </div>
-                        <Text>
-                            {t("deleteServiceConfirmDesc")}
-                        </Text>
-                    </ConfirmDialog>
-                )
-                : null}
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("serviceSlugLabel")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <code className="gh-code">{deleteTarget.slug}</code>
+                            </span>
+                        </div>
+                    </div>
+                    <Text>{t("deleteServiceConfirmDesc")}</Text>
+                </ConfirmDialog>
+            ) : null}
         </>
     );
 }

@@ -36,53 +36,68 @@ function CurrentSource({ profile, projectPath }: { profile: BuildProfile; projec
         <section className="gh-section">
             <header className="gh-section-header">
                 <h2 className="gh-section-title">{t("current")}</h2>
-                <LinkButton href={projectPath + "/channels"}>{t("channels")}</LinkButton>
+                <LinkButton href={`${projectPath}/channels`}>{t("channels")}</LinkButton>
             </header>
-            <div className={"gh-box gh-box-list " + styles.current}>
+            <div className={`gh-box gh-box-list ${styles.current}`}>
                 <div className="gh-box-row gh-list-row">
                     <div className="gh-row-content">
                         <div className="gh-row-actions">
-                            <RepoIcon/>
-                            <Link href={url} target="_blank"
-                                  rel="noopener noreferrer">{profile.repository}</Link>
-                            <GitBranchIcon/> {profile.ref}
+                            <RepoIcon />
+                            <Link
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                {profile.repository}
+                            </Link>
+                            <GitBranchIcon /> {profile.ref}
                         </div>
                         <span className="gh-muted">
-                            {t("imported")} <Link href={url + "/commit/" + profile.commit}
-                                                  target="_blank" rel="noopener noreferrer">
+                            {t("imported")}{" "}
+                            <Link
+                                href={`${url}/commit/${profile.commit}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
                                 <code>{profile.commit.slice(0, 12)}</code>
                             </Link>
                         </span>
                     </div>
-                    <span className="gh-row-actions"><WorkflowIcon/> {profile.workflow}</span>
+                    <span className="gh-row-actions">
+                        <WorkflowIcon /> {profile.workflow}
+                    </span>
                 </div>
                 <div className="gh-box-row gh-list-row">
                     <span>{t("baseline")}</span>
-                    <code>{profile.baseline.base} · #{profile.baseline.code}</code>
+                    <code>
+                        {profile.baseline.base} (#{profile.baseline.code})
+                    </code>
                 </div>
                 <div className="gh-box-row gh-list-row">
                     <div className="gh-row-content">
                         <strong>{t("targets", { count: profile.targetIds.length })}</strong>
-                        <span className="gh-muted">
+                        <span className="gh-meta-strip">
                             {[
                                 t("direct"),
-                                ...profile.repositories.map(format => format.toUpperCase()),
-                                ...(
-                                    profile.github
-                                        ? ["GitHub Releases"]
-                                        : []
-                                ),
-                            ].join(" · ")}
+                                ...profile.repositories.map((format) => format.toUpperCase()),
+                                ...(profile.github ? ["GitHub Releases"] : []),
+                            ].map((name) => (
+                                <span key={name}>{name}</span>
+                            ))}
                         </span>
                     </div>
-                    <Link href={projectPath + "/targets"}>{t("targetsLink")}</Link>
+                    <Link href={`${projectPath}/targets`}>{t("targetsLink")}</Link>
                 </div>
             </div>
         </section>
     );
 }
 
-export function SourceSettings({ initial, owner, projectPath }: {
+export function SourceSettings({
+    initial,
+    owner,
+    projectPath,
+}: {
     initial: BuildProfile | null;
     owner: boolean;
     projectPath: string;
@@ -98,12 +113,12 @@ export function SourceSettings({ initial, owner, projectPath }: {
     const [pending, setPending] = useState(false);
     const [revision, setRevision] = useState(0);
     const installing = useRef(false);
-    const endpoint = projectPath.replace("/admin/", "/api/v3/") + "/automation/repository";
+    const endpoint = `${projectPath.replace("/admin/", "/api/v3/")}/automation/repository`;
 
     function refresh() {
         setLoadError("");
         setLoading(true);
-        setRevision(value => value + 1);
+        setRevision((value) => value + 1);
     }
 
     useEffect(() => {
@@ -113,20 +128,20 @@ export function SourceSettings({ initial, owner, projectPath }: {
         const controller = new AbortController();
         const { signal } = controller;
         apiFetch<Catalog>(endpoint, { signal })
-            .then(data => {
+            .then((data) => {
                 if (!signal.aborted) {
-                    setCatalog(data.discoveryError === "GITHUB_APP_INVALID"
-                        ? undefined
-                        : data);
+                    setCatalog(data.discoveryError === "GITHUB_APP_INVALID" ? undefined : data);
                     setProfile(data.profile);
                     if (data.discoveryError) {
-                        setLoadError(isKnownApiErrorCode(data.discoveryError)
-                            ? errors(data.discoveryError)
-                            : t("loadError"));
+                        setLoadError(
+                            isKnownApiErrorCode(data.discoveryError)
+                                ? errors(data.discoveryError)
+                                : t("loadError"),
+                        );
                     }
                 }
             })
-            .catch(cause => {
+            .catch((cause) => {
                 if (!signal.aborted) {
                     if (cause instanceof ApiClientError && cause.code === "GITHUB_APP_INVALID") {
                         setCatalog(undefined);
@@ -160,9 +175,7 @@ export function SourceSettings({ initial, owner, projectPath }: {
 
     const apps = catalog?.apps;
     const empty = !catalog?.options.length;
-    const installUrl = apps
-        ? githubUrl(`apps/${apps.build}/installations/new`)
-        : undefined;
+    const installUrl = apps ? githubUrl(`apps/${apps.build}/installations/new`) : undefined;
 
     function onInstall() {
         installing.current = true;
@@ -170,97 +183,138 @@ export function SourceSettings({ initial, owner, projectPath }: {
 
     return (
         <div className="gh-form-page">
-            {profile && <CurrentSource profile={profile} projectPath={projectPath}/>}
-            {owner
-                ? <section className="gh-section">
+            {profile && (
+                <CurrentSource
+                    profile={profile}
+                    projectPath={projectPath}
+                />
+            )}
+            {owner ? (
+                <section className="gh-section">
                     <header className="gh-section-header">
-                        <h2 className="gh-section-title">{t(profile
-                            ? "reimport"
-                            : "import")}</h2>
-                        <Button leadingVisual={SyncIcon} disabled={loading || pending}
-                                loading={loading} onClick={refresh}>
+                        <h2 className="gh-section-title">{t(profile ? "reimport" : "import")}</h2>
+                        <Button
+                            leadingVisual={SyncIcon}
+                            disabled={loading || pending}
+                            loading={loading}
+                            onClick={refresh}
+                        >
                             {t("reload")}
                         </Button>
                     </header>
                     <p className="gh-muted">{t("importHint")}</p>
-                    {loadError && <div role="alert"><Banner variant="critical" title={loadError}/>
-                    </div>}
-                    {!catalog && loading
-                        ? <Spinner size="small"/>
-                        : apps
-                            ? (
-                                <>
-                                    {empty
-                                        ? <div className={"gh-box " + styles.access}>
-                                            <div className={styles.accessText}>
-                                                <MarkGithubIcon size={24}/>
-                                                <div className="gh-row-content">
-                                                    <strong>{t(loadError || catalog.truncated
+                    {loadError && (
+                        <div role="alert">
+                            <Banner
+                                variant="critical"
+                                title={loadError}
+                            />
+                        </div>
+                    )}
+                    {!catalog && loading ? (
+                        <Spinner size="small" />
+                    ) : apps ? (
+                        <>
+                            {empty ? (
+                                <div className={`gh-box ${styles.access}`}>
+                                    <div className={styles.accessText}>
+                                        <MarkGithubIcon size={24} />
+                                        <div className="gh-row-content">
+                                            <strong>
+                                                {t(
+                                                    loadError || catalog.truncated
                                                         ? "access"
-                                                        : "none")}</strong>
-                                                    <span className="gh-muted">{t(
-                                                        "installHint",
-                                                        { app: apps.build },
-                                                    )}</span>
-                                                    <span className="gh-muted">{t("allowed")}</span>
-                                                </div>
-                                            </div>
-                                            <LinkButton href={installUrl}
-                                                        target="_blank" rel="noopener noreferrer"
-                                                        trailingVisual={LinkExternalIcon}
-                                                        variant="primary" onClick={onInstall}>
-                                                {t("install")}
-                                            </LinkButton>
+                                                        : "none",
+                                                )}
+                                            </strong>
+                                            <span className="gh-muted">
+                                                {t("installHint", { app: apps.build })}
+                                            </span>
+                                            <span className="gh-muted">{t("allowed")}</span>
                                         </div>
-                                        : <div className="gh-row-actions gh-muted">
-                            <span className="gh-row-actions">
-                                <MarkGithubIcon/>
-                                {t(catalog.truncated
-                                    ? "listed"
-                                    : "available", { count: catalog.options.length })}
-                            </span>
-                                            <Link href={installUrl} target="_blank"
-                                                  rel="noopener noreferrer" onClick={onInstall}>
-                                                {t("grantAccess")} <LinkExternalIcon/>
-                                            </Link>
-                                        </div>}
-                                    <RepositoryForm
-                                        endpoint={endpoint} revision={revision} profile={profile}
-                                        options={catalog.options} truncated={catalog.truncated}
-                                        releaseApp={apps.release} onInstall={onInstall}
-                                        loading={loading} pending={pending} setPending={setPending}
-                                        onImported={next => {
-                                            setProfile(next);
-                                            showFlash(t("success"), "success");
-                                            router.refresh();
-                                        }}/>
-                                </>
-                            )
-                            : (
-                                <div className="gh-box">
-                                    {!loadError && <div className={styles.access}>
-                                        <div className={styles.accessText}>
-                                            <MarkGithubIcon size={24}/>
-                                            <div className="gh-row-content">
-                                                <h3>{t("notConfigured")}</h3>
-                                                <span
-                                                    className="gh-muted">{t("notConfiguredHint")}</span>
-                                            </div>
-                                        </div>
-                                        <LinkButton href={githubUrl("settings/apps/new")}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    trailingVisual={LinkExternalIcon}
-                                                    variant="primary">
-                                            {t("createApp")}
-                                        </LinkButton>
-                                    </div>}
-                                    <AppGuide showCreateLink={!!loadError}/>
-                                    <RepositoryGuide/>
+                                    </div>
+                                    <LinkButton
+                                        href={installUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        trailingVisual={LinkExternalIcon}
+                                        variant="primary"
+                                        onClick={onInstall}
+                                    >
+                                        {t("install")}
+                                    </LinkButton>
+                                </div>
+                            ) : (
+                                <div className="gh-row-actions gh-muted">
+                                    <span className="gh-row-actions">
+                                        <MarkGithubIcon />
+                                        {t(catalog.truncated ? "listed" : "available", {
+                                            count: catalog.options.length,
+                                        })}
+                                    </span>
+                                    <Link
+                                        href={installUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={onInstall}
+                                    >
+                                        {t("grantAccess")} <LinkExternalIcon />
+                                    </Link>
                                 </div>
                             )}
+                            <RepositoryForm
+                                endpoint={endpoint}
+                                revision={revision}
+                                profile={profile}
+                                options={catalog.options}
+                                truncated={catalog.truncated}
+                                releaseApp={apps.release}
+                                onInstall={onInstall}
+                                loading={loading}
+                                pending={pending}
+                                setPending={setPending}
+                                onImported={(next) => {
+                                    setProfile(next);
+                                    showFlash(t("success"), "success");
+                                    router.refresh();
+                                }}
+                            />
+                        </>
+                    ) : (
+                        <div className="gh-box">
+                            {!loadError && (
+                                <div className={styles.access}>
+                                    <div className={styles.accessText}>
+                                        <MarkGithubIcon size={24} />
+                                        <div className="gh-row-content">
+                                            <h3>{t("notConfigured")}</h3>
+                                            <span className="gh-muted">
+                                                {t("notConfiguredHint")}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <LinkButton
+                                        href={githubUrl("settings/apps/new")}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        trailingVisual={LinkExternalIcon}
+                                        variant="primary"
+                                    >
+                                        {t("createApp")}
+                                    </LinkButton>
+                                </div>
+                            )}
+                            <AppGuide showCreateLink={!!loadError} />
+                            <RepositoryGuide />
+                        </div>
+                    )}
                 </section>
-                : <Banner variant="info" title={t("owner")}/>}
+            ) : (
+                <Banner
+                    variant="info"
+                    title={t("owner")}
+                />
+            )}
         </div>
     );
 }

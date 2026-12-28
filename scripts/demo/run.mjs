@@ -1,11 +1,11 @@
-import {spawn, spawnSync} from "node:child_process";
-import {createHash, randomBytes} from "node:crypto";
-import {once} from "node:events";
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync} from "node:fs";
-import {createServer, request} from "node:http";
-import {join, relative} from "node:path";
-import {setTimeout as delay} from "node:timers/promises";
-import {fileURLToPath} from "node:url";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { join, relative } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const name = "better-apiv3-demo";
@@ -40,8 +40,11 @@ function podman(args, options = {}) {
 function ensureStorage(volume) {
     podman(["volume", "create", "--ignore", "--label", label, volume]);
     const [info] = JSON.parse(podman(["volume", "inspect", volume]).stdout);
-    if (info.Labels?.[owner] !== "1" || info.Driver !== "local" || Object.keys(info.Options
-                                                                               ?? {}).length) {
+    if (
+        info.Labels?.[owner] !== "1"
+        || info.Driver !== "local"
+        || Object.keys(info.Options ?? {}).length
+    ) {
         throw new Error(`Refusing to use a volume outside this demo: ${volume}`);
     }
 }
@@ -74,11 +77,11 @@ function start(part, args) {
 }
 
 function stop(id) {
-    const result = podman(["stop", "--ignore", "--time", "5", id], {allowFailure: true});
-    if (result.status
-        !== 0
-        && podman(["container", "exists", id], {allowFailure: true}).status
-        !== 1) {
+    const result = podman(["stop", "--ignore", "--time", "5", id], { allowFailure: true });
+    if (
+        result.status !== 0
+        && podman(["container", "exists", id], { allowFailure: true }).status !== 1
+    ) {
         console.warn(result.stderr.trim());
         process.exitCode = 1;
     }
@@ -87,7 +90,7 @@ function stop(id) {
 function sourceDigest() {
     const files = ["package.json", "bun.lock", "tsconfig.json", "next.config.ts"];
     for (const dir of ["src", "messages", "drizzle", "worker", "scripts/demo"]) {
-        const entries = readdirSync(join(root, dir), {recursive: true, withFileTypes: true});
+        const entries = readdirSync(join(root, dir), { recursive: true, withFileTypes: true });
         for (const entry of entries) {
             const path = join(entry.parentPath, entry.name);
             if (entry.isFile() && !entry.name.startsWith(".env") && path !== import.meta.filename) {
@@ -106,12 +109,12 @@ function sourceDigest() {
 async function build(signal, rebuild) {
     const sourceLabel = `${owner}.source`;
     const digest = sourceDigest();
-    const cached = podman(["image", "inspect", image], {allowFailure: true});
-    if (!rebuild
-        && cached.status
-        === 0
-        && JSON.parse(cached.stdout)[0].Labels?.[sourceLabel]
-        === digest) {
+    const cached = podman(["image", "inspect", image], { allowFailure: true });
+    if (
+        !rebuild
+        && cached.status === 0
+        && JSON.parse(cached.stdout)[0].Labels?.[sourceLabel] === digest
+    ) {
         console.log("Using the existing demo image.");
         return;
     }
@@ -122,9 +125,7 @@ async function build(signal, rebuild) {
             ...cli,
             "build",
             "--quiet",
-            rebuild
-                ? "--no-cache"
-                : "--layers",
+            rebuild ? "--no-cache" : "--layers",
             "--network=none",
             "--http-proxy=false",
             "--label",
@@ -152,23 +153,21 @@ async function build(signal, rebuild) {
 function proxy(socketPath) {
     return createServer((req, res) => {
         if (
-            req.headers.host !== host ||
-            (
-                req.headers.origin && req.headers.origin !== origin
-            ) ||
-            !req.url?.startsWith("/") ||
-            req.url.startsWith("//")
+            req.headers.host !== host
+            || (req.headers.origin && req.headers.origin !== origin)
+            || !req.url?.startsWith("/")
+            || req.url.startsWith("//")
         ) {
             res.writeHead(403).end();
             return;
         }
-        const headers = {...req.headers};
+        const headers = { ...req.headers };
         for (const key of Object.keys(headers)) {
             if (
-                key.startsWith("x-forwarded-") ||
-                key === "forwarded" ||
-                key === "authorization" ||
-                key === "x-local-source"
+                key.startsWith("x-forwarded-")
+                || key === "forwarded"
+                || key === "authorization"
+                || key === "x-local-source"
             ) {
                 delete headers[key];
             }
@@ -180,7 +179,7 @@ function proxy(socketPath) {
                 .join("; ");
         }
         const upstream = request(
-            {socketPath, headers, path: req.url, method: req.method},
+            { socketPath, headers, path: req.url, method: req.method },
             (response) => {
                 res.writeHead(response.statusCode, response.headers);
                 response.pipe(res);
@@ -189,10 +188,10 @@ function proxy(socketPath) {
         res.on("close", () => upstream.destroy());
         upstream.on("error", () => {
             if (!res.headersSent) {
-                res.writeHead(
-                    503,
-                    {"Content-Type": "text/plain; charset=utf-8", "Retry-After": "5"},
-                );
+                res.writeHead(503, {
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Retry-After": "5",
+                });
             }
             res.end("演示环境正在启动，请稍后刷新。");
         });
@@ -206,27 +205,25 @@ async function ready(id, check, signal) {
         if (await check()) {
             return;
         }
-        if (podman(["container", "exists", id], {allowFailure: true}).status !== 0) {
+        if (podman(["container", "exists", id], { allowFailure: true }).status !== 0) {
             throw new Error(`Demo container exited during startup: ${id.slice(0, 12)}`);
         }
-        await delay(500, undefined, {signal});
+        await delay(500, undefined, { signal });
     }
     throw new Error("Demo startup timed out.");
 }
 
 async function main() {
     const option = process.argv[2];
-    if (process.argv.length > 3 || (
-        option && option !== "--stop" && option !== "--rebuild"
-    )) {
+    if (process.argv.length > 3 || (option && option !== "--stop" && option !== "--rebuild")) {
         throw new Error("Usage: bun run demo [--stop | --rebuild]");
     }
     if (option === "--stop") {
         const ids = podman(["ps", "--filter", `label=${label}`, "--format", "{{.Names}} {{.ID}}"])
             .stdout.trim()
             .split("\n");
-        const idFor = (part) => ids.find((row) => row.startsWith(`${name}-${part} `))
-            ?.split(" ")[1];
+        const idFor = (part) =>
+            ids.find((row) => row.startsWith(`${name}-${part} `))?.split(" ")[1];
         const web = idFor("web");
         const services = [idFor("cache"), idFor("db")].filter(Boolean);
         if (!web && !services.length) {
@@ -240,8 +237,9 @@ async function main() {
             for (let attempt = 0; services.length && attempt < 25; attempt++) {
                 if (
                     services.every(
-                        (id) => podman(["container", "exists", id], {allowFailure: true}).status
-                                === 1,
+                        (id) =>
+                            podman(["container", "exists", id], { allowFailure: true }).status
+                            === 1,
                     )
                 ) {
                     return;
@@ -258,7 +256,7 @@ async function main() {
         throw new Error("Run bun install --frozen-lockfile first.");
     }
     const controller = new AbortController();
-    const {signal} = controller;
+    const { signal } = controller;
     for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(event, () => controller.abort());
     }
@@ -318,15 +316,15 @@ async function main() {
                         "-d",
                         "better_apiv3_demo",
                     ],
-                    {allowFailure: true},
+                    { allowFailure: true },
                 ).status === 0,
             signal,
         );
         await ready(
             cache,
             () =>
-                podman(["exec", cache, "redis-cli", "ping"], {allowFailure: true}).stdout.trim() ===
-                "PONG",
+                podman(["exec", cache, "redis-cli", "ping"], { allowFailure: true }).stdout.trim()
+                === "PONG",
             signal,
         );
         const web = start("web", [
@@ -344,7 +342,7 @@ async function main() {
             `${mirrorKey},type=env,target=MIRROR_CREDENTIAL_KEY`,
             image,
         ]);
-        const logs = spawn("podman", [...cli, "logs", "--follow", web], {stdio: "inherit"});
+        const logs = spawn("podman", [...cli, "logs", "--follow", web], { stdio: "inherit" });
         const finished = once(logs, "exit");
         try {
             await ready(
@@ -390,15 +388,13 @@ Ctrl+C stops the demo and keeps your data.
         for (const id of containers) {
             stop(id);
         }
-        rmSync(bridge, {recursive: true, force: true});
+        rmSync(bridge, { recursive: true, force: true });
     }
 }
 
 main().catch((error) => {
     console.error(
-        error.code === "EADDRINUSE"
-            ? `The demo port is already in use: ${origin}`
-            : error.message,
+        error.code === "EADDRINUSE" ? `The demo port is already in use: ${origin}` : error.message,
     );
     process.exitCode = 1;
 });

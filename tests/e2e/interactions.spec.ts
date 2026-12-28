@@ -9,7 +9,9 @@ test("publishes without an explicit save first, using the latest content", async
     await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements`);
     await page.getByRole("button", { name: "新建公告" }).click();
     await expect(page).toHaveURL(
-        new RegExp(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/[0-9a-f-]+$`),
+        new RegExp(
+            `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/[0-9a-f-]+$`,
+        ),
     );
 
     await page.getByLabel("标题").fill("E2E 直接发布");
@@ -49,15 +51,11 @@ test("protects unsaved content when navigating away", async ({ page }) => {
     await page.getByRole("link", { name: "公告", exact: true }).first().click();
     await expect(page.getByRole("dialog", { name: "未保存的修改" })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "继续编辑" }).click();
-    await expect(page).toHaveURL(
-        new RegExp(`/announcements/${ANNOUNCEMENT_ID}$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/announcements/${ANNOUNCEMENT_ID}$`));
 });
 
 test("creates a lobby credential and shows the token once", async ({ page }) => {
-    await page.goto(
-        `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
-    );
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`);
 
     await page.getByRole("button", { name: "创建凭证" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "创建", exact: true }).click();
@@ -86,9 +84,7 @@ test("opens the mobile project navigation", async ({ page }) => {
     await page.getByRole("button", { name: "项目导航" }).click();
     await expect(page.getByRole("dialog", { name: "项目导航" })).toBeVisible();
     await page.getByRole("dialog").getByRole("link", { name: "构建目标", exact: true }).click();
-    await expect(page).toHaveURL(
-        new RegExp(`/projects/${PROJECT_ID}/targets$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}/targets$`));
 });
 
 test("opens the mobile organization navigation", async ({ page }) => {

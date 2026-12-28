@@ -28,9 +28,7 @@ export function normalizeUiLocale(input: string | null | undefined): UiLocale | 
     return null;
 }
 
-export function negotiateUiLocaleFromHeader(
-    acceptLanguage: string | null | undefined,
-): UiLocale {
+export function negotiateUiLocaleFromHeader(acceptLanguage: string | null | undefined): UiLocale {
     if (!acceptLanguage) {
         return DEFAULT_UI_LOCALE;
     }
@@ -53,11 +51,7 @@ export function negotiateUiLocaleFromHeader(
             return { tag, q, index };
         })
         .filter((item) => item.tag && item.q > 0)
-        .sort((a, b) => (
-            b.q !== a.q
-                ? b.q - a.q
-                : a.index - b.index
-        ));
+        .sort((a, b) => (b.q !== a.q ? b.q - a.q : a.index - b.index));
 
     for (const candidate of candidates) {
         const matched = normalizeUiLocale(candidate.tag);

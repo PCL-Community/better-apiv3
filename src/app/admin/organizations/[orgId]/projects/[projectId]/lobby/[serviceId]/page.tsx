@@ -25,13 +25,11 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function LobbyServicePage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string; projectId: string; serviceId: string }>;
-    },
-) {
+export default async function LobbyServicePage({
+    params,
+}: {
+    params: Promise<{ orgId: string; projectId: string; serviceId: string }>;
+}) {
     const { orgId, projectId, serviceId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -103,12 +101,10 @@ export default async function LobbyServicePage(
                 service={service}
                 credentials={credentials}
                 status={status}
-                heartbeatUrl={`${getEnv()
-                    .APP_ORIGIN
-                    .replace(
-                        /\/+$/,
-                        "",
-                    )}/v3/${organization.slug}/${project.slug}/lobby/services/${service.slug}/heartbeat`}
+                heartbeatUrl={`${getEnv().APP_ORIGIN.replace(
+                    /\/+$/,
+                    "",
+                )}/v3/${organization.slug}/${project.slug}/lobby/services/${service.slug}/heartbeat`}
                 canManage={role !== "viewer"}
                 canManageCredentials={canManageSensitive}
             />

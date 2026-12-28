@@ -52,9 +52,7 @@ function isOpenPgpUsage(usage: SigningKeyUsage): boolean {
 }
 
 function defaultScheme(usage: SigningKeyUsage): SignatureScheme {
-    return isOpenPgpUsage(usage)
-        ? "openpgp-rsa4096"
-        : "ml-dsa-87";
+    return isOpenPgpUsage(usage) ? "openpgp-rsa4096" : "ml-dsa-87";
 }
 
 function schemeOptions(usage: SigningKeyUsage): SignatureScheme[] {
@@ -69,24 +67,20 @@ type PendingStateChange = {
 };
 
 function formatKeyId(keyId: string): string {
-    return keyId.length > 24
-        ? `${keyId.slice(0, 12)}…${keyId.slice(-8)}`
-        : keyId;
+    return keyId.length > 24 ? `${keyId.slice(0, 12)}…${keyId.slice(-8)}` : keyId;
 }
 
-export function SigningKeysManager(
-    {
-        organizationId,
-        projectId,
-        initialKeys,
-        canManage,
-    }: {
-        organizationId: string;
-        projectId: string;
-        initialKeys: SigningKeyDto[];
-        canManage: boolean;
-    },
-) {
+export function SigningKeysManager({
+    organizationId,
+    projectId,
+    initialKeys,
+    canManage,
+}: {
+    organizationId: string;
+    projectId: string;
+    initialKeys: SigningKeyDto[];
+    canManage: boolean;
+}) {
     const t = useTranslations("SigningKeys");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -99,15 +93,14 @@ export function SigningKeysManager(
 
     function setUsageFilter(usage: SigningKeyUsage | "all") {
         changeFilters({
-            usage: usage === "all"
-                ? ""
-                : usage,
+            usage: usage === "all" ? "" : usage,
         });
     }
 
-    const usageFilter = query.length === 1
-        ? signingKeyUsageValues.find((value) => value === query[0]) ?? "all"
-        : "all";
+    const usageFilter =
+        query.length === 1
+            ? (signingKeyUsageValues.find((value) => value === query[0]) ?? "all")
+            : "all";
     const [usage, setUsage] = useState<SigningKeyUsage | "">("");
     const [scheme, setScheme] = useState<SignatureScheme>("ml-dsa-87");
     const [publicKey, setPublicKey] = useState("");
@@ -135,9 +128,7 @@ export function SigningKeysManager(
             id: "usage",
             header: t("colUsage"),
             renderCell: (key) => (
-                <Label variant="secondary">
-                    {t(USAGE_LABEL_KEYS[key.usage])}
-                </Label>
+                <Label variant="secondary">{t(USAGE_LABEL_KEYS[key.usage])}</Label>
             ),
         },
         {
@@ -145,7 +136,10 @@ export function SigningKeysManager(
             header: t("colKeyId"),
             renderCell: (key) => (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                    <code className="gh-code" title={key.keyId}>
+                    <code
+                        className="gh-code"
+                        title={key.keyId}
+                    >
                         {formatKeyId(key.keyId)}
                     </code>
                     <IconButton
@@ -169,16 +163,20 @@ export function SigningKeysManager(
             id: "state",
             header: t("colState"),
             renderCell: (key) => (
-                <Label variant={key.state === "active"
-                    ? "success"
-                    : key.state === "revoked"
-                        ? "danger"
-                        : "secondary"}>
+                <Label
+                    variant={
+                        key.state === "active"
+                            ? "success"
+                            : key.state === "revoked"
+                              ? "danger"
+                              : "secondary"
+                    }
+                >
                     {key.state === "active"
                         ? t("stateActive")
                         : key.state === "revoked"
-                            ? t("stateRevoked")
-                            : t("stateRetired")}
+                          ? t("stateRevoked")
+                          : t("stateRetired")}
                 </Label>
             ),
         },
@@ -186,7 +184,10 @@ export function SigningKeysManager(
             id: "createdAt",
             header: t("colCreatedAt"),
             renderCell: (key) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {formatDateTime(key.createdAt, locale)}
                 </Text>
             ),
@@ -198,28 +199,24 @@ export function SigningKeysManager(
             header: "",
             renderCell: (key) => (
                 <span style={{ display: "inline-flex", gap: 4 }}>
-                    {key.state === "active"
-                        ? (
-                            <Button
-                                size="small"
-                                variant="invisible"
-                                onClick={() => setStateChange({ key, targetState: "retired" })}
-                            >
-                                {t("retireAction")}
-                            </Button>
-                        )
-                        : null}
-                    {key.state !== "revoked"
-                        ? (
-                            <Button
-                                size="small"
-                                variant="danger"
-                                onClick={() => setStateChange({ key, targetState: "revoked" })}
-                            >
-                                {t("revokeAction")}
-                            </Button>
-                        )
-                        : null}
+                    {key.state === "active" ? (
+                        <Button
+                            size="small"
+                            variant="invisible"
+                            onClick={() => setStateChange({ key, targetState: "retired" })}
+                        >
+                            {t("retireAction")}
+                        </Button>
+                    ) : null}
+                    {key.state === "revoked" ? null : (
+                        <Button
+                            size="small"
+                            variant="danger"
+                            onClick={() => setStateChange({ key, targetState: "revoked" })}
+                        >
+                            {t("revokeAction")}
+                        </Button>
+                    )}
                 </span>
             ),
         });
@@ -242,9 +239,7 @@ export function SigningKeysManager(
                 },
             );
             showFlash(
-                stateChange.targetState === "revoked"
-                    ? t("revokedFlash")
-                    : t("retiredFlash"),
+                stateChange.targetState === "revoked" ? t("revokedFlash") : t("retiredFlash"),
                 "success",
             );
             setStateChange(null);
@@ -259,26 +254,20 @@ export function SigningKeysManager(
     function selectUsage(next: SigningKeyUsage | "") {
         setError(null);
         setUsage(next);
-        if (next && (
-            !open || !usage || !schemeOptions(next).includes(scheme)
-        )) {
+        if (next && (!open || !usage || !schemeOptions(next).includes(scheme))) {
             setScheme(defaultScheme(next));
         }
     }
 
     const openPgp = !!usage && isOpenPgpUsage(usage);
-    const schemes = usage
-        ? schemeOptions(usage)
-        : [];
+    const schemes = usage ? schemeOptions(usage) : [];
     const keyText = publicKey.trim();
     const keyError = /-----BEGIN [^\r\n-]*PRIVATE KEY(?: BLOCK)?-----/i.test(keyText)
         ? t("privateKeyError")
-        : keyText.startsWith("-----BEGIN ") && openPgp !== keyText.startsWith(
-            "-----BEGIN PGP PUBLIC KEY BLOCK-----")
-            ? t(openPgp
-                ? "openPgpFormat"
-                : "spkiFormat")
-            : "";
+        : keyText.startsWith("-----BEGIN ")
+            && openPgp !== keyText.startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+          ? t(openPgp ? "openPgpFormat" : "spkiFormat")
+          : "";
 
     async function create() {
         if (!usage || !keyText || keyError || pending) {
@@ -308,11 +297,10 @@ export function SigningKeysManager(
         }
     }
 
-    const emptyDescription = usageFilter === "all"
-        ? t("emptyDesc")
-        : t(isOpenPgpUsage(usageFilter)
-            ? "openPgpFormat"
-            : "spkiFormat");
+    const emptyDescription =
+        usageFilter === "all"
+            ? t("emptyDesc")
+            : t(isOpenPgpUsage(usageFilter) ? "openPgpFormat" : "spkiFormat");
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
@@ -328,15 +316,16 @@ export function SigningKeysManager(
                             onChange={(event) => {
                                 const value = event.target.value;
                                 setUsageFilter(
-                                    value === "all"
-                                        ? "all"
-                                        : value as SigningKeyUsage,
+                                    value === "all" ? "all" : (value as SigningKeyUsage),
                                 );
                             }}
                         >
                             <Select.Option value="all">{t("allUsages")}</Select.Option>
                             {signingKeyUsageValues.map((value) => (
-                                <Select.Option key={value} value={value}>
+                                <Select.Option
+                                    key={value}
+                                    value={value}
+                                >
                                     {t(USAGE_LABEL_KEYS[value])}
                                 </Select.Option>
                             ))}
@@ -344,22 +333,18 @@ export function SigningKeysManager(
                     </FormControl>
                 }
                 action={
-                    canManage
-                        ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={() => {
-                                    selectUsage(usageFilter === "all"
-                                        ? ""
-                                        : usageFilter);
-                                    setOpen(true);
-                                }}
-                            >
-                                {t("registerButton")}
-                            </Button>
-                        )
-                        : null
+                    canManage ? (
+                        <Button
+                            variant="primary"
+                            leadingVisual={PlusIcon}
+                            onClick={() => {
+                                selectUsage(usageFilter === "all" ? "" : usageFilter);
+                                setOpen(true);
+                            }}
+                        >
+                            {t("registerButton")}
+                        </Button>
+                    ) : null
                 }
             />
             <AdminDataTable
@@ -367,52 +352,72 @@ export function SigningKeysManager(
                 data={visibleKeys}
                 columns={columns}
                 getRowId={(key) => key.id}
-                emptyTitle={usageFilter === "all"
-                    ? t("emptyTitle")
-                    : t("emptyUsage", { usage: t(USAGE_LABEL_KEYS[usageFilter]) })}
+                emptyTitle={
+                    usageFilter === "all"
+                        ? t("emptyTitle")
+                        : t("emptyUsage", { usage: t(USAGE_LABEL_KEYS[usageFilter]) })
+                }
                 emptyDescription={emptyDescription}
             />
-            {open
-                ? (
-                    <FormDialog
-                        title={t("registerDialogTitle")}
-                        subtitle={t("registerDialogSubtitle")}
-                        confirmLabel={t("registerConfirm")}
-                        width="xlarge"
-                        pending={pending}
-                        confirmDisabled={!usage || !keyText || !!keyError}
-                        onCancel={() => {
-                            if (!pending) {
-                                setOpen(false);
-                                setPublicKey("");
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => void create()}
-                    >
-                        <div className="gh-dialog-stack">
-                            {error
-                                ? <Banner variant="critical" title={error}/>
-                                : null}
-                            <FormControl disabled={pending} required>
-                                <FormControl.Label>{t("usageLabel")}</FormControl.Label>
-                                <Select
-                                    block
-                                    value={usage}
-                                    onChange={(event) => selectUsage(event.target.value as SigningKeyUsage)}
+            {open ? (
+                <FormDialog
+                    title={t("registerDialogTitle")}
+                    subtitle={t("registerDialogSubtitle")}
+                    confirmLabel={t("registerConfirm")}
+                    width="xlarge"
+                    pending={pending}
+                    confirmDisabled={!usage || !keyText || !!keyError}
+                    onCancel={() => {
+                        if (!pending) {
+                            setOpen(false);
+                            setPublicKey("");
+                            setError(null);
+                        }
+                    }}
+                    onConfirm={() => void create()}
+                >
+                    <div className="gh-dialog-stack">
+                        {error ? (
+                            <Banner
+                                variant="critical"
+                                title={error}
+                            />
+                        ) : null}
+                        <FormControl
+                            disabled={pending}
+                            required
+                        >
+                            <FormControl.Label>{t("usageLabel")}</FormControl.Label>
+                            <Select
+                                block
+                                value={usage}
+                                onChange={(event) =>
+                                    selectUsage(event.target.value as SigningKeyUsage)
+                                }
+                            >
+                                <Select.Option
+                                    value=""
+                                    disabled
                                 >
-                                    <Select.Option value=""
-                                                   disabled>{t("selectUsage")}</Select.Option>
-                                    {signingKeyUsageValues.map((value) => (
-                                        <Select.Option key={value} value={value}>
-                                            {t(USAGE_LABEL_KEYS[value])}
-                                        </Select.Option>
-                                    ))}
-                                </Select>
-                                {usage &&
-                                 <FormControl.Caption>{t(USAGE_CAPTIONS[usage])}</FormControl.Caption>}
-                            </FormControl>
-                            {usage && <>
+                                    {t("selectUsage")}
+                                </Select.Option>
+                                {signingKeyUsageValues.map((value) => (
+                                    <Select.Option
+                                        key={value}
+                                        value={value}
+                                    >
+                                        {t(USAGE_LABEL_KEYS[value])}
+                                    </Select.Option>
+                                ))}
+                            </Select>
+                            {usage && (
+                                <FormControl.Caption>
+                                    {t(USAGE_CAPTIONS[usage])}
+                                </FormControl.Caption>
+                            )}
+                        </FormControl>
+                        {usage && (
+                            <>
                                 <FormControl disabled={pending}>
                                     <FormControl.Label>{t("schemeLabel")}</FormControl.Label>
                                     <SegmentedControl
@@ -436,10 +441,10 @@ export function SigningKeysManager(
                                                 {value === "openpgp-pqc-mldsa87"
                                                     ? "ML-DSA-87 + Ed448"
                                                     : value === "openpgp-rsa4096"
-                                                        ? "RSA-4096"
-                                                        : value === "ml-dsa-87"
-                                                            ? "ML-DSA-87"
-                                                            : "RSA-4096"}
+                                                      ? "RSA-4096"
+                                                      : value === "ml-dsa-87"
+                                                        ? "ML-DSA-87"
+                                                        : "RSA-4096"}
                                             </SegmentedControl.Button>
                                         ))}
                                     </SegmentedControl>
@@ -447,15 +452,13 @@ export function SigningKeysManager(
                                         {openPgp
                                             ? t("openPgpFormat")
                                             : scheme === "ml-dsa-87"
-                                                ? t("mldsaCaption")
-                                                : t("rsaCaption")}
+                                              ? t("mldsaCaption")
+                                              : t("rsaCaption")}
                                     </FormControl.Caption>
                                 </FormControl>
                                 <FormControl disabled={pending}>
                                     <FormControl.Label>
-                                        {openPgp
-                                            ? t("openpgpPublicKeyLabel")
-                                            : t("publicKeyLabel")}
+                                        {openPgp ? t("openpgpPublicKeyLabel") : t("publicKeyLabel")}
                                     </FormControl.Label>
                                     <Textarea
                                         block
@@ -465,24 +468,31 @@ export function SigningKeysManager(
                                             fontFamily: "var(--fontStack-monospace)",
                                             fontSize: 12,
                                         }}
-                                        placeholder={openPgp
-                                            ? "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----"
-                                            : "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"}
+                                        placeholder={
+                                            openPgp
+                                                ? "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----"
+                                                : "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+                                        }
                                         value={publicKey}
                                         onChange={(event) => {
                                             setError(null);
                                             setPublicKey(event.target.value);
                                         }}
                                     />
-                                    {keyError && <FormControl.Validation
-                                        variant="error">{keyError}</FormControl.Validation>}
+                                    {keyError && (
+                                        <FormControl.Validation variant="error">
+                                            {keyError}
+                                        </FormControl.Validation>
+                                    )}
                                     <FormControl.Caption>
-                                        <span style={{
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 4,
-                                        }}>
-                                            <KeyIcon size={12}/>
+                                        <span
+                                            style={{
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <KeyIcon size={12} />
                                             <span>
                                                 {openPgp
                                                     ? t("openpgpCaption")
@@ -491,81 +501,90 @@ export function SigningKeysManager(
                                         </span>
                                     </FormControl.Caption>
                                 </FormControl>
-                            </>}
-                        </div>
-                    </FormDialog>
-                )
-                : null}
+                            </>
+                        )}
+                    </div>
+                </FormDialog>
+            ) : null}
 
-            {stateChange
-                ? (
-                    <ConfirmDialog
-                        title={stateChange.targetState === "revoked"
+            {stateChange ? (
+                <ConfirmDialog
+                    title={
+                        stateChange.targetState === "revoked"
                             ? t("revokeDialogTitle")
-                            : t("retireDialogTitle")}
-                        confirmLabel={stateChange.targetState === "revoked"
+                            : t("retireDialogTitle")
+                    }
+                    confirmLabel={
+                        stateChange.targetState === "revoked"
                             ? t("revokeConfirm")
                             : stateChange.key.dependentPackages?.length
-                                ? t("reviewDone")
-                                : t("retireConfirm")}
-                        confirmButtonType={stateChange.targetState === "revoked"
-                            ? "danger"
-                            : "primary"}
-                        pending={statePending}
-                        onCancel={() => {
-                            if (!statePending) {
-                                setStateChange(null);
-                            }
-                        }}
-                        onConfirm={() => stateChange.targetState === "retired"
-                                         && stateChange.key.dependentPackages?.length
+                              ? t("reviewDone")
+                              : t("retireConfirm")
+                    }
+                    confirmButtonType={stateChange.targetState === "revoked" ? "danger" : "primary"}
+                    pending={statePending}
+                    onCancel={() => {
+                        if (!statePending) {
+                            setStateChange(null);
+                        }
+                    }}
+                    onConfirm={() =>
+                        stateChange.targetState === "retired"
+                        && stateChange.key.dependentPackages?.length
                             ? setStateChange(null)
-                            : void confirmStateChange()}
-                    >
-                        <div className="gh-dialog-summary">
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("usageLabel")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <Label variant="secondary">
-                                        {t(USAGE_LABEL_KEYS[stateChange.key.usage])}
-                                    </Label>
-                                </span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("schemeLabel")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <Label variant="accent">{stateChange.key.scheme}</Label>
-                                </span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("colKeyId")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <code className="gh-code">{stateChange.key.keyId}</code>
-                                </span>
-                            </div>
+                            : void confirmStateChange()
+                    }
+                >
+                    <div className="gh-dialog-summary">
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("usageLabel")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <Label variant="secondary">
+                                    {t(USAGE_LABEL_KEYS[stateChange.key.usage])}
+                                </Label>
+                            </span>
                         </div>
-                        {stateChange.key.dependentPackages?.length
-                            ? (
-                                <>
-                                    <Text>{t(stateChange.targetState === "retired"
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("schemeLabel")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <Label variant="accent">{stateChange.key.scheme}</Label>
+                            </span>
+                        </div>
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("colKeyId")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <code className="gh-code">{stateChange.key.keyId}</code>
+                            </span>
+                        </div>
+                    </div>
+                    {stateChange.key.dependentPackages?.length ? (
+                        <>
+                            <Text>
+                                {t(
+                                    stateChange.targetState === "retired"
                                         ? "rpmInUse"
-                                        : "rpmRevocation")}</Text>
-                                    <ul style={{
-                                        maxHeight: 180,
-                                        overflow: "auto",
-                                        overflowWrap: "anywhere",
-                                    }}>
-                                        {stateChange.key.dependentPackages.map(name => <li
-                                            key={name}>{name}</li>)}
-                                    </ul>
-                                </>
-                            )
-                            : <Text>{t(stateChange.targetState === "revoked"
-                                ? "revokeDesc"
-                                : "retireDesc")}</Text>}
-                    </ConfirmDialog>
-                )
-                : null}
+                                        : "rpmRevocation",
+                                )}
+                            </Text>
+                            <ul
+                                style={{
+                                    maxHeight: 180,
+                                    overflow: "auto",
+                                    overflowWrap: "anywhere",
+                                }}
+                            >
+                                {stateChange.key.dependentPackages.map((name) => (
+                                    <li key={name}>{name}</li>
+                                ))}
+                            </ul>
+                        </>
+                    ) : (
+                        <Text>
+                            {t(stateChange.targetState === "revoked" ? "revokeDesc" : "retireDesc")}
+                        </Text>
+                    )}
+                </ConfirmDialog>
+            ) : null}
         </div>
     );
 }

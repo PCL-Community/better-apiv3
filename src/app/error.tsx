@@ -6,15 +6,13 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-export default function GlobalError(
-    {
-        error,
-        reset,
-    }: {
-        error: Error & { digest?: string };
-        reset: () => void;
-    },
-) {
+export default function GlobalError({
+    error,
+    reset,
+}: {
+    error: Error & { digest?: string };
+    reset: () => void;
+}) {
     const router = useRouter();
     const t = useTranslations("Errors");
     const tCommon = useTranslations("Common");
@@ -26,18 +24,31 @@ export default function GlobalError(
     return (
         <main className="gh-status-shell">
             <div className="gh-status-card">
-                <span className="gh-status-icon" aria-hidden="true">
-                    <AlertIcon size={22}/>
+                <span
+                    className="gh-status-icon"
+                    aria-hidden="true"
+                >
+                    <AlertIcon size={22} />
                 </span>
                 <code className="gh-code">{error.digest ?? "ERROR"}</code>
-                <Heading as="h1" variant="medium">
+                <Heading
+                    as="h1"
+                    variant="medium"
+                >
                     {t("pageLoadFailed")}
                 </Heading>
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {t("pageLoadFailedDesc")}
                 </Text>
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 4 }}>
-                    <Button variant="primary" leadingVisual={SyncIcon} onClick={reset}>
+                    <Button
+                        variant="primary"
+                        leadingVisual={SyncIcon}
+                        onClick={reset}
+                    >
                         {tCommon("retry")}
                     </Button>
                     <Button onClick={() => router.push("/admin")}>{tCommon("backToAdmin")}</Button>

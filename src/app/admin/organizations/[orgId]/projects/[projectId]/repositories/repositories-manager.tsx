@@ -28,16 +28,16 @@ type Delivery = Record<string, "profile" | "channel" | "ready">;
 const tabs = ["overview", "packages", "snapshots"] as const;
 
 export function RepositoriesManager({
-                                        organizationId,
-                                        projectId,
-                                        publicBase,
-                                        channels,
-                                        initialConfigs,
-                                        canManage,
-                                        format,
-                                        delivery,
-                                        owner,
-                                    }: {
+    organizationId,
+    projectId,
+    publicBase,
+    channels,
+    initialConfigs,
+    canManage,
+    format,
+    delivery,
+    owner,
+}: {
     organizationId: string;
     projectId: string;
     publicBase: string;
@@ -54,7 +54,7 @@ export function RepositoriesManager({
     const [clientConfig, setClientConfig] = useState(false);
     const base = `/api/v3/organizations/${organizationId}/projects/${projectId}/repositories`;
     const channel = nav.channel ?? channels[0];
-    const source = initialConfigs.find(item => item.format === format);
+    const source = initialConfigs.find((item) => item.format === format);
     const name = format.toUpperCase();
     const settings = nav.settingsHref();
     const shared = { base, channels, nav };
@@ -62,83 +62,111 @@ export function RepositoriesManager({
     return (
         <div className={`gh-page-sections ${styles.page}`}>
             <div className={`gh-tabs-toolbar ${styles.toolbar}`}>
-                <PageTabs label={t("views")} items={tabs.map(tab => (
-                    {
-                        label: t(tab), active: tab === nav.tab, href: nav.href(tab),
-                    }
-                ))}/>
+                <PageTabs
+                    label={t("views")}
+                    items={tabs.map((tab) => ({
+                        label: t(tab),
+                        active: tab === nav.tab,
+                        href: nav.href(tab),
+                    }))}
+                />
                 <div className={styles.actions}>
                     {source?.enabled && channel && (
-                        <Button ref={clientButton} leadingVisual={CodeIcon}
-                                onClick={() => setClientConfig(true)}>
+                        <Button
+                            ref={clientButton}
+                            leadingVisual={CodeIcon}
+                            onClick={() => setClientConfig(true)}
+                        >
                             {t("clientConfigHeading")}
                         </Button>
                     )}
-                    {(
-                         source || (
-                                    canManage && nav.tab !== "overview"
-                                )
-                     ) && (
-                         <Button as={Link} href={settings} leadingVisual={GearIcon}>
-                             {t("sourceSettings", { format: name })}
-                         </Button>
-                     )}
+                    {(source || (canManage && nav.tab !== "overview")) && (
+                        <Button
+                            as={Link}
+                            href={settings}
+                            leadingVisual={GearIcon}
+                        >
+                            {t("sourceSettings", { format: name })}
+                        </Button>
+                    )}
                 </div>
             </div>
-            {nav.tab === "overview" && (
-                !source
-                    ?
-                    <EmptyState title={t("emptySource", { format: name })}
-                                description={t(format === "apt"
-                                    ? "aptDesc"
-                                    : "rpmDesc")}>
-                        {canManage && <Button as={Link} variant="primary" href={settings}>
-                            {t("configureFormat", { format: name })}
-                        </Button>}
+            {nav.tab === "overview"
+                && (!source ? (
+                    <EmptyState
+                        title={t("emptySource", { format: name })}
+                        description={t(format === "apt" ? "aptDesc" : "rpmDesc")}
+                    >
+                        {canManage && (
+                            <Button
+                                as={Link}
+                                variant="primary"
+                                href={settings}
+                            >
+                                {t("configureFormat", { format: name })}
+                            </Button>
+                        )}
                     </EmptyState>
-                    : <>
+                ) : (
+                    <>
                         <section className="gh-section">
                             <header className="gh-section-header">
                                 <h2 className="gh-section-title">{t("repoDetails")}</h2>
-                                <Label variant={source.enabled
-                                    ? "success"
-                                    : "secondary"}>
-                                    {t(source.enabled
-                                        ? "statusEnabled"
-                                        : "statusDisabled")}
+                                <Label variant={source.enabled ? "success" : "secondary"}>
+                                    {t(source.enabled ? "statusEnabled" : "statusDisabled")}
                                 </Label>
                             </header>
                             <div className="gh-box gh-box-list">
                                 <div className="gh-box-row gh-list-row">
                                     <span>{t("namesSummary")}</span>
-                                    <code
-                                        className={styles.pair}>{source.allowedPackageNames.join(", ")}</code>
+                                    <code className={styles.pair}>
+                                        {source.allowedPackageNames.join(", ")}
+                                    </code>
                                 </div>
                                 <div className="gh-box-row gh-list-row">
                                     <span>{t("retentionTitle")}</span>
-                                    <span>{t("retentionSummary", {
-                                        days: source.retentionDays,
-                                        versions: source.maxVersionsPerChannel,
-                                    })}</span>
+                                    <span>
+                                        {t("retentionSummary", {
+                                            days: source.retentionDays,
+                                            versions: source.maxVersionsPerChannel,
+                                        })}
+                                    </span>
                                 </div>
                             </div>
                         </section>
-                        {channel
-                            ? <ActiveSnapshots configs={initialConfigs} base={base} channel={channel}
-                                               channels={channels} nav={nav}
-                                               owner={owner} delivery={delivery[channel.id]}
-                                               projectPath={`/admin/organizations/${organizationId}/projects/${projectId}`}/>
-                            : <Banner variant="info" title={t("noChannels")}/>}
+                        {channel ? (
+                            <ActiveSnapshots
+                                configs={initialConfigs}
+                                base={base}
+                                channel={channel}
+                                channels={channels}
+                                nav={nav}
+                                owner={owner}
+                                delivery={delivery[channel.id]}
+                                projectPath={`/admin/organizations/${organizationId}/projects/${projectId}`}
+                            />
+                        ) : (
+                            <Banner
+                                variant="info"
+                                title={t("noChannels")}
+                            />
+                        )}
                     </>
-            )}
-            {nav.tab === "packages" && <RepositoryPackages {...shared}/>}
-            {nav.tab === "snapshots" && <Snapshots {...shared}/>}
+                ))}
+            {nav.tab === "packages" && <RepositoryPackages {...shared} />}
+            {nav.tab === "snapshots" && <Snapshots {...shared} />}
             {clientConfig && source && channel && (
-                <ClientConfig publicBase={publicBase} channels={channels} initialChannel={channel}
-                              config={source} base={base} close={() => {
-                    setClientConfig(false);
-                    requestAnimationFrame(() => clientButton.current?.focus());
-                }}/>
+                <ClientConfig
+                    publicBase={publicBase}
+                    channels={channels}
+                    initialChannel={channel}
+                    config={source}
+                    base={base}
+                    close={() => {
+                        setClientConfig(false);
+                        requestAnimationFrame(() => clientButton.current?.focus());
+                    }}
+                />
             )}
         </div>
     );
@@ -170,7 +198,16 @@ function unavailable(
     return null;
 }
 
-function ActiveSnapshots({ base, channel, channels, configs, nav, delivery, owner, projectPath }: {
+function ActiveSnapshots({
+    base,
+    channel,
+    channels,
+    configs,
+    nav,
+    delivery,
+    owner,
+    projectPath,
+}: {
     delivery?: Delivery[string];
     owner: boolean;
     projectPath: string;
@@ -184,32 +221,28 @@ function ActiveSnapshots({ base, channel, channels, configs, nav, delivery, owne
     const common = useTranslations("Common");
     const locale = useLocale();
     const { items, loading, refresh, error, now } = useChannelSnapshots(base, channel.id);
-    const enabled = configs.some(item => item.format === nav.format && item.enabled);
+    const enabled = configs.some((item) => item.format === nav.format && item.enabled);
     const needsSetup = enabled && delivery && delivery !== "ready";
-    const action = delivery === "profile"
-        ? "source"
-        : "channel";
+    const action = delivery === "profile" ? "source" : "channel";
     const help = !enabled
         ? t("statusDisabled")
         : !needsSetup
-            ? t("pointersDesc")
-            : !owner
-                ? t("askOwner", { name: channel.name, format: nav.format.toUpperCase() })
-                : t(action === "source"
-                    ? "profileHint"
-                    : "deliveryHint", {
-                    name: action === "source"
-                        ? channel.slug
-                        : channel.name,
-                    format: nav.format.toUpperCase(),
-                    package: nav.format === "apt"
-                        ? "deb"
-                        : "rpm",
-                });
+          ? t("pointersDesc")
+          : !owner
+            ? t("askOwner", { name: channel.name, format: nav.format.toUpperCase() })
+            : t(action === "source" ? "profileHint" : "deliveryHint", {
+                  name: action === "source" ? channel.slug : channel.name,
+                  format: nav.format.toUpperCase(),
+                  package: nav.format === "apt" ? "deb" : "rpm",
+              });
     const available: ChannelRepoPointerDto[] = [];
     const warnings = [];
-    for (const item of items.filter(item => item.format === nav.format)) {
-        const reason = unavailable(item, configs.find(c => c.format === item.format), now);
+    for (const item of items.filter((item) => item.format === nav.format)) {
+        const reason = unavailable(
+            item,
+            configs.find((c) => c.format === item.format),
+            now,
+        );
         if (reason) {
             warnings.push({ item, reason } as const);
         } else {
@@ -217,152 +250,192 @@ function ActiveSnapshots({ base, channel, channels, configs, nav, delivery, owne
         }
     }
     return (
-        <section className="gh-section" aria-labelledby="active-snapshots-heading">
+        <section
+            className="gh-section"
+            aria-labelledby="active-snapshots-heading"
+        >
             <div className="gh-section-header">
-                <h2 className="gh-section-title"
-                    id="active-snapshots-heading">{t("pointersHeading")}</h2>
+                <h2
+                    className="gh-section-title"
+                    id="active-snapshots-heading"
+                >
+                    {t("pointersHeading")}
+                </h2>
                 <div className={styles.row}>
-                    <ChannelFilter channels={channels} selected={channel.id}
-                                   onSelect={id => nav.update({ channel: id })}/>
-                    <IconButton variant="invisible" icon={SyncIcon} aria-label={t("refresh")}
-                                disabled={loading} onClick={refresh}/>
+                    <ChannelFilter
+                        channels={channels}
+                        selected={channel.id}
+                        onSelect={(id) => nav.update({ channel: id })}
+                    />
+                    <IconButton
+                        variant="invisible"
+                        icon={SyncIcon}
+                        aria-label={t("refresh")}
+                        disabled={loading}
+                        onClick={refresh}
+                    />
                 </div>
             </div>
             {warnings.map(({ item, reason }) => (
-                <Banner key={item.publicationId} variant="warning"
-                        title={item.format.toUpperCase() + " #"
-                               + item.publication.publicationSequence + " · " + t(reason)}
-                        description={<Link href={nav.href("snapshots", { channel: channel.id })}>{t(
-                            "publicationsHeading")}</Link>}/>
+                <Banner
+                    key={item.publicationId}
+                    variant="warning"
+                    title={`${item.format.toUpperCase()} #${item.publication.publicationSequence} (${t(
+                        reason,
+                    )})`}
+                    description={
+                        <Link href={nav.href("snapshots", { channel: channel.id })}>
+                            {t("publicationsHeading")}
+                        </Link>
+                    }
+                />
             ))}
-            {error
-                ? <Banner variant="critical" title={error}/>
-                : !available.length && warnings.length
-                    ? null
-                    : !available.length
-                        ? (
-                            <EmptyState title={loading
-                                ? common("loading")
-                                : t("emptyPointers")}
-                                        description={loading
-                                            ? undefined
-                                            : help}>
-                                {!loading && needsSetup && owner && (
-                                    <Button as={Link} href={projectPath + (
-                                        action === "source"
-                                            ? "/settings/repository"
-                                            : `/channels/${channel.id}?tab=settings#delivery`
-                                    )}>
-                                        {t(action === "source"
-                                            ? "configureSource"
-                                            : "configureDelivery")}
-                                    </Button>
-                                )}
-                            </EmptyState>
-                        )
-                        : (
-                            <div className="gh-box gh-box-list">
-                                {available.map(item => (
-                                    <div key={item.publicationId} className="gh-box-row">
-                                        <div className={styles.sourceInfo}>
-                                            <div className={styles.row}>
-                                                <strong>{item.format.toUpperCase()} #{item.publication.publicationSequence}</strong>
-                                                <Label
-                                                    variant="success">{t("stateVerified")}</Label>
-                                            </div>
-                                            <div className="gh-meta-strip">
-                                                <span>{item.repoArchKey === "__all__"
-                                                    ? t("allArchitectures")
-                                                    : item.repoArchKey}</span>
-                                                <code
-                                                    title={item.publicationId}>{item.publicationId.slice(
-                                                    0,
-                                                    12,
-                                                )}</code>
-                                                <span>{t("colUpdatedAt")} {formatDateTime(
-                                                    item.updatedAt,
-                                                    locale,
-                                                )}</span>
-                                            </div>
-                                        </div>
-                                        <Button as={Link} size="small"
-                                                href={nav.href(
-                                                    "snapshots",
-                                                    { channel: channel.id, state: "" },
-                                                )}>
-                                            {t("publicationsHeading")}
-                                        </Button>
-                                    </div>
-                                ))}
+            {error ? (
+                <Banner
+                    variant="critical"
+                    title={error}
+                />
+            ) : !available.length && warnings.length ? null : !available.length ? (
+                <EmptyState
+                    title={loading ? common("loading") : t("emptyPointers")}
+                    description={loading ? undefined : help}
+                >
+                    {!loading && needsSetup && owner && (
+                        <Button
+                            as={Link}
+                            href={`${projectPath}${
+                                action === "source"
+                                    ? "/settings/repository"
+                                    : `/channels/${channel.id}?tab=settings#delivery`
+                            }`}
+                        >
+                            {t(action === "source" ? "configureSource" : "configureDelivery")}
+                        </Button>
+                    )}
+                </EmptyState>
+            ) : (
+                <div className="gh-box gh-box-list">
+                    {available.map((item) => (
+                        <div
+                            key={item.publicationId}
+                            className="gh-box-row"
+                        >
+                            <div className={styles.sourceInfo}>
+                                <div className={styles.row}>
+                                    <strong>
+                                        {item.format.toUpperCase()} #
+                                        {item.publication.publicationSequence}
+                                    </strong>
+                                    <Label variant="success">{t("stateVerified")}</Label>
+                                </div>
+                                <div className="gh-meta-strip">
+                                    <span>
+                                        {item.repoArchKey === "__all__"
+                                            ? t("allArchitectures")
+                                            : item.repoArchKey}
+                                    </span>
+                                    <code title={item.publicationId}>
+                                        {item.publicationId.slice(0, 12)}
+                                    </code>
+                                    <span>
+                                        {t("colUpdatedAt")} {formatDateTime(item.updatedAt, locale)}
+                                    </span>
+                                </div>
                             </div>
-                        )}
+                            <Button
+                                as={Link}
+                                size="small"
+                                href={nav.href("snapshots", { channel: channel.id, state: "" })}
+                            >
+                                {t("publicationsHeading")}
+                            </Button>
+                        </div>
+                    ))}
+                </div>
+            )}
         </section>
     );
 }
 
-function ClientConfig(
-    { publicBase, channels, initialChannel, config, base, close }: {
-        publicBase: string;
-        channels: ChannelDto[];
-        initialChannel: ChannelDto;
-        config: ProjectRepoConfigDto;
-        base: string;
-        close: () => void;
-    },
-) {
+function ClientConfig({
+    publicBase,
+    channels,
+    initialChannel,
+    config,
+    base,
+    close,
+}: {
+    publicBase: string;
+    channels: ChannelDto[];
+    initialChannel: ChannelDto;
+    config: ProjectRepoConfigDto;
+    base: string;
+    close: () => void;
+}) {
     const t = useTranslations("Repositories");
     const [channelId, setChannelId] = useState(initialChannel.id);
-    const channel = channels.find(c => c.id === channelId) ?? initialChannel;
+    const channel = channels.find((c) => c.id === channelId) ?? initialChannel;
     const { items, loading, now, error } = useChannelSnapshots(base, channel.id);
-    const live = items.some(item => item.format === config.format && !unavailable(
-        item,
-        config,
-        now,
-    ));
+    const live = items.some(
+        (item) => item.format === config.format && !unavailable(item, config, now),
+    );
     const format = config.format.toUpperCase();
     const isApt = config.format === "apt";
-    const label = t(isApt
-        ? "aptSourcesLabel"
-        : "rpmRepoLabel");
+    const label = t(isApt ? "aptSourcesLabel" : "rpmRepoLabel");
     const source = repositorySource(publicBase, channel.slug, config.format, config.aptComponent);
     const keyCommand = `sudo install -d -m 755 /etc/apt/keyrings && curl -fsSL ${source.baseUrl}/key.gpg |\n  sudo tee ${source.keyring} >/dev/null`;
     const value = isApt
         ? [
-            "Types: deb",
-            `URIs: ${source.baseUrl}`,
-            `Suites: ${channel.slug}`,
-            `Components: ${config.aptComponent}`,
-            `Signed-By: ${source.keyring}`,
-        ].join("\n")
+              "Types: deb",
+              `URIs: ${source.baseUrl}`,
+              `Suites: ${channel.slug}`,
+              `Components: ${config.aptComponent}`,
+              `Signed-By: ${source.keyring}`,
+          ].join("\n")
         : [
-            `[${source.repoId}]`,
-            `name=${channel.name.replace(/[\r\n]+/g, " ")}`,
-            `baseurl=${source.baseUrl}/${channel.slug}/$basearch/`,
-            "enabled=1",
-            `gpgcheck=${config.rpmRequirePackageSig
-                ? 1
-                : 0}`,
-            "repo_gpgcheck=1",
-            `gpgkey=${publicBase}/rpm/key.asc`,
-        ].join("\n");
+              `[${source.repoId}]`,
+              `name=${channel.name.replace(/[\r\n]+/g, " ")}`,
+              `baseurl=${source.baseUrl}/${channel.slug}/$basearch/`,
+              "enabled=1",
+              `gpgcheck=${config.rpmRequirePackageSig ? 1 : 0}`,
+              "repo_gpgcheck=1",
+              `gpgkey=${publicBase}/rpm/key.asc`,
+          ].join("\n");
     return (
-        <Dialog width="xlarge" title={t("template", { format })} onClose={close}>
+        <Dialog
+            width="xlarge"
+            title={t("template", { format })}
+            onClose={close}
+        >
             <div className={styles.stack}>
-                <ChannelFilter channels={channels} selected={channel.id} onSelect={setChannelId}/>
+                <ChannelFilter
+                    channels={channels}
+                    selected={channel.id}
+                    onSelect={setChannelId}
+                />
                 <div className={styles.pair}>
                     <span className={styles.muted}>{t("publicBaseLabel")}</span>
                     <code>{publicBase}</code>
                 </div>
-                {error
-                    ? <Banner variant="critical" title={error}/>
-                    :
-                    !loading && !live && <Banner variant="info"
-                                                 title={t("templateHint", { format })}/>}
+                {error ? (
+                    <Banner
+                        variant="critical"
+                        title={error}
+                    />
+                ) : (
+                    !loading
+                    && !live && (
+                        <Banner
+                            variant="info"
+                            title={t("templateHint", { format })}
+                        />
+                    )
+                )}
                 {isApt && (
                     <div className="gh-dialog-section">
                         <div className={styles.row}>
                             <strong>{t("aptKeyCommand")}</strong>
-                            <CopyButton value={keyCommand}/>
+                            <CopyButton value={keyCommand} />
                         </div>
                         <pre className={styles.snippet}>{keyCommand}</pre>
                     </div>
@@ -370,13 +443,15 @@ function ClientConfig(
                 <div className="gh-dialog-section">
                     <div className={styles.row}>
                         <strong>{label}</strong>
-                        <CopyButton value={value} label={t("copyConfig")}/>
+                        <CopyButton
+                            value={value}
+                            label={t("copyConfig")}
+                        />
                     </div>
                     <pre className={styles.snippet}>{value}</pre>
-                    <span className={styles.muted}>{t(
-                        "oneChannel",
-                        { channel: channel.slug },
-                    )}</span>
+                    <span className={styles.muted}>
+                        {t("oneChannel", { channel: channel.slug })}
+                    </span>
                 </div>
             </div>
         </Dialog>

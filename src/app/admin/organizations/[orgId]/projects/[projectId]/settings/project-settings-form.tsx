@@ -22,19 +22,17 @@ function sameStringSet(a: string[], b: string[]): boolean {
     return b.every((item) => set.has(item));
 }
 
-export function ProjectSettingsForm(
-    {
-        project,
-        canManage,
-        locales,
-        usage,
-    }: {
-        project: ProjectDto;
-        canManage: boolean;
-        locales: boolean;
-        usage?: Awaited<ReturnType<typeof projectTranslationUsage>>;
-    },
-) {
+export function ProjectSettingsForm({
+    project,
+    canManage,
+    locales,
+    usage,
+}: {
+    project: ProjectDto;
+    canManage: boolean;
+    locales: boolean;
+    usage?: Awaited<ReturnType<typeof projectTranslationUsage>>;
+}) {
     const t = useTranslations("ProjectSettings");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -42,7 +40,9 @@ export function ProjectSettingsForm(
     const { showFlash } = useFlash();
     const [name, setName] = useState(project.name);
     const [languages, setLanguages] = useState({
-        defaultLocale: project.defaultLocale, supportedLocales: project.supportedLocales, input: "",
+        defaultLocale: project.defaultLocale,
+        supportedLocales: project.supportedLocales,
+        input: "",
     });
     const { defaultLocale, supportedLocales } = languages;
     const [saving, setSaving] = useState(false);
@@ -53,11 +53,10 @@ export function ProjectSettingsForm(
     const trimmedName = name.trim();
     const nameDirty = trimmedName !== project.name;
     const localesDirty =
-        locales && canManage &&
-        (
-            defaultLocale !== project.defaultLocale ||
-            !sameStringSet(supportedLocales, project.supportedLocales)
-        );
+        locales
+        && canManage
+        && (defaultLocale !== project.defaultLocale
+            || !sameStringSet(supportedLocales, project.supportedLocales));
     const isDirty = nameDirty || localesDirty;
     const canSave = canManage && !pending && !!trimmedName && isDirty && !languages.input.trim();
 
@@ -85,12 +84,8 @@ export function ProjectSettingsForm(
                 {
                     method: "PATCH",
                     body: JSON.stringify({
-                        ...(
-                            nameDirty && { name: trimmedName }
-                        ),
-                        ...(
-                            localesDirty && { defaultLocale, supportedLocales }
-                        ),
+                        ...(nameDirty && { name: trimmedName }),
+                        ...(localesDirty && { defaultLocale, supportedLocales }),
                     }),
                 },
             );
@@ -113,72 +108,56 @@ export function ProjectSettingsForm(
         return (
             <FormControl>
                 <FormControl.Label>{label}</FormControl.Label>
-                <TextInput block value={value} readOnly trailingAction={
-                                                             <IconButton type="button"
-                                                                         aria-label={copyLabel}
-                                                                         icon={CopyIcon}
-                                                                         size="small"
-                                                                         variant="invisible"
-                                                                         onClick={async () => {
-                                                                             if (await copyText(
-                                                                                 value)) {
-                                                                                 showFlash(
-                                                                                     tCommon(
-                                                                                         "copiedToClipboard"),
-                                                                                     "success",
-                                                                                 );
-                                                                             } else {
-                                                                                 showFlash(
-                                                                                     tCommon(
-                                                                                         "copyFailed"),
-                                                                                     "danger",
-                                                                                 );
-                                                                             }
-                                                                         }}/>
-                                                        }/>
+                <TextInput
+                    block
+                    value={value}
+                    readOnly
+                    trailingAction={
+                        <IconButton
+                            type="button"
+                            aria-label={copyLabel}
+                            icon={CopyIcon}
+                            size="small"
+                            variant="invisible"
+                            onClick={async () => {
+                                if (await copyText(value)) {
+                                    showFlash(tCommon("copiedToClipboard"), "success");
+                                } else {
+                                    showFlash(tCommon("copyFailed"), "danger");
+                                }
+                            }}
+                        />
+                    }
+                />
             </FormControl>
         );
     }
 
     return (
-        <form className="gh-page-sections" onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-        }}>
-            {!canManage && <Banner variant="info" title={t(locales
-                ? "localesPermissionHint"
-                : "readOnlyBanner")}/>}
-            {!locales
-                ? <section className="gh-section">
-                    <header className="gh-section-header">
-                        <h2 className="gh-section-title">{t("basicInfo")}</h2>
-                        {nameDirty && <Label variant="attention">{t("modifiedBadge")}</Label>}
-                    </header>
-                    <FormControl required disabled={!canManage || pending}>
-                        <FormControl.Label>{t("nameLabel")}</FormControl.Label>
-                        <TextInput block value={name} maxLength={100}
-                                   placeholder={t("namePlaceholder")}
-                                   onChange={(event) => setName(event.target.value)}/>
-                        {!trimmedName && <FormControl.Validation
-                            variant="error">{t("nameRequired")}</FormControl.Validation>}
-                        <FormControl.Caption>{t("nameCaption")}</FormControl.Caption>
-                    </FormControl>
-                    <div className="gh-form-row">
-                        {identifier(t("slugLabel"), project.slug, t("copySlugAriaLabel"))}
-                        {identifier(t("projectIdLabel"), project.id, t("copyId"))}
-                    </div>
-                    <p className="gh-muted">{t("slugImmutableHint")}</p>
-                </section>
-                : <section className="gh-section">
+        <form
+            className="gh-page-sections"
+            onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+            }}
+        >
+            {!canManage && (
+                <Banner
+                    variant="info"
+                    title={t(locales ? "localesPermissionHint" : "readOnlyBanner")}
+                />
+            )}
+            {locales ? (
+                <section className="gh-section">
                     <header className="gh-section-header">
                         <h2 className="gh-section-title">{t("localesSectionTitle")}</h2>
                         <div className="gh-row-actions">
-                            {localesDirty && <Label
-                                variant="attention">{t("modifiedBadge")}</Label>}
-                            <Label variant="secondary">{t(
-                                "localeCount",
-                                { count: supportedLocales.length },
-                            )}</Label>
+                            {localesDirty && (
+                                <Label variant="attention">{t("modifiedBadge")}</Label>
+                            )}
+                            <Label variant="secondary">
+                                {t("localeCount", { count: supportedLocales.length })}
+                            </Label>
                         </div>
                     </header>
                     <p className="gh-muted">{t("defaultLocaleCaption")}</p>
@@ -194,21 +173,73 @@ export function ProjectSettingsForm(
                         usage={usage}
                         projectPath={`/admin/organizations/${project.organizationId}/projects/${project.id}`}
                     />
-                </section>}
+                </section>
+            ) : (
+                <section className="gh-section">
+                    <header className="gh-section-header">
+                        <h2 className="gh-section-title">{t("basicInfo")}</h2>
+                        {nameDirty && <Label variant="attention">{t("modifiedBadge")}</Label>}
+                    </header>
+                    <FormControl
+                        required
+                        disabled={!canManage || pending}
+                    >
+                        <FormControl.Label>{t("nameLabel")}</FormControl.Label>
+                        <TextInput
+                            block
+                            value={name}
+                            maxLength={100}
+                            placeholder={t("namePlaceholder")}
+                            onChange={(event) => setName(event.target.value)}
+                        />
+                        {!trimmedName && (
+                            <FormControl.Validation variant="error">
+                                {t("nameRequired")}
+                            </FormControl.Validation>
+                        )}
+                        <FormControl.Caption>{t("nameCaption")}</FormControl.Caption>
+                    </FormControl>
+                    <div className="gh-form-row">
+                        {identifier(t("slugLabel"), project.slug, t("copySlugAriaLabel"))}
+                        {identifier(t("projectIdLabel"), project.id, t("copyId"))}
+                    </div>
+                    <p className="gh-muted">{t("slugImmutableHint")}</p>
+                </section>
+            )}
 
             {canManage && (
                 <div className="gh-section">
-                    {error && <Banner variant="critical" title={error}/>}
+                    {error && (
+                        <Banner
+                            variant="critical"
+                            title={error}
+                        />
+                    )}
                     <div className="gh-row-actions">
-                        <Button type="submit" variant="primary" disabled={!canSave}
-                                loading={pending}>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={!canSave}
+                            loading={pending}
+                        >
                             {t("saveButton")}
                         </Button>
-                        <SettingsNavigation dirty={hasDraft} pending={pending}/>
-                        {hasDraft && <Button type="button" disabled={pending} onClick={reset}>{t(
-                            "reset")}</Button>}
-                        {languages.input.trim() && <span
-                            className="gh-muted">{t("unfinishedLocale")}</span>}
+                        <SettingsNavigation
+                            dirty={hasDraft}
+                            pending={pending}
+                        />
+                        {hasDraft && (
+                            <Button
+                                type="button"
+                                disabled={pending}
+                                onClick={reset}
+                            >
+                                {t("reset")}
+                            </Button>
+                        )}
+                        {languages.input.trim() && (
+                            <span className="gh-muted">{t("unfinishedLocale")}</span>
+                        )}
                     </div>
                 </div>
             )}

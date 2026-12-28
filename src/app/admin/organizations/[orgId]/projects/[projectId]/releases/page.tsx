@@ -9,7 +9,6 @@ import { getOrganizationProject } from "@/modules/projects/service";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-
 import { publicationAccess, visiblePlans } from "../automation/access";
 import { ReleaseManager } from "./release-manager";
 
@@ -23,8 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ReleasesPage({
-                                               params,
-                                           }: {
+    params,
+}: {
     params: Promise<{
         orgId: string;
         projectId: string;
@@ -80,9 +79,7 @@ export default async function ReleasesPage({
             <ReleaseManager
                 organizationId={orgId}
                 projectId={projectId}
-                drafts={access
-                    ? await draftsFor(projectId)
-                    : []}
+                drafts={access ? await draftsFor(projectId) : []}
                 access={access}
                 plans={visiblePlans(access, plans)}
             />

@@ -10,9 +10,7 @@ export const tenant = { organizationId, projectId };
 const now = Date.now();
 export const hoursAgo = (hours: number) => new Date(now - hours * 3_600_000);
 export const daysAgo = (days: number) => hoursAgo(days * 24);
-export const stamp = (days: number) => (
-    { createdAt: daysAgo(days), updatedAt: daysAgo(days) }
-);
+export const stamp = (days: number) => ({ createdAt: daysAgo(days), updatedAt: daysAgo(days) });
 
 export function audit(
     action: string,
@@ -74,11 +72,29 @@ export const targets = [
 ] as const;
 
 export const mirrors = [
-    { name: "上海 · 主站", slug: "sh", groupName: "cn-east", required: true, enabled: true },
-    { name: "广州 · 下载镜像", slug: "gz", groupName: "cn-south", required: false, enabled: true },
-    { name: "新加坡 · 亚太节点", slug: "sg", groupName: "apac", required: false, enabled: true },
     {
-        name: "法兰克福 · 备用节点",
+        name: "上海主站",
+        slug: "sh",
+        groupName: "cn-east",
+        required: true,
+        enabled: true,
+    },
+    {
+        name: "广州下载镜像",
+        slug: "gz",
+        groupName: "cn-south",
+        required: false,
+        enabled: true,
+    },
+    {
+        name: "新加坡亚太节点",
+        slug: "sg",
+        groupName: "apac",
+        required: false,
+        enabled: true,
+    },
+    {
+        name: "法兰克福备用节点",
         slug: "de",
         groupName: "europe",
         required: false,
@@ -214,8 +230,10 @@ export const drafts = [
         version: "2.12.1",
         hoursAgo: 0.2,
         translations: {
-            "zh-CN": "### 修复\n\n- 修复离线模式下首次启动时出现的重复提示。\n- 修复部分 Windows 设备无法恢复下载的问题。",
-            "en-US": "### Fixes\n\n- Removed duplicate prompts when launching offline.\n- Fixed download resumption on Windows.",
+            "zh-CN":
+                "### 修复\n\n- 修复离线模式下首次启动时出现的重复提示。\n- 修复部分 Windows 设备无法恢复下载的问题。",
+            "en-US":
+                "### Fixes\n\n- Removed duplicate prompts when launching offline.\n- Fixed download resumption on Windows.",
         },
     },
     {
@@ -237,84 +255,122 @@ export type Version = {
 } & (
     | { channel: "stable" | "beta"; version: string; versionCode: number }
     | { channel: "nightly"; commit: string }
-    );
+);
 
 export const versions: Version[] = [
     {
-        channel: "stable", version: "2.11.0", versionCode: 2404,
-        state: "published", hoursAgo: 1011,
+        channel: "stable",
+        version: "2.11.0",
+        versionCode: 2404,
+        state: "published",
+        hoursAgo: 1011,
         change: "新增游戏目录迁移向导。",
         changeEn: "Import existing game directories with a new wizard.",
     },
     {
-        channel: "stable", version: "2.11.1", versionCode: 2405,
-        state: "published", hoursAgo: 692,
+        channel: "stable",
+        version: "2.11.1",
+        versionCode: 2405,
+        state: "published",
+        hoursAgo: 692,
         change: "修复深色模式下的文字对比度和部分模组无法安装的问题。",
         changeEn: "Fixed low contrast in dark mode and a mod installation issue.",
     },
     {
-        channel: "beta", version: "2.12.0-beta.1", versionCode: 2406,
-        state: "cancelled", hoursAgo: 389,
+        channel: "beta",
+        version: "2.12.0-beta.1",
+        versionCode: 2406,
+        state: "cancelled",
+        hoursAgo: 389,
         change: "测试新的代理检测逻辑。",
         changeEn: "Test automatic proxy detection.",
     },
     {
-        channel: "beta", version: "2.12.0-beta.2", versionCode: 2407,
-        state: "published", hoursAgo: 271,
+        channel: "beta",
+        version: "2.12.0-beta.2",
+        versionCode: 2407,
+        state: "published",
+        hoursAgo: 271,
         change: "改进系统代理识别和错误提示。",
         changeEn: "Improved system proxy detection and error messages.",
     },
     {
-        channel: "nightly", commit: "35ce84257e078210466dc25c8ae3f1ec4d1c2662",
-        state: "published", hoursAgo: 143,
+        channel: "nightly",
+        commit: "35ce84257e078210466dc25c8ae3f1ec4d1c2662",
+        state: "published",
+        hoursAgo: 143,
         change: "优化版本列表滚动性能。",
         changeEn: "Improved scrolling performance in the versions list.",
     },
     {
-        channel: "nightly", commit: "e5db4dcc4263e4a10a72abad242bb3d2839bf219",
-        state: "published", hoursAgo: 119,
+        channel: "nightly",
+        commit: "e5db4dcc4263e4a10a72abad242bb3d2839bf219",
+        state: "published",
+        hoursAgo: 119,
         change: "改进离线启动时的文件检查。",
         changeEn: "Improved file checks for offline startup.",
     },
     {
-        channel: "nightly", commit: "89579f7022ac267b5d636c5f27b188ee4e6463bd",
-        state: "published", hoursAgo: 95,
+        channel: "nightly",
+        commit: "89579f7022ac267b5d636c5f27b188ee4e6463bd",
+        state: "published",
+        hoursAgo: 95,
         change: "修复下载地址切换后的进度显示。",
         changeEn: "Fixed progress display after switching mirrors.",
     },
     {
-        channel: "beta", version: "2.12.0-beta.3", versionCode: 2411,
-        state: "published", hoursAgo: 74,
+        channel: "beta",
+        version: "2.12.0-beta.3",
+        versionCode: 2411,
+        state: "published",
+        hoursAgo: 74,
         change: "更新自动重试策略，减少网络抖动造成的下载中断。",
         changeEn: "Improved recovery from intermittent network failures.",
     },
     {
-        channel: "stable", version: "2.12.0", versionCode: 2412,
-        state: "published", hoursAgo: 49, current: true,
+        channel: "stable",
+        version: "2.12.0",
+        versionCode: 2412,
+        state: "published",
+        hoursAgo: 49,
+        current: true,
         change: "启动器现在能自动识别系统代理，在离线状态下也能启动已经验证过的游戏版本。",
-        changeEn: "The launcher now detects system proxies and supports offline startup for verified game versions.",
+        changeEn:
+            "The launcher now detects system proxies and supports offline startup for verified game versions.",
     },
     {
-        channel: "nightly", commit: "4ebb323c4b27e7a3de0e967fe9fe9a66bfa0d0c5",
-        state: "published", hoursAgo: 25, current: true,
+        channel: "nightly",
+        commit: "4ebb323c4b27e7a3de0e967fe9fe9a66bfa0d0c5",
+        state: "published",
+        hoursAgo: 25,
+        current: true,
         change: "新增模组文件冲突检测。",
         changeEn: "Added conflict detection for mod files.",
     },
     {
-        channel: "beta", version: "2.13.0-beta.1", versionCode: 2414,
-        state: "published", hoursAgo: 19, current: true,
+        channel: "beta",
+        version: "2.13.0-beta.1",
+        versionCode: 2414,
+        state: "published",
+        hoursAgo: 19,
+        current: true,
         change: "支持按加载器筛选模组，优化版本切换体验。",
         changeEn: "Filter mods by loader and switch game versions more quickly.",
     },
     {
-        channel: "beta", version: "2.13.0-beta.2", versionCode: 2415,
-        state: "failed", hoursAgo: 3.5,
+        channel: "beta",
+        version: "2.13.0-beta.2",
+        versionCode: 2415,
+        state: "failed",
+        hoursAgo: 3.5,
         change: "修复部分整合包导入不完整的问题。",
         changeEn: "Fixed incomplete modpack imports.",
     },
     {
-        channel: "nightly", commit: "60a993c85f634877025210d6d76c9355e7736906",
-        state: "building", hoursAgo: 0.18,
+        channel: "nightly",
+        commit: "60a993c85f634877025210d6d76c9355e7736906",
+        state: "building",
+        hoursAgo: 0.18,
         change: "测试新的资源下载调度方式。",
         changeEn: "Test the new resource download scheduler.",
     },

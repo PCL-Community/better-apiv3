@@ -6,10 +6,10 @@ test("authorizes the current browser and exports only public channel policy", as
     const org = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     const project = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     const projectPath = `/admin/organizations/${org}/projects/${project}`;
-    await page.goto(projectPath + "/channels");
+    await page.goto(`${projectPath}/channels`);
     await page.getByRole("link", { name: "设置", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    const target = page.locator("[name=\"target\"]").first();
+    const target = page.locator('[name="target"]').first();
     await expect(target).toBeChecked();
     await target.uncheck();
     await page.getByRole("link", { name: "发布记录", exact: true }).click();
@@ -38,9 +38,7 @@ test("authorizes the current browser and exports only public channel policy", as
         (r) => r.request().method() === "PUT" && r.url().includes("/automation/"),
     );
     await page.getByRole("button", { name: "保存频道配置" }).click();
-    expect((
-        await saved
-    ).status()).toBe(200);
+    expect((await saved).status()).toBe(200);
     await expect(page.getByText("手动触发", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: "本机授权" }).click();
@@ -61,18 +59,17 @@ test("authorizes the current browser and exports only public channel policy", as
     expect(policy.policies[0].keys).toHaveLength(2);
     expect(policy.policies[0]).not.toHaveProperty("signerTokenHashes");
     expect(policy.policies[0]).not.toHaveProperty("approvalKeys");
-    await page.goto(projectPath + "/channels/" + policy.policies[0].channelId + "?tab=settings");
+    await page.goto(`${projectPath}/channels/${policy.policies[0].channelId}?tab=settings`);
     await expect(page.getByText("查看或更换")).toHaveCount(2);
-    await expect(page.getByText("example/app · main")).toBeVisible();
+    await expect(page.getByText("example/app (main)")).toBeVisible();
     const commit = "a".repeat(40);
     const channelId = policy.policies[0].channelId;
-    const settings = (
-        await saved
-    ).request().postDataJSON();
+    const settings = (await saved).request().postDataJSON();
     const proposals: string[] = [];
     await page.route("**/automation/*/source", (route) => route.fulfill({ json: { commit } }));
     await page.route("**/automation/*/propose", (route) => {
-        const { version, changes, translations, id, draftRevision } = route.request()
+        const { version, changes, translations, id, draftRevision } = route
+            .request()
             .postDataJSON();
         proposals.push(version);
         const now = Date.now();
@@ -106,7 +103,7 @@ test("authorizes the current browser and exports only public channel policy", as
         });
         return route.fulfill({ json: { approval } });
     });
-    await page.goto(projectPath + "/releases/new?draft=99999999-9999-4999-8999-999999999999");
+    await page.goto(`${projectPath}/releases/new?draft=99999999-9999-4999-8999-999999999999`);
     const version = page.getByLabel("版本号");
     const publish = page.getByRole("button", { name: "发布版本", exact: true });
     await version.fill("1.0.2");
@@ -117,9 +114,7 @@ test("authorizes the current browser and exports only public channel policy", as
     expect(proposals).toEqual([]);
     const queued = page.waitForResponse((r) => r.url().endsWith("/publish"), { timeout: 12000 });
     await publish.click();
-    expect((
-        await queued
-    ).status()).toBe(200);
+    expect((await queued).status()).toBe(200);
     expect(proposals).toEqual(["1.0.1"]);
     await expect(page).toHaveURL(/releases\/99999999-9999-4999-8999-999999999999/);
     await expect(page.getByRole("heading", { name: "发布进度" })).toBeVisible();
@@ -142,8 +137,10 @@ test("focuses the first missing field when saving from another section", async (
     const org = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     const project = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     const channel = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    await page.goto(`/admin/organizations/${org}/projects/${project}/channels/${channel}?tab=settings`);
-    const target = page.locator("[name=\"target\"]").first();
+    await page.goto(
+        `/admin/organizations/${org}/projects/${project}/channels/${channel}?tab=settings`,
+    );
+    const target = page.locator('[name="target"]').first();
     await target.uncheck();
     await page.getByRole("link", { name: "签名", exact: true }).click();
     await page.getByRole("button", { name: "保存频道配置" }).click();

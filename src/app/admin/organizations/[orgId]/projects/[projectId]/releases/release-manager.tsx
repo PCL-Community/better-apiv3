@@ -17,12 +17,12 @@ import { type Draft, releaseDate, releaseHref, releaseRows, type Row } from "./r
 import styles from "./releases.module.css";
 
 export function ReleaseManager({
-                                   organizationId,
-                                   projectId,
-                                   access,
-                                   plans,
-                                   drafts,
-                               }: {
+    organizationId,
+    projectId,
+    access,
+    plans,
+    drafts,
+}: {
     organizationId: string;
     projectId: string;
     access: PublicationAccess;
@@ -33,7 +33,7 @@ export function ReleaseManager({
     const r = useTranslations("Releases");
     const a = useTranslations("Automation");
     const locale = useLocale();
-    const path = "/admin/organizations/" + organizationId + "/projects/" + projectId + "/releases";
+    const path = `/admin/organizations/${organizationId}/projects/${projectId}/releases`;
     const params = useSearchParams();
     const [filters, setFilters] = useState(() => releaseFilters(Object.fromEntries(params)));
     const releases = releaseRows(plans, drafts);
@@ -69,11 +69,9 @@ export function ReleaseManager({
             return false;
         }
         return (
-            !search ||
-            row.version.toLowerCase().includes(search) ||
-            (
-                "state" in row && row.commit.includes(search)
-            )
+            !search
+            || row.version.toLowerCase().includes(search)
+            || ("state" in row && row.commit.includes(search))
         );
     });
     const active = plans.some((p) => !["cancelled", "failed", "published"].includes(p.state));
@@ -101,41 +99,31 @@ export function ReleaseManager({
             id: "state",
             header: t("state"),
             renderCell: (row) =>
-                "state" in row
-                    ? (
-                        <div className={styles.summary}>
-                            <PlanStatus plan={row}/>
-                            {row.current && (
-                                <Label variant={row.paused
-                                    ? "attention"
-                                    : "success"}>
-                                    {row.paused
-                                        ? t("paused")
-                                        : r("live")}
-                                </Label>
-                            )}
-                        </div>
-                    )
-                    : (
-                        <Label>{t("draft")}</Label>
-                    ),
+                "state" in row ? (
+                    <div className={styles.summary}>
+                        <PlanStatus plan={row} />
+                        {row.current && (
+                            <Label variant={row.paused ? "attention" : "success"}>
+                                {row.paused ? t("paused") : r("live")}
+                            </Label>
+                        )}
+                    </div>
+                ) : (
+                    <Label>{t("draft")}</Label>
+                ),
         },
         {
             id: "files",
             header: t("files"),
-            renderCell: (row) => (
-                "state" in row
-                    ? t("artifactCount", { count: row.fileCount })
-                    : "—"
-            ),
+            renderCell: (row) =>
+                "state" in row ? t("artifactCount", { count: row.fileCount }) : "—",
         },
         {
             id: "date",
             header: t("created"),
-            renderCell: (row) => <span className="gh-muted">{formatDateTime(
-                releaseDate(row),
-                locale,
-            )} UTC</span>,
+            renderCell: (row) => (
+                <span className="gh-muted">{formatDateTime(releaseDate(row), locale)} UTC</span>
+            ),
         },
     ];
     return (
@@ -158,7 +146,10 @@ export function ReleaseManager({
                         >
                             <Select.Option value="">{t("all")}</Select.Option>
                             {[...channels].map(([id, label]) => (
-                                <Select.Option key={id} value={id}>
+                                <Select.Option
+                                    key={id}
+                                    value={id}
+                                >
                                     {label}
                                 </Select.Option>
                             ))}
@@ -171,7 +162,10 @@ export function ReleaseManager({
                             }
                         >
                             {states.map((s) => (
-                                <Select.Option key={s} value={s}>
+                                <Select.Option
+                                    key={s}
+                                    value={s}
+                                >
                                     {status[s]}
                                 </Select.Option>
                             ))}
@@ -180,26 +174,22 @@ export function ReleaseManager({
                 }
                 action={
                     access && (
-                               <LinkButton
-                                   leadingVisual={PlusIcon}
-                                   variant="primary"
-                                   href={path + "/new" + filterSuffix(filters, "new")}
-                               >
-                                   {t("new")}
-                               </LinkButton>
-                           )
+                        <LinkButton
+                            leadingVisual={PlusIcon}
+                            variant="primary"
+                            href={`${path}/new${filterSuffix(filters, "new")}`}
+                        >
+                            {t("new")}
+                        </LinkButton>
+                    )
                 }
             />
             <AdminDataTable
                 data={rows}
                 columns={columns}
                 ariaLabel={r("title")}
-                emptyTitle={releases.length
-                    ? t("emptyFiltered")
-                    : t("empty")}
-                emptyDescription={releases.length
-                    ? undefined
-                    : t("emptyDesc")}
+                emptyTitle={releases.length ? t("emptyFiltered") : t("empty")}
+                emptyDescription={releases.length ? undefined : t("emptyDesc")}
             />
         </div>
     );

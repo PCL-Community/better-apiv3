@@ -15,12 +15,8 @@ import { filterSuffix, releaseFilters, type ReleaseQuery } from "./release-filte
 
 async function releaseTitle(query: ReleaseQuery) {
     return query.draft
-        ? (
-            await getTranslations("ReleaseFlow")
-        )("draftView")
-        : (
-            await getTranslations("Automation")
-        )("publishAction");
+        ? (await getTranslations("ReleaseFlow"))("draftView")
+        : (await getTranslations("Automation"))("publishAction");
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<ReleaseQuery> }) {
@@ -28,9 +24,9 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 export default async function NewReleasePage({
-                                                 params,
-                                                 searchParams,
-                                             }: {
+    params,
+    searchParams,
+}: {
     params: Promise<{ orgId: string; projectId: string }>;
     searchParams: Promise<ReleaseQuery>;
 }) {
@@ -61,15 +57,13 @@ export default async function NewReleasePage({
     if (query.draft !== undefined && !z.uuid().safeParse(query.draft).success) {
         notFound();
     }
-    const [draft] = typeof query.draft === "string"
-        ? await draftsFor(projectId, query.draft)
-        : [];
+    const [draft] = typeof query.draft === "string" ? await draftsFor(projectId, query.draft) : [];
     if (query.draft && !draft) {
         notFound();
     }
     const title = await releaseTitle(query);
-    const base = "/admin/organizations/" + orgId;
-    const path = base + "/projects/" + project.id;
+    const base = `/admin/organizations/${orgId}`;
+    const path = `${base}/projects/${project.id}`;
     const filters = releaseFilters({ ...query, channel: query.filterChannel });
 
     return (
@@ -80,9 +74,9 @@ export default async function NewReleasePage({
             breadcrumbs={[
                 { label: orgs("title"), href: "/admin" },
                 { label: org.name, href: base },
-                { label: projects("title"), href: base + "/projects" },
+                { label: projects("title"), href: `${base}/projects` },
                 { label: project.name, href: path },
-                { label: nav("releases"), href: path + "/releases" + filterSuffix(filters) },
+                { label: nav("releases"), href: `${path}/releases${filterSuffix(filters)}` },
                 { label: title },
             ]}
         >
@@ -94,19 +88,15 @@ export default async function NewReleasePage({
                 access={access}
                 channels={channels.filter(
                     (item) =>
-                        item.channelId === draft?.channelId ||
-                        !profile ||
-                        !Object.keys(profile.channels).length ||
-                        (
-                            Object.hasOwn(profile.channels, item.channel) &&
-                            profile.channels[item.channel] !== "nightly"
-                        ),
+                        item.channelId === draft?.channelId
+                        || !profile
+                        || !Object.keys(profile.channels).length
+                        || (Object.hasOwn(profile.channels, item.channel)
+                            && profile.channels[item.channel] !== "nightly"),
                 )}
                 targets={targets.filter((target) => target.delivery === "direct")}
                 filters={filters}
-                initialChannel={Array.isArray(query.channel)
-                    ? ""
-                    : query.channel}
+                initialChannel={Array.isArray(query.channel) ? "" : query.channel}
             />
         </ProjectPage>
     );

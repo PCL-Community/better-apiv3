@@ -12,26 +12,13 @@ import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
-function formatMetadataPreview(metadata: Record<string, unknown>): string {
-    const keys = Object.keys(metadata);
-    if (keys.length === 0) {
-        return "—";
-    }
-    const serialized = JSON.stringify(metadata);
-    return serialized.length > 96
-        ? `${serialized.slice(0, 93)}…`
-        : serialized;
-}
-
-export function AuditLogViewer(
-    {
-        organizationId,
-        initialData,
-    }: {
-        organizationId: string;
-        initialData: AuditLogListDto;
-    },
-) {
+export function AuditLogViewer({
+    organizationId,
+    initialData,
+}: {
+    organizationId: string;
+    initialData: AuditLogListDto;
+}) {
     const t = useTranslations("Audit");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -58,14 +45,10 @@ export function AuditLogViewer(
         try {
             const params = new URLSearchParams({ limit: "50" });
             const effectiveAction = (
-                options.append
-                    ? applied.action
-                    : options.action ?? actionFilter
+                options.append ? applied.action : (options.action ?? actionFilter)
             ).trim();
             const effectiveTargetType = (
-                options.append
-                    ? applied.targetType
-                    : options.targetType ?? targetTypeFilter
+                options.append ? applied.targetType : (options.targetType ?? targetTypeFilter)
             ).trim();
             if (effectiveAction) {
                 params.set("action", effectiveAction);
@@ -79,11 +62,7 @@ export function AuditLogViewer(
             const data = await apiFetch<AuditLogListDto>(
                 `/api/v3/organizations/${organizationId}/audit-logs?${params.toString()}`,
             );
-            setItems((prev) => (
-                options.append
-                    ? [...prev, ...data.items]
-                    : data.items
-            ));
+            setItems((prev) => (options.append ? [...prev, ...data.items] : data.items));
             setApplied({ action: effectiveAction, targetType: effectiveTargetType });
             setNextCursor(data.nextCursor);
         } catch (err) {
@@ -93,8 +72,9 @@ export function AuditLogViewer(
         }
     }
 
-    const hasFilters = Boolean(actionFilter.trim() || targetTypeFilter.trim()
-                               || applied.action || applied.targetType);
+    const hasFilters = Boolean(
+        actionFilter.trim() || targetTypeFilter.trim() || applied.action || applied.targetType,
+    );
 
     const columns: Array<Column<AuditLogItemDto>> = [
         {
@@ -102,7 +82,10 @@ export function AuditLogViewer(
             header: t("colTime"),
             field: "createdAt",
             renderCell: (row) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)", whiteSpace: "nowrap" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)", whiteSpace: "nowrap" }}
+                >
                     {formatDateTime(row.createdAt, locale)}
                 </Text>
             ),
@@ -130,9 +113,16 @@ export function AuditLogViewer(
             field: "targetType",
             renderCell: (row) => {
                 const targetText = [row.targetType, row.targetId].filter(Boolean).join(":");
-                return targetText
-                    ? <code className="gh-code">{targetText}</code>
-                    : <Text size="small" style={{ color: "var(--fgColor-muted)" }}>—</Text>;
+                return targetText ? (
+                    <code className="gh-code audit-value">{targetText}</code>
+                ) : (
+                    <Text
+                        size="small"
+                        style={{ color: "var(--fgColor-muted)" }}
+                    >
+                        —
+                    </Text>
+                );
             },
         },
         {
@@ -140,20 +130,36 @@ export function AuditLogViewer(
             header: t("colMetadata"),
             field: "metadata",
             renderCell: (row) => {
-                const full = Object.keys(row.metadata).length > 0
-                    ? JSON.stringify(row.metadata)
-                    : "";
-                return full
-                    ? (
-                        <code
-                            className="gh-code"
-                            title={full}
+                const full =
+                    Object.keys(row.metadata).length > 0 ? JSON.stringify(row.metadata) : "";
+                if (!full) {
+                    return (
+                        <Text
+                            size="small"
                             style={{ color: "var(--fgColor-muted)" }}
                         >
-                            {formatMetadataPreview(row.metadata)}
-                        </code>
-                    )
-                    : <Text size="small" style={{ color: "var(--fgColor-muted)" }}>—</Text>;
+                            —
+                        </Text>
+                    );
+                }
+                return full.length > 96 ? (
+                    <details className="audit-metadata">
+                        <summary style={{ cursor: "pointer", color: "var(--fgColor-accent)" }}>
+                            {t("showMetadata")}
+                        </summary>
+                        <pre
+                            style={{
+                                whiteSpace: "pre-wrap",
+                                overflowWrap: "anywhere",
+                                marginBlock: 8,
+                            }}
+                        >
+                            {JSON.stringify(row.metadata, null, 2)}
+                        </pre>
+                    </details>
+                ) : (
+                    <code className="gh-code audit-value">{full}</code>
+                );
             },
         },
     ];
@@ -166,9 +172,17 @@ export function AuditLogViewer(
     }
 
     return (
-        <Stack direction="vertical" gap="normal">
-            {error && <Banner title={t("queryFailedTitle")} description={error}
-                              variant="critical"/>}
+        <Stack
+            direction="vertical"
+            gap="normal"
+        >
+            {error && (
+                <Banner
+                    title={t("queryFailedTitle")}
+                    description={error}
+                    variant="critical"
+                />
+            )}
             <ListToolbar
                 filters={
                     <>
@@ -188,26 +202,24 @@ export function AuditLogViewer(
                             onKeyDown={handleKeyDown}
                             aria-label={t("targetTypeFilterAriaLabel")}
                         />
-                        {hasFilters
-                            ? (
-                                <Button
-                                    variant="invisible"
-                                    disabled={loading}
-                                    onClick={() => {
-                                        setActionFilter("");
-                                        setTargetTypeFilter("");
-                                        void fetchLogs({
-                                            cursor: null,
-                                            append: false,
-                                            action: "",
-                                            targetType: "",
-                                        });
-                                    }}
-                                >
-                                    {t("clearFilters")}
-                                </Button>
-                            )
-                            : null}
+                        {hasFilters ? (
+                            <Button
+                                variant="invisible"
+                                disabled={loading}
+                                onClick={() => {
+                                    setActionFilter("");
+                                    setTargetTypeFilter("");
+                                    void fetchLogs({
+                                        cursor: null,
+                                        append: false,
+                                        action: "",
+                                        targetType: "",
+                                    });
+                                }}
+                            >
+                                {t("clearFilters")}
+                            </Button>
+                        ) : null}
                     </>
                 }
                 action={
@@ -217,14 +229,13 @@ export function AuditLogViewer(
                         loading={loading}
                         onClick={() => void fetchLogs({ cursor: null, append: false })}
                     >
-                        {loading
-                            ? t("filtering")
-                            : t("filter")}
+                        {loading ? t("filtering") : t("filter")}
                     </Button>
                 }
             />
 
             <AdminDataTable
+                cardBreakpoint={1024}
                 ariaLabel={t("listAriaLabel")}
                 data={items}
                 columns={columns}
@@ -241,9 +252,7 @@ export function AuditLogViewer(
                         loading={loading}
                         onClick={() => void fetchLogs({ cursor: nextCursor, append: true })}
                     >
-                        {loading
-                            ? tCommon("loading")
-                            : t("loadMore")}
+                        {loading ? tCommon("loading") : t("loadMore")}
                     </Button>
                 </div>
             )}

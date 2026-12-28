@@ -16,8 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function OrganizationAuditPage({
-                                                        params,
-                                                    }: {
+    params,
+}: {
     params: Promise<{ orgId: string }>;
 }) {
     const { orgId } = await params;
@@ -48,7 +48,10 @@ export default async function OrganizationAuditPage({
             ]}
             title={t("title")}
         >
-            <AuditLogViewer organizationId={orgId} initialData={initialData}/>
+            <AuditLogViewer
+                organizationId={orgId}
+                initialData={initialData}
+            />
         </AdminPage>
     );
 }

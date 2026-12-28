@@ -25,7 +25,5 @@ function createAuth() {
 let instance: ReturnType<typeof createAuth> | undefined;
 
 export function getAuth() {
-    return (
-        instance ??= createAuth()
-    );
+    return (instance ??= createAuth());
 }

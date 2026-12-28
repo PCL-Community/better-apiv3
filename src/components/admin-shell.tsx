@@ -13,7 +13,7 @@ import { Dialog, IconButton, LinkButton } from "@primer/react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 type OrganizationSummary = {
     id: string;
@@ -22,25 +22,22 @@ type OrganizationSummary = {
     role: OrgRole;
 };
 
-export function AdminShell(
-    {
-        user,
-        organizations,
-        children,
-    }: {
-        user: { name: string; email: string; image?: string | null };
-        organizations: OrganizationSummary[];
-        children: React.ReactNode;
-    },
-) {
+export function AdminShell({
+    user,
+    organizations,
+    children,
+}: {
+    user: { name: string; email: string; image?: string | null };
+    organizations: OrganizationSummary[];
+    children: React.ReactNode;
+}) {
     const pathname = usePathname();
     const t = useTranslations("Nav");
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
+    const mobileNavButton = useRef<HTMLButtonElement>(null);
 
     const organizationId = pathname.match(/^\/admin\/organizations\/([^/]+)/)?.[1];
-    const projectScope = Boolean(
-        pathname.match(/^\/admin\/organizations\/[^/]+\/projects\/[^/]+/),
-    );
+    const projectScope = Boolean(pathname.match(/^\/admin\/organizations\/[^/]+\/projects\/[^/]+/));
     const currentOrganization = organizationId
         ? organizations.find((organization) => organization.id === organizationId)
         : undefined;
@@ -50,20 +47,31 @@ export function AdminShell(
         <FlashProvider>
             <header className="admin-topbar">
                 <div className="admin-topbar-context">
-                    <Link href="/admin" className="admin-topbar-brand">
-                        <span className="admin-topbar-brand-icon" aria-hidden="true">
-                            <FishLogo size={18}/>
+                    <Link
+                        href="/admin"
+                        className="admin-topbar-brand"
+                    >
+                        <span
+                            className="admin-topbar-brand-icon"
+                            aria-hidden="true"
+                        >
+                            <FishLogo size={18} />
                         </span>
                         <span className="admin-brand-full">better-apiv3</span>
                         <span className="admin-brand-mobile">apiv3</span>
                     </Link>
-                    <span className="admin-topbar-separator" aria-hidden="true">/</span>
+                    <span
+                        className="admin-topbar-separator"
+                        aria-hidden="true"
+                    >
+                        /
+                    </span>
                     <OrgSwitcher
                         organizations={organizations}
                         currentOrganizationId={currentOrganization?.id}
                     />
                 </div>
-                <span className="admin-topbar-spacer"/>
+                <span className="admin-topbar-spacer" />
                 <div className="admin-topbar-actions">
                     <div className="admin-topbar-docs">
                         <LinkButton
@@ -77,56 +85,59 @@ export function AdminShell(
                             {t("apiDocs")}
                         </LinkButton>
                     </div>
-                    <span className="admin-topbar-divider" aria-hidden="true"/>
-                    <LanguageSwitcher compact/>
-                    <ThemeToggle/>
-                    {hasOrganizationSidebar
-                        ? (
-                            <div className="admin-mobile-menu">
-                                <IconButton
-                                    aria-label={t("navigation")}
-                                    title={t("navigation")}
-                                    icon={ThreeBarsIcon}
-                                    variant="invisible"
-                                    onClick={() => setMobileNavOpen(true)}
-                                />
-                            </div>
-                        )
-                        : null}
-                    <UserMenu user={user}/>
+                    <span
+                        className="admin-topbar-divider"
+                        aria-hidden="true"
+                    />
+                    <LanguageSwitcher compact />
+                    <ThemeToggle />
+                    {hasOrganizationSidebar ? (
+                        <div className="admin-mobile-menu">
+                            <IconButton
+                                ref={mobileNavButton}
+                                aria-label={t("navigation")}
+                                title={t("navigation")}
+                                icon={ThreeBarsIcon}
+                                variant="invisible"
+                                onClick={() => setMobileNavOpen(true)}
+                            />
+                        </div>
+                    ) : null}
+                    <UserMenu user={user} />
                 </div>
             </header>
 
-            {hasOrganizationSidebar && currentOrganization
-                ? (
-                    <div className="admin-org-shell">
-                        <aside className="admin-sidebar" aria-label={t("orgNav")}>
-                            <div className="admin-sidebar-inner">
-                                <OrgNav organizationId={currentOrganization.id}/>
-                            </div>
-                        </aside>
-                        <main className="admin-org-main">{children}</main>
-                    </div>
-                )
-                : (
-                    <main className={projectScope
-                        ? "admin-project-content"
-                        : "admin-content"}>
-                        {children}
-                    </main>
-                )}
+            {hasOrganizationSidebar && currentOrganization ? (
+                <div className="admin-org-shell">
+                    <aside
+                        className="admin-sidebar"
+                        aria-label={t("orgNav")}
+                    >
+                        <div className="admin-sidebar-inner">
+                            <OrgNav organizationId={currentOrganization.id} />
+                        </div>
+                    </aside>
+                    <main className="admin-org-main">{children}</main>
+                </div>
+            ) : (
+                <main className={projectScope ? "admin-project-content" : "admin-content"}>
+                    {children}
+                </main>
+            )}
 
-            {mobileNavOpen && currentOrganization
-                ? (
-                    <Dialog title={t("orgNav")} width="small"
-                            onClose={() => setMobileNavOpen(false)}>
-                        <OrgNav
-                            organizationId={currentOrganization.id}
-                            onNavigate={() => setMobileNavOpen(false)}
-                        />
-                    </Dialog>
-                )
-                : null}
+            {mobileNavOpen && currentOrganization ? (
+                <Dialog
+                    title={t("orgNav")}
+                    width="small"
+                    returnFocusRef={mobileNavButton}
+                    onClose={() => setMobileNavOpen(false)}
+                >
+                    <OrgNav
+                        organizationId={currentOrganization.id}
+                        onNavigate={() => setMobileNavOpen(false)}
+                    />
+                </Dialog>
+            ) : null}
         </FlashProvider>
     );
 }

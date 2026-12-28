@@ -58,9 +58,7 @@ test("viewer is read-only", async ({ page }) => {
     await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "发布", exact: true })).toHaveCount(0);
 
-    await page.goto(
-        `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
-    );
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`);
     await expect(page.getByText("没有查看凭证的权限")).toBeVisible();
     await expect(page.getByRole("button", { name: "创建凭证" })).toHaveCount(0);
 });
@@ -87,47 +85,42 @@ test("editor can edit drafts but cannot publish or manage credentials", async ({
     await expect(page.getByRole("button", { name: "本机授权" })).toHaveCount(0);
     await expect(page.getByRole("columnheader", { name: "自动发布" })).toHaveCount(0);
 
-    await page.goto(
-        `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
-    );
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`);
     await expect(page.getByText("没有查看凭证的权限")).toBeVisible();
     await expect(page.getByRole("button", { name: "创建凭证" })).toHaveCount(0);
 });
 
-test(
-    "maintainer can publish and manage credentials but not organization administration",
-    async ({ page }) => {
-        await setRole("maintainer");
+test("maintainer can publish and manage credentials but not organization administration", async ({
+    page,
+}) => {
+    await setRole("maintainer");
 
-        await page.goto(
-            `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/${ANNOUNCEMENT_ID}`,
-        );
-        await expect(page.getByRole("button", { name: "发布", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "归档公告" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "删除草稿" })).toBeVisible();
+    await page.goto(
+        `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/${ANNOUNCEMENT_ID}`,
+    );
+    await expect(page.getByRole("button", { name: "发布", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "归档公告" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "删除草稿" })).toBeVisible();
 
-        await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings/locales`);
-        await expect(page.getByRole("button", { name: /设为默认语言/ }).first()).toBeEnabled();
-        await expect(page.getByLabel("语言代码")).toBeEnabled();
-        await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels`);
-        await expect(page.getByRole("button", { name: "本机授权" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "导出策略" })).toHaveCount(0);
-        await expect(page.getByRole("button", { name: "自动发布设置" })).toHaveCount(0);
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/settings/locales`);
+    await expect(page.getByRole("button", { name: /设为默认语言/ }).first()).toBeEnabled();
+    await expect(page.getByLabel("语言代码")).toBeEnabled();
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/channels`);
+    await expect(page.getByRole("button", { name: "本机授权" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "导出策略" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "自动发布设置" })).toHaveCount(0);
 
-        await page.goto(
-            `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`,
-        );
-        await expect(page.getByRole("button", { name: "创建凭证" })).toBeVisible();
-        await expect(page.getByText("没有查看凭证的权限")).toHaveCount(0);
+    await page.goto(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/lobby/${SERVICE_ID}`);
+    await expect(page.getByRole("button", { name: "创建凭证" })).toBeVisible();
+    await expect(page.getByText("没有查看凭证的权限")).toHaveCount(0);
 
-        await page.goto(`/admin/organizations/${ORG_ID}/members`);
-        await expect(page.getByRole("button", { name: "添加成员" })).toHaveCount(0);
+    await page.goto(`/admin/organizations/${ORG_ID}/members`);
+    await expect(page.getByRole("button", { name: "添加成员" })).toHaveCount(0);
 
-        await page.goto(`/admin/organizations/${ORG_ID}/settings`);
-        await expect(page.getByText("当前角色仅支持查看组织设置")).toBeVisible();
-        await expect(page.getByRole("button", { name: "保存设置" })).toHaveCount(0);
-    },
-);
+    await page.goto(`/admin/organizations/${ORG_ID}/settings`);
+    await expect(page.getByText("当前角色仅支持查看组织设置")).toBeVisible();
+    await expect(page.getByRole("button", { name: "保存设置" })).toHaveCount(0);
+});
 
 test("owner can manage organization administration", async ({ page }) => {
     await setRole("owner");

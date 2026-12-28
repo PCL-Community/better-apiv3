@@ -32,7 +32,9 @@ export function ChannelTrust({ project, orgId, projectId, delegation, policies }
     const fingerprints = delegation?.fingerprints ?? pins;
 
     function close() {
-        if (pending) {return;}
+        if (pending) {
+            return;
+        }
         setAction(null);
         setFile(undefined);
         setPins(["", ""]);
@@ -40,7 +42,9 @@ export function ChannelTrust({ project, orgId, projectId, delegation, policies }
     }
 
     async function register() {
-        if (!file || pending) {return;}
+        if (!file || pending) {
+            return;
+        }
         if (file.size > 500 * 1024) {
             setError(t("invalidBundle"));
             return;
@@ -51,7 +55,8 @@ export function ChannelTrust({ project, orgId, projectId, delegation, policies }
             await apiFetch(
                 `/api/v3/organizations/${orgId}/projects/${projectId}/automation/delegation`,
                 {
-                    method: "PUT", body: JSON.stringify({ bundle, fingerprints }),
+                    method: "PUT",
+                    body: JSON.stringify({ bundle, fingerprints }),
                 },
             );
             close();
@@ -72,9 +77,9 @@ export function ChannelTrust({ project, orgId, projectId, delegation, policies }
                     <span className="gh-muted">
                         {delegation
                             ? t("trustStatus", {
-                                revision: delegation.revision,
-                                expiry: formatDateTime(delegation.expiresAt, locale),
-                            })
+                                  revision: delegation.revision,
+                                  expiry: formatDateTime(delegation.expiresAt, locale),
+                              })
                             : t("trustStart")}
                     </span>
                 </div>
@@ -83,40 +88,63 @@ export function ChannelTrust({ project, orgId, projectId, delegation, policies }
                     <Button onClick={() => setAction("register")}>{t("register")}</Button>
                 </div>
             </div>
-            {action === "export" && <ExportDialog policies={policies} project={project}
-                                                  revision={(
-                                                                delegation?.revision ?? 0
-                                                            ) + 1} onClose={close}/>}
-            {action === "register" && <FormDialog title={t("register")} onCancel={close}
-                                                  onConfirm={() => void register()}
-                                                  confirmLabel={t("verifyRegister")}
-                                                  pending={pending}
-                                                  confirmDisabled={!file
-                                                                   || fingerprints.some(v => !/^[0-9a-f]{64}$/.test(
-                                                          v))}>
-                <div className="gh-dialog-stack">
-                    {error && <Banner title={error} variant="critical"/>}
-                    <p>{t(delegation
-                        ? "trustRenew"
-                        : "trustPin")}</p>
-                    {!delegation && ["ML-DSA-87", "RSA-4096"].map((scheme, i) => (
-                        <FormControl key={scheme} required>
-                            <FormControl.Label>{t("rootDigest", { scheme })}</FormControl.Label>
-                            <TextInput block value={pins[i]} onChange={e => {
-                                const value = e.target.value.trim().toLowerCase();
-                                setPins(old => old.map((v, j) => i === j
-                                    ? value
-                                    : v));
-                            }}/>
+            {action === "export" && (
+                <ExportDialog
+                    policies={policies}
+                    project={project}
+                    revision={(delegation?.revision ?? 0) + 1}
+                    onClose={close}
+                />
+            )}
+            {action === "register" && (
+                <FormDialog
+                    title={t("register")}
+                    onCancel={close}
+                    onConfirm={() => void register()}
+                    confirmLabel={t("verifyRegister")}
+                    pending={pending}
+                    confirmDisabled={!file || fingerprints.some((v) => !/^[0-9a-f]{64}$/.test(v))}
+                >
+                    <div className="gh-dialog-stack">
+                        {error && (
+                            <Banner
+                                title={error}
+                                variant="critical"
+                            />
+                        )}
+                        <p>{t(delegation ? "trustRenew" : "trustPin")}</p>
+                        {!delegation
+                            && ["ML-DSA-87", "RSA-4096"].map((scheme, i) => (
+                                <FormControl
+                                    key={scheme}
+                                    required
+                                >
+                                    <FormControl.Label>
+                                        {t("rootDigest", { scheme })}
+                                    </FormControl.Label>
+                                    <TextInput
+                                        block
+                                        value={pins[i]}
+                                        onChange={(e) => {
+                                            const value = e.target.value.trim().toLowerCase();
+                                            setPins((old) =>
+                                                old.map((v, j) => (i === j ? value : v)),
+                                            );
+                                        }}
+                                    />
+                                </FormControl>
+                            ))}
+                        <FormControl required>
+                            <FormControl.Label>{t("signedBundle")}</FormControl.Label>
+                            <input
+                                type="file"
+                                accept=".json,application/json"
+                                onChange={(e) => setFile(e.target.files?.[0])}
+                            />
                         </FormControl>
-                    ))}
-                    <FormControl required>
-                        <FormControl.Label>{t("signedBundle")}</FormControl.Label>
-                        <input type="file" accept=".json,application/json"
-                               onChange={e => setFile(e.target.files?.[0])}/>
-                    </FormControl>
-                </div>
-            </FormDialog>}
+                    </div>
+                </FormDialog>
+            )}
         </div>
     );
 }

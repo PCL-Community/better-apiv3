@@ -16,8 +16,8 @@ describe("renderMarkdown", () => {
 
     it("adds safe link attributes", () => {
         const html = renderMarkdown("[site](https://example.com)");
-        expect(html).toContain("href=\"https://example.com\"");
-        expect(html).toContain("rel=\"nofollow noopener noreferrer\"");
-        expect(html).toContain("target=\"_blank\"");
+        expect(html).toContain('href="https://example.com"');
+        expect(html).toContain('rel="nofollow noopener noreferrer"');
+        expect(html).toContain('target="_blank"');
     });
 });

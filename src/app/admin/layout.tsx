@@ -5,13 +5,11 @@ import React from "react";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminLayout(
-    {
-        children,
-    }: Readonly<{
-        children: React.ReactNode;
-    }>,
-) {
+export default async function AdminLayout({
+    children,
+}: Readonly<{
+    children: React.ReactNode;
+}>) {
     const session = await requireServerSession();
     const organizations = await listOrganizations(session.user.id);
 
@@ -22,14 +20,12 @@ export default async function AdminLayout(
                 email: session.user.email,
                 image: session.user.image,
             }}
-            organizations={organizations.map((organization) => (
-                {
-                    id: organization.id,
-                    slug: organization.slug,
-                    name: organization.name,
-                    role: organization.role,
-                }
-            ))}
+            organizations={organizations.map((organization) => ({
+                id: organization.id,
+                slug: organization.slug,
+                name: organization.name,
+                role: organization.role,
+            }))}
         >
             {children}
         </AdminShell>

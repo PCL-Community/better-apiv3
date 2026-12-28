@@ -1,23 +1,23 @@
 "use client";
 
 import { useFlash } from "@/components/admin/flash";
+import { useMobileLayout } from "@/components/admin/use-mobile-layout";
 import { authClient } from "@/infrastructure/auth/client";
-import { SignOutIcon } from "@primer/octicons-react";
+import { BookIcon, SignOutIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Avatar } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function UserMenu(
-    {
-        user,
-    }: {
-        user: { name: string; email: string; image?: string | null };
-    },
-) {
+export function UserMenu({
+    user,
+}: {
+    user: { name: string; email: string; image?: string | null };
+}) {
     const router = useRouter();
     const { showFlash } = useFlash();
     const t = useTranslations("Nav");
+    const mobile = useMobileLayout();
     const [pending, setPending] = useState(false);
 
     async function signOut() {
@@ -42,16 +42,20 @@ export function UserMenu(
         }
     }
 
-    const avatar = user.image
-        ? <Avatar src={user.image} alt="" size={20}/>
-        : (
-            <span
-                className="gh-avatar-fallback"
-                style={{ width: 20, height: 20, fontSize: 11 }}
-            >
-                {user.name.slice(0, 1).toUpperCase()}
-            </span>
-        );
+    const avatar = user.image ? (
+        <Avatar
+            src={user.image}
+            alt=""
+            size={20}
+        />
+    ) : (
+        <span
+            className="gh-avatar-fallback"
+            style={{ width: 20, height: 20, fontSize: 11 }}
+        >
+            {user.name.slice(0, 1).toUpperCase()}
+        </span>
+    );
 
     return (
         <ActionMenu>
@@ -69,6 +73,18 @@ export function UserMenu(
                     <span className="gh-user-menu-email">{user.email}</span>
                 </div>
                 <ActionList style={{ minWidth: 220 }}>
+                    {mobile && (
+                        <ActionList.LinkItem
+                            href="/admin/docs"
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            <ActionList.LeadingVisual>
+                                <BookIcon />
+                            </ActionList.LeadingVisual>
+                            {t("apiDocs")}
+                        </ActionList.LinkItem>
+                    )}
                     <ActionList.Item
                         variant="danger"
                         disabled={pending}
@@ -77,7 +93,7 @@ export function UserMenu(
                         }}
                     >
                         <ActionList.LeadingVisual>
-                            <SignOutIcon/>
+                            <SignOutIcon />
                         </ActionList.LeadingVisual>
                         {t("signOut")}
                     </ActionList.Item>

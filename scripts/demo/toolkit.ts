@@ -42,13 +42,14 @@ export async function selectToolkit() {
         await tx.insert(projects).values({
             id: projectId,
             organizationId,
-            name: `PCL 诊断工具箱 · ${label}`,
+            name: `PCL 诊断工具箱（${label}）`,
             slug: `pcl-toolkit-${label}`,
             supportedLocales: ["zh-CN", "en-US"],
             defaultLocale: "zh-CN",
             features: { preview: "demo" },
         });
-        await tx.insert(channels)
+        await tx
+            .insert(channels)
             .values({ organizationId, projectId, slug: "stable", name: "稳定版" });
         await tx.insert(projectTargets).values({
             organizationId,

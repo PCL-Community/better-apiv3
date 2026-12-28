@@ -36,53 +36,56 @@ const KNOWN_AUTH_ERRORS = new Set([
     "signup_disabled",
 ]);
 
-export default async function LoginPage(
-    {
-        searchParams,
-    }: {
-        searchParams: Promise<{ error?: string; error_description?: string }>;
-    },
-) {
+export default async function LoginPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ error?: string; error_description?: string }>;
+}) {
     const session = await getServerSession();
     if (session) {
         redirect("/admin");
     }
 
-    const [params, t] = await Promise.all([
-        searchParams,
-        getTranslations("Auth"),
-    ]);
+    const [params, t] = await Promise.all([searchParams, getTranslations("Auth")]);
 
     const message = params.error
-        ? (
-            KNOWN_AUTH_ERRORS.has(params.error)
-                ? t(`errors.${params.error}` as Parameters<typeof t>[0])
-                : t("errors.default")
-        )
+        ? KNOWN_AUTH_ERRORS.has(params.error)
+            ? t(`errors.${params.error}` as Parameters<typeof t>[0])
+            : t("errors.default")
         : null;
 
     return (
         <main className="gh-auth-shell">
             <div className="gh-auth-topbar">
-                <LanguageSwitcher/>
+                <LanguageSwitcher />
             </div>
             <div className="gh-auth-container">
                 <div className="gh-auth-card">
                     <div className="gh-auth-header">
-                        <span className="gh-auth-logo" aria-hidden="true">
-                            <FishLogo size={40}/>
+                        <span
+                            className="gh-auth-logo"
+                            aria-hidden="true"
+                        >
+                            <FishLogo size={40} />
                         </span>
-                        <Heading as="h1" variant="medium" style={{ fontWeight: 400 }}>
+                        <Heading
+                            as="h1"
+                            variant="medium"
+                            style={{ fontWeight: 400 }}
+                        >
                             {t("signInHeading")}
                         </Heading>
                     </div>
 
-                    {message
-                        ? <Banner variant="critical" title={t("cannotSignIn")}
-                                  description={message}/>
-                        : null}
+                    {message ? (
+                        <Banner
+                            variant="critical"
+                            title={t("cannotSignIn")}
+                            description={message}
+                        />
+                    ) : null}
 
-                    <LoginForm/>
+                    <LoginForm />
                 </div>
             </div>
         </main>

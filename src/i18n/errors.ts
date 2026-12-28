@@ -20,6 +20,7 @@ export const KNOWN_API_ERROR_CODES = [
     "ARTIFACT_NOT_UPLOADABLE",
     "ARTIFACT_NOT_VERIFIED",
     "CHANNEL_DEPLOYED",
+    "CHANNEL_HAS_ANNOUNCEMENTS",
     "CHANNEL_HAS_DRAFTS",
     "CHANNEL_EXISTS",
     "CHANNEL_NOT_FOUND",
@@ -209,6 +210,6 @@ export function localizeApiError(
             ? tApiErrors(error.code)
             : error.message || fallback
         : error instanceof Error
-            ? error.message || fallback
-            : fallback;
+          ? error.message || fallback
+          : fallback;
 }

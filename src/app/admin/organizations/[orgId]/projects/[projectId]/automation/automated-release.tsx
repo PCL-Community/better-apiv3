@@ -37,9 +37,7 @@ import { type Plan, usePublication, useRefreshPlans } from "./use-publication";
 
 function FailureMessage({ message }: { message: string }) {
     const t = useTranslations("ApiErrors");
-    return isKnownApiErrorCode(message)
-        ? t(message)
-        : message;
+    return isKnownApiErrorCode(message) ? t(message) : message;
 }
 
 type Jobs = Awaited<ReturnType<typeof listDistributionJobs>>;
@@ -49,81 +47,60 @@ function Progress({ plan, jobs }: { plan: Plan; jobs: Jobs }) {
     const r = useTranslations("Releases");
     const a = useTranslations("Automation");
     const followUp =
-        plan.publishedAt && (
-            plan.operation === "pause" || plan.operation === "renew"
-        )
+        plan.publishedAt && (plan.operation === "pause" || plan.operation === "renew")
             ? plan.operation
             : null;
     const keys = ["prepare", "build", "sign", "distribute", "activate", followUp] as const;
-    const withdrawing = plan.current && plan.paused && jobs.some(j => j.destination !== "mirrors"
-                        && !j.withdrawn);
+    const withdrawing =
+        plan.current
+        && plan.paused
+        && jobs.some((j) => j.destination !== "mirrors" && !j.withdrawn);
     useRefreshPlans(withdrawing, false, false);
     const [expanded, setExpanded] = useState(plan.current && plan.paused);
     const failed = plan.state === "failed";
     const cancelled = plan.state === "cancelled";
     const destinations = [
         ...plan.destinations,
-        ...(
-            plan.sparkle
-                ? ["sparkle"]
-                : []
-        ),
-        ...(
-            plan.mirrors
-                ? ["mirrors"]
-                : []
-        ),
+        ...(plan.sparkle ? ["sparkle"] : []),
+        ...(plan.mirrors ? ["mirrors"] : []),
     ];
     const hasDistribution = plan.github || destinations.length > 0;
     const stage =
         plan.state === "published"
             ? keys.length
             : followUp
-                ? 5
-                : plan.activating
-                    ? 4
-                    : plan.signatureCount === 2
-                        ? hasDistribution
-                            ? 3
-                            : 4
-                        : plan.prepared
-                            ? 2
-                            : 1;
+              ? 5
+              : plan.activating
+                ? 4
+                : plan.signatureCount === 2
+                  ? hasDistribution
+                      ? 3
+                      : 4
+                  : plan.prepared
+                    ? 2
+                    : 1;
     const items = destinations.flatMap((name) => {
         const matches = jobs.filter((j) => j.destination === name);
         const label =
-            name === "mirrors"
-                ? t("mirrors")
-                : name === "sparkle"
-                    ? "Sparkle"
-                    : name.toUpperCase();
+            name === "mirrors" ? t("mirrors") : name === "sparkle" ? "Sparkle" : name.toUpperCase();
         return matches.length
-            ? matches.map((j) => (
-                {
-                    label: label + (
-                        j.arch
-                            ? " · " + j.arch
-                            : ""
-                    ),
-                    state: t(j.withdrawn
-                        ? "withdrawn"
-                        :
-                        plan.current && plan.paused && j.destination !== "mirrors"
+            ? matches.map((j) => ({
+                  label: `${label}${j.arch ? ` (${j.arch})` : ""}`,
+                  state: t(
+                      j.withdrawn
+                          ? "withdrawn"
+                          : plan.current && plan.paused && j.destination !== "mirrors"
                             ? "withdrawing"
-                            : j.state),
-                    error: j.error,
-                }
-            ))
+                            : j.state,
+                  ),
+                  error: j.error,
+              }))
             : [{ label, state: t("pending"), error: null }];
     });
     if (plan.github) {
         items.unshift({
             label: "GitHub Release",
-            state: t(plan.githubPublishedAt
-                ? "active"
-                : stage === 3
-                    ? "preparing"
-                    : "pending"),
+            state: t(plan.githubPublishedAt ? "active" : stage === 3 ? "preparing" : "pending"),
             error: null,
         });
     }
@@ -137,118 +114,114 @@ function Progress({ plan, jobs }: { plan: Plan; jobs: Jobs }) {
                     aria-expanded={expanded}
                     onClick={() => setExpanded(!expanded)}
                 >
-                    <CheckCircleFillIcon size={16} fill="var(--fgColor-success)"/>
+                    <CheckCircleFillIcon
+                        size={16}
+                        fill="var(--fgColor-success)"
+                    />
                     {plan.current && plan.paused
-                        ? t(withdrawing
-                            ? "withdrawing"
-                            : "paused")
+                        ? t(withdrawing ? "withdrawing" : "paused")
                         : items.length && items.every((item) => item.state === t("active"))
-                            ? t("completeDestinations", { count: items.length })
-                            : t("complete")}
-                    <ChevronDownIcon size={16}/>
+                          ? t("completeDestinations", { count: items.length })
+                          : t("complete")}
+                    <ChevronDownIcon size={16} />
                 </button>
             )}
-            <ol id="release-steps" className={styles.steps}>
+            <ol
+                id="release-steps"
+                className={styles.steps}
+            >
                 {keys.map((key, i) => {
-                    if (!key || (
-                        key === "distribute" && !hasDistribution
-                    )) {
+                    if (!key || (key === "distribute" && !hasDistribution)) {
                         return null;
                     }
                     const done = i < stage;
                     const current = i === stage;
-                    const skipped = !done && !current && (
-                        cancelled || failed
-                    );
+                    const skipped = !done && !current && (cancelled || failed);
                     const Icon = done
                         ? CheckCircleFillIcon
                         : !current
-                            ? CircleIcon
-                            : failed
-                                ? XCircleFillIcon
-                                : cancelled
-                                    ? SkipIcon
-                                    : DotFillIcon;
+                          ? CircleIcon
+                          : failed
+                            ? XCircleFillIcon
+                            : cancelled
+                              ? SkipIcon
+                              : DotFillIcon;
                     const color = done
                         ? "success"
                         : !current || cancelled
-                            ? "muted"
-                            : failed
-                                ? "danger"
-                                : "attention";
+                          ? "muted"
+                          : failed
+                            ? "danger"
+                            : "attention";
                     const status = done
                         ? t("success")
                         : skipped
-                            ? r("skippedStep")
-                            : !current
-                                ? t("pending")
-                                : failed || cancelled
-                                    ? failed
-                                        ? t("failed")
-                                        : a("cancelled")
-                                    : key === "sign" ||
-                                      key === "renew" ||
-                                      key === "pause" ||
-                                      (
-                                          key === "activate" && plan.activating
-                                      )
-                                        ? r("approvalCount", { count: plan.signatureCount })
-                                        : plan.state === "queued"
-                                            ? t("dispatch")
-                                            : t("running");
+                          ? r("skippedStep")
+                          : !current
+                            ? t("pending")
+                            : failed || cancelled
+                              ? failed
+                                  ? t("failed")
+                                  : a("cancelled")
+                              : key === "sign"
+                                  || key === "renew"
+                                  || key === "pause"
+                                  || (key === "activate" && plan.activating)
+                                ? r("approvalCount", { count: plan.signatureCount })
+                                : plan.state === "queued"
+                                  ? t("dispatch")
+                                  : t("running");
                     return (
                         <li
                             key={key}
                             className={styles.step}
                             data-skipped={skipped || undefined}
-                            aria-current={current && !cancelled
-                                ? "step"
-                                : undefined}
+                            aria-current={current && !cancelled ? "step" : undefined}
                         >
                             <span className={styles.marker}>
-                                <Icon size={16} fill={"var(--fgColor-" + color + ")"}/>
+                                <Icon
+                                    size={16}
+                                    fill={`var(--fgColor-${color})`}
+                                />
                             </span>
                             <div className={styles.stepMain}>
                                 <div className={styles.stepHeading}>
-                                    <span>{key === "renew"
-                                        ? r("signRenewal")
-                                        : t(key)}</span>
+                                    <span>{key === "renew" ? r("signRenewal") : t(key)}</span>
                                     <span
                                         className={styles.stepStatus}
                                         style={{
-                                            color: current
-                                                ? "var(--fgColor-" + color + ")"
-                                                : undefined,
+                                            color: current ? `var(--fgColor-${color})` : undefined,
                                         }}
                                     >
                                         {status}
                                     </span>
                                 </div>
-                                {i === 1 && plan.runId != null && (
-                                    !failed || plan.publishedAt
-                                ) && (
-                                     <RunLink plan={plan}/>
-                                 )}
+                                {i === 1 && plan.runId != null && (!failed || plan.publishedAt) && (
+                                    <RunLink plan={plan} />
+                                )}
                                 {i === 1 && plan.buildNumber > 1 && (
                                     <div className={styles.subtext}>
                                         {t("buildNumber", { n: plan.buildNumber })}
                                     </div>
                                 )}
-                                {i === 3 &&
-                                 !skipped &&
-                                 items.map((item) => (
-                                     <div key={item.label} className={styles.destination}>
-                                         <div className={styles.stepHeading}>
-                                             <span>{item.label}</span>
-                                             <span className="gh-muted">{item.state}</span>
-                                         </div>
-                                         {item.error && (
-                                             <div style={{ color: "var(--fgColor-danger)" }}>
-                                                 <FailureMessage message={item.error}/>
-                                             </div>
-                                         )}
-                                     </div>
-                                 ))}
+                                {i === 3
+                                    && !skipped
+                                    && items.map((item) => (
+                                        <div
+                                            key={item.label}
+                                            className={styles.destination}
+                                        >
+                                            <div className={styles.stepHeading}>
+                                                <span>{item.label}</span>
+                                                <span className="gh-muted">{item.state}</span>
+                                            </div>
+                                            {item.error && (
+                                                <div style={{ color: "var(--fgColor-danger)" }}>
+                                                    <FailureMessage message={item.error} />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))}
                             </div>
                         </li>
                     );
@@ -269,24 +242,24 @@ export function ReleaseTitle({ plan }: { plan: Plan }) {
         plan.state === "cancelled"
             ? SkipIcon
             : plan.state === "published"
-                ? CheckCircleFillIcon
-                : plan.state === "failed"
-                    ? XCircleFillIcon
-                    : DotFillIcon;
+              ? CheckCircleFillIcon
+              : plan.state === "failed"
+                ? XCircleFillIcon
+                : DotFillIcon;
     return (
         <span className={styles.title}>
             <span>{r("detailHeading", { version: plan.version })}</span>
-            <span className={styles.status} data-state={plan.state} role="status">
-                <Icon size={16}/>
+            <span
+                className={styles.status}
+                data-state={plan.state}
+                role="status"
+            >
+                <Icon size={16} />
                 {label}
             </span>
             {plan.current && (
-                <Label variant={plan.paused
-                    ? "attention"
-                    : "success"}>
-                    {plan.paused
-                        ? t("paused")
-                        : r("live")}
+                <Label variant={plan.paused ? "attention" : "success"}>
+                    {plan.paused ? t("paused") : r("live")}
                 </Label>
             )}
         </span>
@@ -297,36 +270,34 @@ export function ReleaseMetadata({ plan, project }: { plan: Plan; project: Projec
     const locale = useLocale();
     const t = useTranslations("ReleaseFlow");
     const r = useTranslations("Releases");
-    const base = "/admin/organizations/" + project.organizationId + "/projects/" + project.id;
+    const base = `/admin/organizations/${project.organizationId}/projects/${project.id}`;
     return (
         <span className={styles.meta}>
             <span>
-                <TagIcon size={16}/>
-                <Link href={base + "/channels/" + plan.channelId}>{plan.channelName}</Link>
+                <TagIcon size={16} />
+                <Link href={`${base}/channels/${plan.channelId}`}>{plan.channelName}</Link>
             </span>
             <span>
                 {r("versionCodeLabel")} <code>#{plan.versionCode}</code>
             </span>
             {plan.commit && (
                 <span>
-                    <GitCommitIcon size={16}/>
-                    {plan.repository
-                        ? (
-                            <Link
-                                href={githubUrl(`${plan.repository}/commit/${plan.commit}`)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                <code>{plan.commit.slice(0, 12)}</code>
-                            </Link>
-                        )
-                        : (
+                    <GitCommitIcon size={16} />
+                    {plan.repository ? (
+                        <Link
+                            href={githubUrl(`${plan.repository}/commit/${plan.commit}`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
                             <code>{plan.commit.slice(0, 12)}</code>
-                        )}
+                        </Link>
+                    ) : (
+                        <code>{plan.commit.slice(0, 12)}</code>
+                    )}
                 </span>
             )}
             <span title={t("created")}>
-                <ClockIcon size={16}/>
+                <ClockIcon size={16} />
                 <time dateTime={plan.createdAt.toISOString()}>
                     {formatDateTime(plan.createdAt, locale)} UTC
                 </time>
@@ -346,7 +317,7 @@ function RunLink({ plan }: { plan: Plan }) {
             target="_blank"
             rel="noopener noreferrer"
         >
-            <MarkGithubIcon size={14}/>
+            <MarkGithubIcon size={14} />
             GitHub Actions #{plan.runId}
         </Link>
     );
@@ -364,17 +335,25 @@ export function ReleaseActions({ plan, access }: { plan: Plan; access: Publicati
     }
     return (
         <span className={styles.actions}>
-            <PlanActions plan={plan} channel={config} pending={tools.pending}
-                         onControl={tools.control}/>
-            {plan.current &&
-             !plan.paused &&
-             plan.state === "published" &&
-             config?.enabled && config.lastError !== "HEAD_EXPIRED" &&
-             !config.busy && (
-                 <Button variant="danger" onClick={() => setConfirm(true)}>
-                     {t("pause")}
-                 </Button>
-             )}
+            <PlanActions
+                plan={plan}
+                channel={config}
+                pending={tools.pending}
+                onControl={tools.control}
+            />
+            {plan.current
+                && !plan.paused
+                && plan.state === "published"
+                && config?.enabled
+                && config.lastError !== "HEAD_EXPIRED"
+                && !config.busy && (
+                    <Button
+                        variant="danger"
+                        onClick={() => setConfirm(true)}
+                    >
+                        {t("pause")}
+                    </Button>
+                )}
             {confirm && (
                 <ConfirmDialog
                     title={t("pause")}
@@ -404,9 +383,9 @@ function Activity({ history, plan }: { history: History; plan: Plan }) {
     return (
         <details className={styles.activity}>
             <summary>
-                <HistoryIcon size={16}/>
+                <HistoryIcon size={16} />
                 {t("activity")}
-                <ChevronDownIcon size={16}/>
+                <ChevronDownIcon size={16} />
             </summary>
             <ol>
                 {history.map((item) => (
@@ -416,12 +395,14 @@ function Activity({ history, plan }: { history: History; plan: Plan }) {
                                 {item.state === "failed" && item.operation === "pause"
                                     ? a("pauseFailed")
                                     : item.state === "failed" && item.operation === "renew"
-                                        ? a("renewFailed")
-                                        : a(item.state)}
+                                      ? a("renewFailed")
+                                      : a(item.state)}
                             </strong>
                             {item.runId && (
                                 <Link
-                                    href={githubUrl(`${plan.repository}/actions/runs/${item.runId}`)}
+                                    href={githubUrl(
+                                        `${plan.repository}/actions/runs/${item.runId}`,
+                                    )}
                                 >
                                     #{item.runId}
                                 </Link>
@@ -432,23 +413,22 @@ function Activity({ history, plan }: { history: History; plan: Plan }) {
                                 {item.operation === "renew"
                                     ? r("signRenewal")
                                     : item.operation === "pause"
-                                        ? t("pause")
-                                        : item.operation === "prepare"
-                                            ? t("distribute")
-                                            : t("activate")}
-                                {" · "}
+                                      ? t("pause")
+                                      : item.operation === "prepare"
+                                        ? t("distribute")
+                                        : t("activate")}{" "}
                                 {r("approvalCount", { count: item.signatureCount })}
                             </div>
                         )}
                         <div className={styles.subtext}>
-                            {t("buildNumber", { n: item.buildNumber })} ·{" "}
+                            {t("buildNumber", { n: item.buildNumber })}{" "}
                             <time dateTime={item.recordedAt.toISOString()}>
                                 {formatDateTime(item.recordedAt, locale)} UTC
                             </time>
                         </div>
                         {item.error && (
                             <div className={styles.error}>
-                                <FailureMessage message={item.error}/>
+                                <FailureMessage message={item.error} />
                             </div>
                         )}
                     </li>
@@ -463,23 +443,26 @@ function Artifacts({ files, baseUrl }: { files: Files; baseUrl: string | null })
     return (
         <section className={styles.assets}>
             <h2>
-                <PackageIcon size={16}/>
+                <PackageIcon size={16} />
                 {t("files")} <CounterLabel>{files.length}</CounterLabel>
             </h2>
             <ul className="gh-box">
                 {files.map((file) => (
-                    <li className={styles.file} key={file.name}>
+                    <li
+                        className={styles.file}
+                        key={file.name}
+                    >
                         <div>
-                            {baseUrl
-                                ? (
-                                    <Link href={baseUrl + "/" + file.objectKey}
-                                          download={file.name}>
-                                        <DownloadIcon/> {file.name}
-                                    </Link>
-                                )
-                                : (
-                                    file.name
-                                )}
+                            {baseUrl ? (
+                                <Link
+                                    href={`${baseUrl}/${file.objectKey}`}
+                                    download={file.name}
+                                >
+                                    <DownloadIcon /> {file.name}
+                                </Link>
+                            ) : (
+                                file.name
+                            )}
                             <div className={styles.digest}>
                                 <span>{formatBytes(file.size)}</span>
                                 <details className={styles.hash}>
@@ -492,7 +475,10 @@ function Artifacts({ files, baseUrl }: { files: Files; baseUrl: string | null })
                                 </details>
                             </div>
                         </div>
-                        <CopyButton value={file.sha256} label={t("copyHash")}/>
+                        <CopyButton
+                            value={file.sha256}
+                            label={t("copyHash")}
+                        />
                     </li>
                 ))}
             </ul>
@@ -504,49 +490,82 @@ function FollowUpRuns({ plan, access }: { plan: Plan; access: PublicationAccess 
     const t = useTranslations("Automation");
     const tools = usePublication(access);
     useRefreshPlans(!!plan.followUpAt, false, tools.pending);
-    if (!access || !plan.followUps.length) {return null;}
-    const retry = !plan.followUpAt && plan.current && !plan.paused &&
-                  access.channels.some(c => c.id === plan.channelId && c.enabled) &&
-                  plan.followUps.some(task => task.state === "failed");
-    return <section className="gh-section">
-        <h2><MarkGithubIcon size={16}/> {t("followUpTitle")}</h2>
-        <div className="gh-box gh-box-list">
-            {plan.followUps.map((task, i) => <div key={i} className="gh-box-row">
-                <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                    {task.runId
-                        ? <Link href={githubUrl(`${plan.repository}/actions/runs/${task.runId}`)}
-                                target="_blank"
-                                rel="noopener noreferrer">{task.workflow} #{task.runId}</Link>
-                        : task.workflow}
-                    {task.error && <div className={styles.error}><FailureMessage
-                        message={task.error}/></div>}
-                </div>
-                <Label variant={task.state === "failed"
-                    ? "danger"
-                    : task.state === "completed"
-                        ? "success"
-                        : "secondary"}>
-                    {t(`followState.${task.state}`)}
-                </Label>
-            </div>)}
-        </div>
-        {retry && <Button disabled={tools.pending}
-                          onClick={() => void tools.control(plan, "retry-follow-ups")}>
-            {t("retryFollow")}
-        </Button>}
-    </section>;
+    if (!access || !plan.followUps.length) {
+        return null;
+    }
+    const retry =
+        !plan.followUpAt
+        && plan.current
+        && !plan.paused
+        && access.channels.some((c) => c.id === plan.channelId && c.enabled)
+        && plan.followUps.some((task) => task.state === "failed");
+    return (
+        <section className="gh-section">
+            <h2>
+                <MarkGithubIcon size={16} /> {t("followUpTitle")}
+            </h2>
+            <div className="gh-box gh-box-list">
+                {plan.followUps.map((task, i) => (
+                    <div
+                        key={i}
+                        className="gh-box-row"
+                    >
+                        <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                            {task.runId ? (
+                                <Link
+                                    href={githubUrl(
+                                        `${plan.repository}/actions/runs/${task.runId}`,
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    {task.workflow} #{task.runId}
+                                </Link>
+                            ) : (
+                                task.workflow
+                            )}
+                            {task.error && (
+                                <div className={styles.error}>
+                                    <FailureMessage message={task.error} />
+                                </div>
+                            )}
+                        </div>
+                        <Label
+                            variant={
+                                task.state === "failed"
+                                    ? "danger"
+                                    : task.state === "completed"
+                                      ? "success"
+                                      : "secondary"
+                            }
+                        >
+                            {t(`followState.${task.state}`)}
+                        </Label>
+                    </div>
+                ))}
+            </div>
+            {retry && (
+                <Button
+                    disabled={tools.pending}
+                    onClick={() => void tools.control(plan, "retry-follow-ups")}
+                >
+                    {t("retryFollow")}
+                </Button>
+            )}
+        </section>
+    );
 }
 
 export function AutomatedRelease({
-                                     plan,
-                                     files,
-                                     access,
-                                     defaultLocale,
-                                     notes,
-                                     jobs,
-                                     history,
-                                     baseUrl,
-                                 }: {
+    plan,
+    files,
+    access,
+    defaultLocale,
+    notes,
+    jobs,
+    history,
+    baseUrl,
+}: {
     plan: Plan;
     files: Files;
     defaultLocale: string;
@@ -567,10 +586,11 @@ export function AutomatedRelease({
     const retryBusy = plan.state === "failed" && plan.retryable && !!channel?.busy;
     useRefreshPlans(retryBusy, false, false);
     const settings =
-        access &&
-        `/admin/organizations/${access.scope.orgId}/projects/${access.scope.projectId}/channels/${plan.channelId}?tab=settings`;
+        access
+        && `/admin/organizations/${access.scope.orgId}/projects/${access.scope.projectId}/channels/${plan.channelId}?tab=settings`;
     const selected =
-        notes.find((n) => n.locale === lang) ?? notes.find((n) => n.locale === defaultLocale)
+        notes.find((n) => n.locale === lang)
+        ?? notes.find((n) => n.locale === defaultLocale)
         ?? notes[0];
     return (
         <div className={styles.detail}>
@@ -582,7 +602,7 @@ export function AutomatedRelease({
                         <span className={styles.failure}>
                             {plan.error && (
                                 <span>
-                                    <FailureMessage message={plan.error}/>
+                                    <FailureMessage message={plan.error} />
                                 </span>
                             )}
                             {retryBusy && <span>{t("retryBusy")}</span>}
@@ -595,47 +615,52 @@ export function AutomatedRelease({
                                         : r("retryUnavailable")}
                                 </span>
                             )}
-                            {plan.runId && !plan.publishedAt && <RunLink plan={plan}/>}
+                            {plan.runId && !plan.publishedAt && <RunLink plan={plan} />}
                         </span>
                     }
                     primaryAction={
-                        canRetry || (
-                            !plan.publishedAt && !plan.activating && plan.signatureCount < 2
-                        )
-                            ? (
-                                <ReleaseActions plan={plan} access={access}/>
-                            )
-                            : settings && !retryBusy
-                                ? (
-                                    <Link href={settings}>{t("reviewChannel")}</Link>
-                                )
-                                : undefined
+                        canRetry
+                        || (!plan.publishedAt && !plan.activating && plan.signatureCount < 2) ? (
+                            <ReleaseActions
+                                plan={plan}
+                                access={access}
+                            />
+                        ) : settings && !retryBusy ? (
+                            <Link href={settings}>{t("reviewChannel")}</Link>
+                        ) : undefined
                     }
                 />
             )}
             {plan.error && plan.state !== "failed" && (
                 <Banner
                     variant="warning"
-                    title={isKnownApiErrorCode(plan.error)
-                        ? errors(plan.error)
-                        : plan.error}
+                    title={isKnownApiErrorCode(plan.error) ? errors(plan.error) : plan.error}
                 />
             )}
             <div className={styles.split}>
                 <section className={styles.progress}>
                     <h2>
-                        <WorkflowIcon size={16}/>
+                        <WorkflowIcon size={16} />
                         {t("progress")}
                     </h2>
-                    <Progress plan={plan} jobs={jobs}/>
-                    <Activity plan={plan} history={history}/>
-                    <FollowUpRuns plan={plan} access={access}/>
+                    <Progress
+                        plan={plan}
+                        jobs={jobs}
+                    />
+                    <Activity
+                        plan={plan}
+                        history={history}
+                    />
+                    <FollowUpRuns
+                        plan={plan}
+                        access={access}
+                    />
                 </section>
                 <div className={styles.content}>
                     <section className={styles.notes}>
                         <div className={styles.toolbar}>
                             <h2>
-                                <BookIcon size={16}/>
+                                <BookIcon size={16} />
                                 {t("notes")}
                             </h2>
                             {notes.length > 1 && (
@@ -645,26 +670,34 @@ export function AutomatedRelease({
                                     onChange={(e) => setLang(e.target.value)}
                                 >
                                     {notes.map((n) => (
-                                        <Select.Option value={n.locale} key={n.locale}>
+                                        <Select.Option
+                                            value={n.locale}
+                                            key={n.locale}
+                                        >
                                             {n.locale}
                                         </Select.Option>
                                     ))}
                                 </Select>
                             )}
                         </div>
-                        {selected
-                            ? (
-                                <div
-                                    lang={selected.locale}
-                                    className={"markdown-body " + styles.body}
-                                    dangerouslySetInnerHTML={{ __html: renderMarkdown(selected.notesMarkdown) }}
-                                />
-                            )
-                            : (
-                                <div className={styles.body + " gh-muted"}>{t("emptyNotes")}</div>
-                            )}
+                        {selected ? (
+                            <div
+                                lang={selected.locale}
+                                className={`markdown-body ${styles.body}`}
+                                dangerouslySetInnerHTML={{
+                                    __html: renderMarkdown(selected.notesMarkdown),
+                                }}
+                            />
+                        ) : (
+                            <div className={`${styles.body} gh-muted`}>{t("emptyNotes")}</div>
+                        )}
                     </section>
-                    {files.length > 0 && <Artifacts files={files} baseUrl={baseUrl}/>}
+                    {files.length > 0 && (
+                        <Artifacts
+                            files={files}
+                            baseUrl={baseUrl}
+                        />
+                    )}
                 </div>
             </div>
         </div>

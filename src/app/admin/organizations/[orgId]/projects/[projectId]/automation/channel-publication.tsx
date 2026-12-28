@@ -10,13 +10,19 @@ export function PublicationTools({ access, tools }: Tools) {
     const t = useTranslations("Automation");
     return (
         <>
-            <Button leadingVisual={KeyIcon} disabled={tools.pending}
-                    onClick={() => void tools.open("device")}>
+            <Button
+                leadingVisual={KeyIcon}
+                disabled={tools.pending}
+                onClick={() => void tools.open("device")}
+            >
                 {t("devices")}
             </Button>
             {access.owner && access.channels.length > 0 && (
-                <Button leadingVisual={DownloadIcon} disabled={tools.pending}
-                        onClick={() => void tools.open("export")}>
+                <Button
+                    leadingVisual={DownloadIcon}
+                    disabled={tools.pending}
+                    onClick={() => void tools.open("export")}
+                >
                     {t("exportAction")}
                 </Button>
             )}

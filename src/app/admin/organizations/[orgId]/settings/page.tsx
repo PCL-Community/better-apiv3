@@ -15,13 +15,11 @@ export async function generateMetadata(): Promise<Metadata> {
     return { title: t("title") };
 }
 
-export default async function OrganizationSettingsPage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string }>;
-    },
-) {
+export default async function OrganizationSettingsPage({
+    params,
+}: {
+    params: Promise<{ orgId: string }>;
+}) {
     const { orgId } = await params;
     const [session, t, tOrgs] = await Promise.all([
         requireServerSession(),

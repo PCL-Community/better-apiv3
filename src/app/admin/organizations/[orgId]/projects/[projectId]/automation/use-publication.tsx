@@ -17,16 +17,16 @@ type Content = { action: Action; data: Dashboard };
 export function useRefreshPlans(active: boolean, scheduled: boolean, paused: boolean) {
     const router = useRouter();
     useEffect(() => {
-        if ((
-                !active && !scheduled
-            ) || paused) {return;}
+        if ((!active && !scheduled) || paused) {
+            return;
+        }
         const timer = window.setInterval(
             () => {
-                if (!document.hidden) {router.refresh();}
+                if (!document.hidden) {
+                    router.refresh();
+                }
             },
-            active
-                ? 10000
-                : 60000,
+            active ? 10000 : 60000,
         );
         return () => window.clearInterval(timer);
     }, [active, scheduled, paused, router]);
@@ -81,9 +81,7 @@ export function usePublication(access: PublicationAccess) {
         return run(async () => {
             const [data] = await Promise.all([
                 apiFetch<Dashboard>(api),
-                action === "device"
-                    ? readDevice()
-                    : null,
+                action === "device" ? readDevice() : null,
             ]);
             setContent({ action, data });
         });
@@ -97,10 +95,9 @@ export function usePublication(access: PublicationAccess) {
 
     function control(plan: Plan, action: "retry" | "cancel" | "pause" | "retry-follow-ups") {
         return run(async () => {
-            await apiFetch(
-                `${api}/${plan.channelId}/plans/${plan.id}/${action}`,
-                { method: "POST" },
-            );
+            await apiFetch(`${api}/${plan.channelId}/plans/${plan.id}/${action}`, {
+                method: "POST",
+            });
             router.refresh();
         });
     }
@@ -111,17 +108,28 @@ export function usePublication(access: PublicationAccess) {
         }
         const { action, data } = content;
         if (action === "export" && access.owner) {
-            return <ExportDialog revision={(
-                                               data.delegation?.revision ?? 0
-                                           ) + 1} policies={data.policies}
-                                 project={access.scope.project} onClose={close}/>;
+            return (
+                <ExportDialog
+                    revision={(data.delegation?.revision ?? 0) + 1}
+                    policies={data.policies}
+                    project={access.scope.project}
+                    onClose={close}
+                />
+            );
         }
         return (
-            <DeviceDialog device={device} channels={data.channels} onClose={close} pending={pending}
-                          error={error}
-                          onCreate={() => void run(async () => {
-                              await readDevice(true);
-                          })}/>
+            <DeviceDialog
+                device={device}
+                channels={data.channels}
+                onClose={close}
+                pending={pending}
+                error={error}
+                onCreate={() =>
+                    void run(async () => {
+                        await readDevice(true);
+                    })
+                }
+            />
         );
     }
 

@@ -21,13 +21,11 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function ChannelsPage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string; projectId: string }>;
-    },
-) {
+export default async function ChannelsPage({
+    params,
+}: {
+    params: Promise<{ orgId: string; projectId: string }>;
+}) {
     const { orgId, projectId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),

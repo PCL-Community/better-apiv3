@@ -15,15 +15,11 @@ describe("admin JSON requests", () => {
 
     it.each([200, 500])("times out a stalled HTTP %i body", async (status) => {
         vi.useFakeTimers();
-        vi.stubGlobal("fetch",
-            async (_url: string, init: RequestInit) => (
-                {
-                    status,
-                    ok: status === 200,
-                    json: () => waitForAbort(init.signal!),
-                }
-            ),
-        );
+        vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => ({
+            status,
+            ok: status === 200,
+            json: () => waitForAbort(init.signal!),
+        }));
         const expected = expect(apiFetch("/test")).rejects.toMatchObject({
             code: "REQUEST_TIMEOUT",
         });

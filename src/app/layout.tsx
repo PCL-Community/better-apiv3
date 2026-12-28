@@ -33,9 +33,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     ]);
     const storedColorMode = cookieStore.get(COLOR_MODE_COOKIE)?.value;
     const initialColorMode = colorModes.has(storedColorMode ?? "")
-        ? (
-            storedColorMode as "auto" | "day" | "night"
-        )
+        ? (storedColorMode as "auto" | "day" | "night")
         : "auto";
 
     return (
@@ -45,11 +43,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             data-js-focus-visible=""
             data-color-mode={initialColorMode}
         >
-        <body>
-        <NextIntlClientProvider locale={locale} messages={messages}>
-            <PrimerProvider initialColorMode={initialColorMode}>{children}</PrimerProvider>
-        </NextIntlClientProvider>
-        </body>
+            <body>
+                <NextIntlClientProvider
+                    locale={locale}
+                    messages={messages}
+                >
+                    <PrimerProvider initialColorMode={initialColorMode}>{children}</PrimerProvider>
+                </NextIntlClientProvider>
+            </body>
         </html>
     );
 }

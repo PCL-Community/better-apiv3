@@ -15,15 +15,11 @@ async function serveAssets() {
     const prefix = `/${process.env.S3_BUCKET}/`;
     createServer((req, res) => {
         const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
-        if (req.method === "HEAD" && (
-            path === prefix || `${path}/` === prefix
-        )) {
+        if (req.method === "HEAD" && (path === prefix || `${path}/` === prefix)) {
             res.writeHead(200).end();
             return;
         }
-        if (!path.startsWith(prefix) || (
-            req.method !== "GET" && req.method !== "HEAD"
-        )) {
+        if (!path.startsWith(prefix) || (req.method !== "GET" && req.method !== "HEAD")) {
             res.writeHead(403).end();
             return;
         }
@@ -51,12 +47,8 @@ async function simulateServices(redis: Redis) {
         services.map(({ id, slug, seconds }) => {
             const delayed = slug === "search";
             const heartbeat = {
-                status: delayed
-                    ? "degraded"
-                    : "operational",
-                reason: delayed
-                    ? "索引更新中，部分搜索结果可能延迟。"
-                    : null,
+                status: delayed ? "degraded" : "operational",
+                reason: delayed ? "索引更新中，部分搜索结果可能延迟。" : null,
                 observedAt: new Date().toISOString(),
                 validUntil: new Date(Date.now() + seconds * 1000).toISOString(),
             };
@@ -83,16 +75,14 @@ async function main() {
     await app.prepare();
     const handle = app.getRequestHandler();
     const server = createServer((req, res) => {
-        if (req.headers.host !== host || (
-            req.headers.origin && req.headers.origin !== origin
-        )) {
+        if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== origin)) {
             res.writeHead(403).end();
             return;
         }
         const pathname = new URL(req.url ?? "/", origin).pathname;
         if (
-            pathname.startsWith("/api/auth/") &&
-            !["/api/auth/sign-out", "/api/auth/get-session"].includes(pathname)
+            pathname.startsWith("/api/auth/")
+            && !["/api/auth/sign-out", "/api/auth/get-session"].includes(pathname)
         ) {
             res.writeHead(403).end();
             return;
@@ -105,9 +95,7 @@ async function main() {
             );
             return;
         }
-        req.headers["x-local-source"] = pathname.endsWith("/source")
-            ? "1"
-            : "0";
+        req.headers["x-local-source"] = pathname.endsWith("/source") ? "1" : "0";
         void handle(req, res);
     });
     server.listen("/bridge/demo.sock");
@@ -120,8 +108,6 @@ async function main() {
 }
 
 main().catch((error) => {
-    console.error(error instanceof Error
-        ? error.message
-        : "Demo startup failed");
+    console.error(error instanceof Error ? error.message : "Demo startup failed");
     process.exit(1);
 });

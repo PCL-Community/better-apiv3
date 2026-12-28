@@ -3,26 +3,35 @@ import { Heading, LinkButton, Text } from "@primer/react";
 import { getTranslations } from "next-intl/server";
 
 export default async function NotFoundPage() {
-    const [t, tCommon] = await Promise.all([
-        getTranslations("Errors"),
-        getTranslations("Common"),
-    ]);
+    const [t, tCommon] = await Promise.all([getTranslations("Errors"), getTranslations("Common")]);
 
     return (
         <main className="gh-status-shell">
             <div className="gh-status-card">
-                <span className="gh-status-icon" aria-hidden="true">
-                    <StopIcon size={22}/>
+                <span
+                    className="gh-status-icon"
+                    aria-hidden="true"
+                >
+                    <StopIcon size={22} />
                 </span>
                 <code className="gh-code">404</code>
-                <Heading as="h1" variant="medium">
+                <Heading
+                    as="h1"
+                    variant="medium"
+                >
                     {t("notFoundTitle")}
                 </Heading>
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {t("notFoundDesc")}
                 </Text>
                 <div style={{ marginTop: 4 }}>
-                    <LinkButton href="/admin" variant="primary">
+                    <LinkButton
+                        href="/admin"
+                        variant="primary"
+                    >
                         {tCommon("backToAdmin")}
                     </LinkButton>
                 </div>

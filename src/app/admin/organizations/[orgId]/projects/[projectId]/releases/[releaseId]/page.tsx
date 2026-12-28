@@ -31,9 +31,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ReleaseDetailPage({
-                                                    params,
-                                                    searchParams,
-                                                }: {
+    params,
+    searchParams,
+}: {
     searchParams: Promise<ReleaseQuery>;
     params: Promise<{
         orgId: string;
@@ -82,9 +82,7 @@ export default async function ReleaseDetailPage({
         publicationFiles(projectId, releaseId),
         listDistributionJobs(releaseId),
         listReleaseNotes(session.user.id, orgId, projectId, releaseId),
-        access
-            ? publicationHistory(projectId, releaseId)
-            : [],
+        access ? publicationHistory(projectId, releaseId) : [],
     ]);
     return (
         <ProjectPage
@@ -100,24 +98,36 @@ export default async function ReleaseDetailPage({
                 },
                 {
                     label: t("title"),
-                    href: `/admin/organizations/${orgId}/projects/${projectId}/releases`
-                          + listQuery,
+                    href:
+                        `/admin/organizations/${orgId}/projects/${projectId}/releases` + listQuery,
                 },
                 { label: plan.version },
             ]}
-            title={<ReleaseTitle plan={plan}/>}
-            description={<ReleaseMetadata plan={plan} project={project}/>}
-            actions={plan.state !== "failed" && <ReleaseActions plan={plan} access={access}/>}
+            title={<ReleaseTitle plan={plan} />}
+            description={
+                <ReleaseMetadata
+                    plan={plan}
+                    project={project}
+                />
+            }
+            actions={
+                plan.state !== "failed" && (
+                    <ReleaseActions
+                        plan={plan}
+                        access={access}
+                    />
+                )
+            }
         >
             <AutomatedRelease
                 plan={plan}
                 access={access}
                 files={files}
-                jobs={access
-                    ? jobs
-                    : jobs.map((job) => (
-                        { ...job, error: null, publicationId: null }
-                    ))}
+                jobs={
+                    access
+                        ? jobs
+                        : jobs.map((job) => ({ ...job, error: null, publicationId: null }))
+                }
                 history={history}
                 notes={notes}
                 baseUrl={getPublicBaseUrl()}

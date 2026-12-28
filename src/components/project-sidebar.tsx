@@ -14,34 +14,36 @@ import {
 import { Button, Dialog, NavList } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export function ProjectNavList({
-                                   organizationId, projectId, onNavigate,
-                               }: {
+    organizationId,
+    projectId,
+    onNavigate,
+}: {
     organizationId: string;
     projectId: string;
     onNavigate?: () => void;
 }) {
     const pathname = usePathname();
     const t = useTranslations("Nav");
-    const base = "/admin/organizations/" + organizationId + "/projects/" + projectId;
+    const base = `/admin/organizations/${organizationId}/projects/${projectId}`;
 
     function item(slug: string, title: string, Icon?: React.ComponentType, nested = true) {
-        const href = slug
-            ? base + "/" + slug
-            : base;
-        const active = pathname === href || (
-            nested && pathname.startsWith(href + "/")
-        );
+        const href = slug ? `${base}/${slug}` : base;
+        const active = pathname === href || (nested && pathname.startsWith(`${href}/`));
         return (
-            <NavList.Item href={href} aria-current={active
-                ? "page"
-                : undefined} onClick={onNavigate}>
-                {Icon && <NavList.LeadingVisual><Icon/></NavList.LeadingVisual>}
-                {Icon
-                    ? title
-                    : <span className="project-subnav-label">{title}</span>}
+            <NavList.Item
+                href={href}
+                aria-current={active ? "page" : undefined}
+                onClick={onNavigate}
+            >
+                {Icon && (
+                    <NavList.LeadingVisual>
+                        <Icon />
+                    </NavList.LeadingVisual>
+                )}
+                {Icon ? title : <span className="project-subnav-label">{title}</span>}
             </NavList.Item>
         );
     }
@@ -53,8 +55,10 @@ export function ProjectNavList({
             {item("announcements", t("announcements"), MegaphoneIcon)}
             {item("lobby", t("lobby"), BroadcastIcon)}
             <NavList.Group title={t("distribution")}>
-                <NavList.Item defaultOpen={pathname.startsWith(base + "/repositories")}>
-                    <NavList.LeadingVisual><ServerIcon/></NavList.LeadingVisual>
+                <NavList.Item defaultOpen={pathname.startsWith(`${base}/repositories`)}>
+                    <NavList.LeadingVisual>
+                        <ServerIcon />
+                    </NavList.LeadingVisual>
                     {t("repositories")}
                     <NavList.SubNav>
                         {item("repositories/apt", "APT")}
@@ -66,7 +70,9 @@ export function ProjectNavList({
             </NavList.Group>
             <NavList.Group title={t("settings")}>
                 <NavList.Item defaultOpen>
-                    <NavList.LeadingVisual><GearIcon/></NavList.LeadingVisual>
+                    <NavList.LeadingVisual>
+                        <GearIcon />
+                    </NavList.LeadingVisual>
                     {t("projectSettings")}
                     <NavList.SubNav>
                         {item("settings", t("general"), undefined, false)}
@@ -75,8 +81,10 @@ export function ProjectNavList({
                         {item("targets", t("buildTargets"))}
                         {item("channels", t("releaseChannels"))}
                         {item("settings/signing-keys", t("signingKeys"))}
-                        <NavList.Item href={"/admin/organizations/" + organizationId + "/members"}
-                                      onClick={onNavigate}>
+                        <NavList.Item
+                            href={`/admin/organizations/${organizationId}/members`}
+                            onClick={onNavigate}
+                        >
                             <span className="project-subnav-label">{t("memberAccess")}</span>
                         </NavList.Item>
                     </NavList.SubNav>
@@ -87,35 +95,38 @@ export function ProjectNavList({
 }
 
 export function ProjectSidebar({
-                                   organizationId,
-                                   projectId,
-                               }: {
+    organizationId,
+    projectId,
+}: {
     organizationId: string;
     projectId: string;
 }) {
     return (
         <div className="project-sidebar-inner">
-            <ProjectNavList organizationId={organizationId} projectId={projectId}/>
+            <ProjectNavList
+                organizationId={organizationId}
+                projectId={projectId}
+            />
         </div>
     );
 }
 
-export function ProjectMobileNav(
-    {
-        organizationId,
-        projectId,
-    }: {
-        organizationId: string;
-        projectId: string;
-    },
-) {
+export function ProjectMobileNav({
+    organizationId,
+    projectId,
+}: {
+    organizationId: string;
+    projectId: string;
+}) {
     const t = useTranslations("Nav");
     const [open, setOpen] = useState(false);
+    const navButton = useRef<HTMLButtonElement>(null);
 
     return (
         <>
             <div className="project-mobile-nav">
                 <Button
+                    ref={navButton}
                     variant="default"
                     size="small"
                     leadingVisual={ThreeBarsIcon}
@@ -124,17 +135,20 @@ export function ProjectMobileNav(
                     {t("projectNav")}
                 </Button>
             </div>
-            {open
-                ? (
-                    <Dialog title={t("projectNav")} width="small" onClose={() => setOpen(false)}>
-                        <ProjectNavList
-                            organizationId={organizationId}
-                            projectId={projectId}
-                            onNavigate={() => setOpen(false)}
-                        />
-                    </Dialog>
-                )
-                : null}
+            {open ? (
+                <Dialog
+                    title={t("projectNav")}
+                    width="small"
+                    returnFocusRef={navButton}
+                    onClose={() => setOpen(false)}
+                >
+                    <ProjectNavList
+                        organizationId={organizationId}
+                        projectId={projectId}
+                        onNavigate={() => setOpen(false)}
+                    />
+                </Dialog>
+            ) : null}
         </>
     );
 }

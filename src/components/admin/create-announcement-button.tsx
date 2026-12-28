@@ -10,19 +10,17 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function CreateAnnouncementButton(
-    {
-        organizationId,
-        projectId,
-        label,
-        variant = "primary",
-    }: {
-        organizationId: string;
-        projectId: string;
-        label?: string;
-        variant?: "default" | "primary";
-    },
-) {
+export function CreateAnnouncementButton({
+    organizationId,
+    projectId,
+    label,
+    variant = "primary",
+}: {
+    organizationId: string;
+    projectId: string;
+    label?: string;
+    variant?: "default" | "primary";
+}) {
     const t = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
@@ -44,10 +42,7 @@ export function CreateAnnouncementButton(
             );
             router.refresh();
         } catch (error) {
-            showFlash(
-                localizeApiError(error, tApiErrors, t("createAnnouncementFailed")),
-                "danger",
-            );
+            showFlash(localizeApiError(error, tApiErrors, t("createAnnouncementFailed")), "danger");
         } finally {
             setPending(false);
         }

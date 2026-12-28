@@ -39,109 +39,154 @@ export function ChannelSummary({ channel, targets }: { channel: Channel; targets
         return null;
     }
     const { repository, ref, workflow, targetIds, schedule } = config;
-    const selected = targets.filter(target => targetIds.includes(target.id));
+    const selected = targets.filter((target) => targetIds.includes(target.id));
     return (
         <div className="gh-dialog-stack">
-            {channel.lastError && <Banner variant="critical"
-                                          title={channel.lastError === "HEAD_EXPIRED"
-                                              ? t("headExpired")
-                                              : channel.lastError === "BASELINE_ROTATING"
-                                                  ? tApiErrors("BASELINE_ROTATING")
-                                                  : channel.lastError}/>}
+            {channel.lastError && (
+                <Banner
+                    variant="critical"
+                    title={
+                        channel.lastError === "HEAD_EXPIRED"
+                            ? t("headExpired")
+                            : channel.lastError === "BASELINE_ROTATING"
+                              ? tApiErrors("BASELINE_ROTATING")
+                              : channel.lastError
+                    }
+                />
+            )}
             <div className="gh-dialog-summary">
                 <SummaryRow label={t("source")}>
-                    <Link href={githubUrl(`${repository}/tree/${ref}`)} target="_blank"
-                          rel="noopener noreferrer">
-                        {repository} · {ref}
+                    <Link
+                        href={githubUrl(`${repository}/tree/${ref}`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        {repository} ({ref})
                     </Link>
-                    <br/>{workflow}
+                    <br />
+                    {workflow}
                 </SummaryRow>
                 <SummaryRow label={t("targets")}>
-                    {selected.map(target =>
-                        [target.platform, target.arch, target.packageFormat].join(" · "),
-                    ).join(", ")}
+                    {selected
+                        .map((target) =>
+                            [target.platform, target.arch, target.packageFormat].join(" "),
+                        )
+                        .join(", ")}
                 </SummaryRow>
-                <SummaryRow label={t("destination")}>{config.github
-                    ? t("public")
-                    : t("internal")}</SummaryRow>
+                <SummaryRow label={t("destination")}>
+                    {config.github ? t("public") : t("internal")}
+                </SummaryRow>
                 <SummaryRow label={t("policySettings")}>
                     {t("policy", { epoch: config.epoch, version: config.policyVersion })}
                 </SummaryRow>
                 {schedule && (
                     <SummaryRow label={t("scheduledCheck")}>
-                        <code>{schedule.cron}</code> · {schedule.timezone}
-                        {channel.nextCheck && <><br/>{t(
-                            "next",
-                            { time: formatDateTime(channel.nextCheck, locale) },
-                        )}</>}
+                        <code>{schedule.cron}</code> ({schedule.timezone})
+                        {channel.nextCheck && (
+                            <>
+                                <br />
+                                {t("next", { time: formatDateTime(channel.nextCheck, locale) })}
+                            </>
+                        )}
                     </SummaryRow>
                 )}
                 {schedule && channel.lastCommit && (
-                    <SummaryRow label={t("lastCommit")}><code>{channel.lastCommit.slice(
-                        0,
-                        12,
-                    )}</code></SummaryRow>
+                    <SummaryRow label={t("lastCommit")}>
+                        <code>{channel.lastCommit.slice(0, 12)}</code>
+                    </SummaryRow>
                 )}
             </div>
-            {schedule && <span className="gh-meta-strip">{t(
-                "scheduledVersion",
-                { file: schedule.versionFile },
-            )}</span>}
+            {schedule && (
+                <span className="gh-meta-strip">
+                    {t("scheduledVersion", { file: schedule.versionFile })}
+                </span>
+            )}
         </div>
     );
 }
 
 export function DeviceDialog({
-                                 device,
-                                 channels,
-                                 onCreate,
-                                 onClose,
-                                 pending,
-                                 error,
-                             }: ActionProps & {
+    device,
+    channels,
+    onCreate,
+    onClose,
+    pending,
+    error,
+}: ActionProps & {
     device: string;
     channels: Channel[];
     onCreate: () => void;
 }) {
     const t = useTranslations("Automation");
-    const authorized = channels.filter(c => device && c.settings?.approvalKeys.includes(device));
+    const authorized = channels.filter((c) => device && c.settings?.approvalKeys.includes(device));
     return (
-        <Dialog title={t("devices")} width="large" onClose={onClose}>
+        <Dialog
+            title={t("devices")}
+            width="large"
+            onClose={onClose}
+        >
             <div className="gh-dialog-stack">
-                {error && <Banner variant="critical" title={error}/>}
+                {error && (
+                    <Banner
+                        variant="critical"
+                        title={error}
+                    />
+                )}
                 <span>{t("deviceHint")}</span>
-                {device
-                    ? (
-                        <>
-                            <FormControl>
-                                <FormControl.Label>{t("devicePublicKey")}</FormControl.Label>
-                                <Textarea readOnly block resize="none" rows={4} value={device}
-                                          onFocus={event => event.target.select()}/>
-                            </FormControl>
-                            <div className="gh-meta-strip">
-                                {authorized.length
-                                    ? t("deviceChannels")
-                                    : t("noDeviceChannels")}
-                                {authorized.map(c => <Label key={c.channelId}
-                                                            variant="success">{c.name}</Label>)}
-                            </div>
-                            <div><CopyButton value={device} label={t("copy")}/></div>
-                        </>
-                    )
-                    : (
-                        <div>
-                            <Button variant="primary" loading={pending} disabled={pending}
-                                    onClick={onCreate}>
-                                {t("createDevice")}
-                            </Button>
+                {device ? (
+                    <>
+                        <FormControl>
+                            <FormControl.Label>{t("devicePublicKey")}</FormControl.Label>
+                            <Textarea
+                                readOnly
+                                block
+                                resize="none"
+                                rows={4}
+                                value={device}
+                                onFocus={(event) => event.target.select()}
+                            />
+                        </FormControl>
+                        <div className="gh-meta-strip">
+                            {authorized.length ? t("deviceChannels") : t("noDeviceChannels")}
+                            {authorized.map((c) => (
+                                <Label
+                                    key={c.channelId}
+                                    variant="success"
+                                >
+                                    {c.name}
+                                </Label>
+                            ))}
                         </div>
-                    )}
+                        <div>
+                            <CopyButton
+                                value={device}
+                                label={t("copy")}
+                            />
+                        </div>
+                    </>
+                ) : (
+                    <div>
+                        <Button
+                            variant="primary"
+                            loading={pending}
+                            disabled={pending}
+                            onClick={onCreate}
+                        >
+                            {t("createDevice")}
+                        </Button>
+                    </div>
+                )}
             </div>
         </Dialog>
     );
 }
 
-export function ExportDialog({ policies, project, onClose, revision }: {
+export function ExportDialog({
+    policies,
+    project,
+    onClose,
+    revision,
+}: {
     revision: number;
     policies: Dashboard["policies"];
     project: string;
@@ -152,17 +197,16 @@ export function ExportDialog({ policies, project, onClose, revision }: {
     const [invalid, setInvalid] = useState(false);
 
     function download() {
-        const expiresAt = new Date(expires + "T23:59:59.000Z");
-        if (!(
-            expiresAt.getTime() > Date.now()
-        )) {
+        const expiresAt = new Date(`${expires}T23:59:59.000Z`);
+        if (!(expiresAt.getTime() > Date.now())) {
             setInvalid(true);
             return;
         }
         const policy = { version: 1, revision, expiresAt: expiresAt.toISOString(), policies };
         const link = document.createElement("a");
-        link.href =
-            URL.createObjectURL(new Blob([JSON.stringify(policy)], { type: "application/json" }));
+        link.href = URL.createObjectURL(
+            new Blob([JSON.stringify(policy)], { type: "application/json" }),
+        );
         link.download = `${project}-policies.json`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -170,20 +214,33 @@ export function ExportDialog({ policies, project, onClose, revision }: {
     }
 
     return (
-        <FormDialog title={t("exportTitle")} width="medium" confirmLabel={t("download")}
-                    onCancel={onClose} onConfirm={download} confirmDisabled={!expires}>
+        <FormDialog
+            title={t("exportTitle")}
+            width="medium"
+            confirmLabel={t("download")}
+            onCancel={onClose}
+            onConfirm={download}
+            confirmDisabled={!expires}
+        >
             <div className="gh-dialog-stack">
                 <span>{t("exportHint", { count: policies.length })}</span>
                 <FormControl required>
                     <FormControl.Label>{t("expires")}</FormControl.Label>
-                    <TextInput type="date" block value={expires}
-                               min={new Date().toISOString().slice(0, 10)}
-                               onChange={event => {
-                                   setInvalid(false);
-                                   setExpires(event.target.value);
-                               }}/>
-                    {invalid && <FormControl.Validation
-                        variant="error">{t("expiryError")}</FormControl.Validation>}
+                    <TextInput
+                        type="date"
+                        block
+                        value={expires}
+                        min={new Date().toISOString().slice(0, 10)}
+                        onChange={(event) => {
+                            setInvalid(false);
+                            setExpires(event.target.value);
+                        }}
+                    />
+                    {invalid && (
+                        <FormControl.Validation variant="error">
+                            {t("expiryError")}
+                        </FormControl.Validation>
+                    )}
                 </FormControl>
             </div>
         </FormDialog>

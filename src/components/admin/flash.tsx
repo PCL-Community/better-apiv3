@@ -36,40 +36,28 @@ export function FlashProvider({ children }: { children: React.ReactNode }) {
             return;
         }
         const timer = window.setTimeout(() => {
-            setFlash((current) => (
-                current?.id === flash.id
-                    ? null
-                    : current
-            ));
+            setFlash((current) => (current?.id === flash.id ? null : current));
         }, 6000);
         return () => window.clearTimeout(timer);
     }, [flash]);
 
-    const value = useMemo(() => (
-        { showFlash }
-    ), [showFlash]);
+    const value = useMemo(() => ({ showFlash }), [showFlash]);
 
     return (
         <FlashContext.Provider value={value}>
-            {flash
-                ? (
-                    <div
-                        className="admin-flash"
-                        role={flash.variant === "danger"
-                            ? "alert"
-                            : "status"}
-                        aria-live={flash.variant === "danger"
-                            ? "assertive"
-                            : "polite"}
-                    >
-                        <Banner
-                            variant={bannerVariant[flash.variant]}
-                            title={flash.message}
-                            onDismiss={() => setFlash(null)}
-                        />
-                    </div>
-                )
-                : null}
+            {flash ? (
+                <div
+                    className="admin-flash"
+                    role={flash.variant === "danger" ? "alert" : "status"}
+                    aria-live={flash.variant === "danger" ? "assertive" : "polite"}
+                >
+                    <Banner
+                        variant={bannerVariant[flash.variant]}
+                        title={flash.message}
+                        onDismiss={() => setFlash(null)}
+                    />
+                </div>
+            ) : null}
             {children}
         </FlashContext.Provider>
     );

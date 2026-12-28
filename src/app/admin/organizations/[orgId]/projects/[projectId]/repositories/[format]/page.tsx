@@ -18,5 +18,11 @@ export default async function FormatPage({ params }: Props) {
     if (format !== "apt" && format !== "rpm") {
         notFound();
     }
-    return <RepositoryScreen orgId={orgId} projectId={projectId} format={format}/>;
+    return (
+        <RepositoryScreen
+            orgId={orgId}
+            projectId={projectId}
+            format={format}
+        />
+    );
 }

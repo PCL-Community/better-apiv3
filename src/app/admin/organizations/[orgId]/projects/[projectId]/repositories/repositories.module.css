@@ -8,7 +8,8 @@
     accent-color: var(--fgColor-accent);
 }
 
-.stack, .pair {
+.stack,
+.pair {
     display: grid;
     gap: 16px;
     min-width: 0;
@@ -39,7 +40,9 @@
     font-size: 13px;
 }
 
-.row, .actions, .setting {
+.row,
+.actions,
+.setting {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
@@ -80,7 +83,8 @@
     white-space: pre-wrap;
 }
 
-.select, .select select {
+.select,
+.select select {
     max-width: min(14rem, 65vw);
 }
 

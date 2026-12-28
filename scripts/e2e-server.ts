@@ -1,5 +1,7 @@
+import { getTestDatabaseUrl } from "@/infrastructure/env";
 import { type ChildProcess, spawn } from "node:child_process";
 
+const databaseUrl = getTestDatabaseUrl();
 const children: ChildProcess[] = [];
 const exited = new Set<ChildProcess>();
 let stopping = false;
@@ -21,7 +23,11 @@ function signalChildGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 function start(command: string, args: string[]): ChildProcess {
     const child = spawn(command, args, {
-        env: process.env,
+        env: {
+            ...process.env,
+            DATABASE_URL: databaseUrl,
+            TEST_DATABASE_URL: databaseUrl,
+        },
         stdio: "inherit",
         detached: true,
     });
@@ -64,4 +70,4 @@ process.on("SIGINT", () => void shutdown(0));
 process.on("SIGTERM", () => void shutdown(0));
 
 start("bunx", ["tsx", "worker/main.ts"]);
-start("bunx", ["next", "dev", "-p", "3100"]);
+start("bunx", ["next", "dev", "--hostname", "127.0.0.1", "-p", "3100"]);

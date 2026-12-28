@@ -13,14 +13,13 @@ import { notFound } from "next/navigation";
 import { ProjectSettingsForm } from "./project-settings-form";
 import { SourceSettings } from "./repository/source-settings";
 
-export default async function ProjectSettingsPage(
-    {
-        params, page,
-    }: {
-        page: "general" | "locales" | "repository";
-        params: Promise<{ orgId: string; projectId: string }>;
-    },
-) {
+export default async function ProjectSettingsPage({
+    params,
+    page,
+}: {
+    page: "general" | "locales" | "repository";
+    params: Promise<{ orgId: string; projectId: string }>;
+}) {
     const { orgId, projectId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -49,20 +48,16 @@ export default async function ProjectSettingsPage(
         notFound();
     }
 
-    const title = (
-        await getTranslations("Nav")
-    )(page);
-    const projectPath = "/admin/organizations/" + orgId + "/projects/" + projectId;
-    const usage = page === "locales" && (
-        role === "maintainer" || role === "owner"
-    )
-        ? await projectTranslationUsage(getDb(), projectId)
-        : undefined;
-    const profile = page === "repository" && (
-        role === "maintainer" || role === "owner"
-    )
-        ? await getBuildProfile(projectId)
-        : null;
+    const title = (await getTranslations("Nav"))(page);
+    const projectPath = `/admin/organizations/${orgId}/projects/${projectId}`;
+    const usage =
+        page === "locales" && (role === "maintainer" || role === "owner")
+            ? await projectTranslationUsage(getDb(), projectId)
+            : undefined;
+    const profile =
+        page === "repository" && (role === "maintainer" || role === "owner")
+            ? await getBuildProfile(projectId)
+            : null;
     return (
         <ProjectPage
             organizationId={orgId}
@@ -75,25 +70,30 @@ export default async function ProjectSettingsPage(
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: t("breadcrumb"), href: projectPath + "/settings" },
+                { label: t("breadcrumb"), href: `${projectPath}/settings` },
                 { label: title },
             ]}
             title={title}
         >
             <div className="gh-form-page">
-                {page === "repository"
-                    ? (
-                        <SourceSettings projectPath={projectPath} initial={profile}
-                                        owner={role === "owner"}/>
-                    )
-                    : (
-                        <ProjectSettingsForm key={project.id + page} project={project}
-                                             locales={page === "locales"} usage={usage}
-                                             canManage={role !== "viewer" && (
-                                                 page !== "locales" || role === "maintainer" || role
-                                                 === "owner"
-                                             )}/>
-                    )}
+                {page === "repository" ? (
+                    <SourceSettings
+                        projectPath={projectPath}
+                        initial={profile}
+                        owner={role === "owner"}
+                    />
+                ) : (
+                    <ProjectSettingsForm
+                        key={project.id + page}
+                        project={project}
+                        locales={page === "locales"}
+                        usage={usage}
+                        canManage={
+                            role !== "viewer"
+                            && (page !== "locales" || role === "maintainer" || role === "owner")
+                        }
+                    />
+                )}
             </div>
         </ProjectPage>
     );

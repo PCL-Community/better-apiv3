@@ -1,4 +1,7 @@
-.stack, .details, .signature, .cell {
+.stack,
+.details,
+.signature,
+.cell {
     display: grid;
     gap: 16px;
     min-width: 0;
@@ -38,7 +41,8 @@
     padding-bottom: 8px;
 }
 
-.feedBar, .address {
+.feedBar,
+.address {
     align-items: center;
     display: flex;
     gap: 8px;
@@ -58,7 +62,8 @@
     padding-left: 12px;
 }
 
-.details, .signature {
+.details,
+.signature {
     gap: 8px;
 }
 
@@ -70,7 +75,9 @@
     padding: 12px;
 }
 
-.signature code, .url, .muted {
+.signature code,
+.url,
+.muted {
     color: var(--fgColor-muted);
     font-size: var(--text-body-size-small, 12px);
     font-weight: var(--base-text-weight-normal, 400);
@@ -82,7 +89,8 @@
     white-space: normal;
 }
 
-.inline, .actions {
+.inline,
+.actions {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
@@ -94,7 +102,8 @@
     justify-content: flex-end;
 }
 
-.select, .select select {
+.select,
+.select select {
     max-width: min(14rem, 65vw);
 }
 

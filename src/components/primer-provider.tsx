@@ -7,15 +7,13 @@ import { useEffect } from "react";
 
 type ColorMode = "auto" | "day" | "night";
 
-export function PrimerProvider(
-    {
-        children,
-        initialColorMode = "auto",
-    }: {
-        children: React.ReactNode;
-        initialColorMode?: ColorMode;
-    },
-) {
+export function PrimerProvider({
+    children,
+    initialColorMode = "auto",
+}: {
+    children: React.ReactNode;
+    initialColorMode?: ColorMode;
+}) {
     const t = useTranslations("Common");
     const closeLabel = t("close");
     const dismissBannerLabel = t("dismissBanner");
@@ -31,10 +29,8 @@ export function PrimerProvider(
             if (labelledBy) {
                 const tooltip = document.getElementById(labelledBy);
                 if (
-                    tooltip &&
-                    (
-                        tooltip.hasAttribute(markerAttr) || tooltip.textContent === defaultText
-                    )
+                    tooltip
+                    && (tooltip.hasAttribute(markerAttr) || tooltip.textContent === defaultText)
                 ) {
                     tooltip.setAttribute(markerAttr, "true");
                     if (tooltip.textContent !== label) {
@@ -43,8 +39,10 @@ export function PrimerProvider(
                 }
                 return;
             }
-            if (button.hasAttribute(markerAttr) || button.getAttribute("aria-label")
-                === defaultText) {
+            if (
+                button.hasAttribute(markerAttr)
+                || button.getAttribute("aria-label") === defaultText
+            ) {
                 button.setAttribute(markerAttr, "true");
                 if (button.getAttribute("aria-label") !== label) {
                     button.setAttribute("aria-label", label);
@@ -55,13 +53,13 @@ export function PrimerProvider(
 
         const localize = () => {
             document
-                .querySelectorAll<HTMLElement>("[data-component=\"Dialog.CloseButton\"]")
+                .querySelectorAll<HTMLElement>('[data-component="Dialog.CloseButton"]')
                 .forEach((button) => {
                     localizeButtonLabel(button, closeLabel, "data-i18n-close-button", "Close");
                 });
             document
                 .querySelectorAll<HTMLElement>(
-                    "[data-component=\"Banner\"] button, [data-i18n-dismiss-banner], [aria-label=\"Dismiss banner\"]",
+                    '[data-component="Banner"] button, [data-i18n-dismiss-banner], [aria-label="Dismiss banner"]',
                 )
                 .forEach((button) => {
                     localizeButtonLabel(
@@ -79,7 +77,10 @@ export function PrimerProvider(
     }, [closeLabel, dismissBannerLabel]);
 
     return (
-        <ThemeProvider colorMode={initialColorMode} preventSSRMismatch>
+        <ThemeProvider
+            colorMode={initialColorMode}
+            preventSSRMismatch
+        >
             <BaseStyles
                 style={{
                     minHeight: "100vh",

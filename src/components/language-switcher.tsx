@@ -7,11 +7,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 
 function persistUiLocaleCookie(nextLocale: UiLocale) {
-    const secure = window.location.protocol === "https:"
-        ? "; secure"
-        : "";
-    document.cookie =
-        `${UI_LOCALE_COOKIE}=${nextLocale}; path=/; max-age=31536000; samesite=lax${secure}`;
+    const secure = window.location.protocol === "https:" ? "; secure" : "";
+    document.cookie = `${UI_LOCALE_COOKIE}=${nextLocale}; path=/; max-age=31536000; samesite=lax${secure}`;
 }
 
 export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
@@ -39,14 +36,21 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
                 leadingVisual={GlobeIcon}
                 className="admin-lang-switcher"
             >
-                {compact
-                    ? <span className="admin-lang-label">{current.shortLabel}</span>
-                    : current.label}
+                {compact ? (
+                    <span className="admin-lang-label">{current.shortLabel}</span>
+                ) : (
+                    current.label
+                )}
             </ActionMenu.Button>
             <ActionMenu.Overlay align="end">
-                <ActionList selectionVariant="single" style={{ minWidth: 168 }}>
+                <ActionList
+                    selectionVariant="single"
+                    style={{ minWidth: 168 }}
+                >
                     <ActionList.Group>
-                        <ActionList.GroupHeading>{t("languageMenuHeading")}</ActionList.GroupHeading>
+                        <ActionList.GroupHeading>
+                            {t("languageMenuHeading")}
+                        </ActionList.GroupHeading>
                         {UI_LOCALES.map((code) => (
                             <ActionList.Item
                                 key={code}

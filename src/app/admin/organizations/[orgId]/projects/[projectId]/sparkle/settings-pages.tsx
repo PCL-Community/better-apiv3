@@ -84,9 +84,18 @@ function useSave() {
 }
 
 function Editor({
-                    editable, error, title, subtitle, confirmLabel, pending, confirmDisabled,
-                    onConfirm, onReset, dirty, children,
-                }: {
+    editable,
+    error,
+    title,
+    subtitle,
+    confirmLabel,
+    pending,
+    confirmDisabled,
+    onConfirm,
+    onReset,
+    dirty,
+    children,
+}: {
     dirty: boolean;
     editable: boolean;
     error: string;
@@ -101,36 +110,74 @@ function Editor({
 }) {
     const t = useTranslations("Sparkle");
     return (
-        <form className="gh-form-page" aria-label={title} onSubmit={(event) => {
-            event.preventDefault();
-            if (editable && !pending && !confirmDisabled) {
-                onConfirm();
-            }
-        }}>
+        <form
+            className="gh-form-page"
+            aria-label={title}
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (editable && !pending && !confirmDisabled) {
+                    onConfirm();
+                }
+            }}
+        >
             <header className={styles.formHeading}>
                 <h2 className="gh-section-title">{title}</h2>
                 <div className={styles.description}>{subtitle}</div>
             </header>
-            {!editable && <Banner variant="info" title={t("readOnly")}/>}
-            <fieldset className={styles.fields} disabled={!editable || pending}>
+            {!editable && (
+                <Banner
+                    variant="info"
+                    title={t("readOnly")}
+                />
+            )}
+            <fieldset
+                className={styles.fields}
+                disabled={!editable || pending}
+            >
                 {children}
             </fieldset>
-            {error && <Banner variant="critical" title={error}/>}
+            {error && (
+                <Banner
+                    variant="critical"
+                    title={error}
+                />
+            )}
             {editable && (
                 <div className={styles.inline}>
-                    <Button type="submit" variant="primary" disabled={pending || confirmDisabled}
-                            loading={pending}>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={pending || confirmDisabled}
+                        loading={pending}
+                    >
                         {confirmLabel}
                     </Button>
-                    <Button type="button" disabled={pending} onClick={onReset}>{t("reset")}</Button>
-                    <SettingsNavigation dirty={dirty} pending={pending}/>
+                    <Button
+                        type="button"
+                        disabled={pending}
+                        onClick={onReset}
+                    >
+                        {t("reset")}
+                    </Button>
+                    <SettingsNavigation
+                        dirty={dirty}
+                        pending={pending}
+                    />
                 </div>
             )}
         </form>
     );
 }
 
-function Field({ label, value, onChange, invalid, hint, required, ...props }: {
+function Field({
+    label,
+    value,
+    onChange,
+    invalid,
+    hint,
+    required,
+    ...props
+}: {
     label: string;
     value: string;
     onChange: (value: string) => void;
@@ -144,8 +191,12 @@ function Field({ label, value, onChange, invalid, hint, required, ...props }: {
     return (
         <FormControl required={!!required}>
             <FormControl.Label>{label}</FormControl.Label>
-            <TextInput block value={value}
-                       onChange={(event) => onChange(event.target.value)} {...props}/>
+            <TextInput
+                block
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                {...props}
+            />
             {invalid && <FormControl.Validation variant="error">{invalid}</FormControl.Validation>}
             {hint && <FormControl.Caption>{hint}</FormControl.Caption>}
         </FormControl>
@@ -154,7 +205,11 @@ function Field({ label, value, onChange, invalid, hint, required, ...props }: {
 
 const macVersion = /^\d+\.\d+(?:\.\d+)?$/;
 
-export function ConfigPage({ config, projectName, ...props }: EditorProps & {
+export function ConfigPage({
+    config,
+    projectName,
+    ...props
+}: EditorProps & {
     config: SparkleConfigDto | null;
     projectName: string;
 }) {
@@ -166,87 +221,141 @@ export function ConfigPage({ config, projectName, ...props }: EditorProps & {
     const invalidBundle = !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(data.bundleIdentifier);
     const invalidMin = !macVersion.test(data.defaultMinMacosVersion);
     const url = data.enclosureBaseUrl;
-    const invalidUrl = !!url && (
-        !/^https:\/\/[^\s?#]+$/.test(url) || !URL.canParse(url)
-    );
+    const invalidUrl = !!url && (!/^https:\/\/[^\s?#]+$/.test(url) || !URL.canParse(url));
     const unchanged = !!config && configSignature(form) === configSignature(initial);
     const disabled = pending || !props.editable;
 
     if (!props.editable && !config) {
-        return <Banner variant="info" title={t("statusNotConfigured")}/>;
+        return (
+            <Banner
+                variant="info"
+                title={t("statusNotConfigured")}
+            />
+        );
     }
 
     return (
-        <Editor editable={props.editable} error={error} title={t("configHeading")}
-                subtitle={t("configDesc")}
-                dirty={configSignature(form) !== configSignature(initial)}
-                confirmLabel={t("saveConfig")} pending={pending} onReset={() => setForm(initial)}
-                confirmDisabled={unchanged || invalidBundle || invalidMin || invalidUrl
-                                 || !data.feedTitle}
-                onConfirm={() => save(
-                    props.base + "/config",
+        <Editor
+            editable={props.editable}
+            error={error}
+            title={t("configHeading")}
+            subtitle={t("configDesc")}
+            dirty={configSignature(form) !== configSignature(initial)}
+            confirmLabel={t("saveConfig")}
+            pending={pending}
+            onReset={() => setForm(initial)}
+            confirmDisabled={
+                unchanged || invalidBundle || invalidMin || invalidUrl || !data.feedTitle
+            }
+            onConfirm={() =>
+                save(
+                    `${props.base}/config`,
                     { ...data, enclosureBaseUrl: url || null },
                     t("configSavedFlash"),
                     t("configSaveFailed"),
-                )}>
+                )
+            }
+        >
             <div className="gh-dialog-option-list">
-                <DialogOptionRow title={t("enabledLabel")} description={t("enabledCaption")}
-                                 checked={form.enabled} disabled={disabled}
-                                 onChange={(enabled) => setForm({ ...form, enabled })}/>
+                <DialogOptionRow
+                    title={t("enabledLabel")}
+                    description={t("enabledCaption")}
+                    checked={form.enabled}
+                    disabled={disabled}
+                    onChange={(enabled) => setForm({ ...form, enabled })}
+                />
             </div>
             <div className="gh-form-row">
-                <Field label={t("bundleIdentifierLabel")} hint={t("bundleIdentifierCaption")}
-                       required
-                       maxLength={128} placeholder="com.example.app" value={form.bundleIdentifier}
-                       invalid={!!data.bundleIdentifier && invalidBundle && t("invalidBundle")}
-                       onChange={(bundleIdentifier) => setForm({ ...form, bundleIdentifier })}/>
-                <Field label={t("feedTitleLabel")} value={form.feedTitle} maxLength={200} required
-                       onChange={(feedTitle) => setForm({ ...form, feedTitle })}/>
+                <Field
+                    label={t("bundleIdentifierLabel")}
+                    hint={t("bundleIdentifierCaption")}
+                    required
+                    maxLength={128}
+                    placeholder="com.example.app"
+                    value={form.bundleIdentifier}
+                    invalid={!!data.bundleIdentifier && invalidBundle && t("invalidBundle")}
+                    onChange={(bundleIdentifier) => setForm({ ...form, bundleIdentifier })}
+                />
+                <Field
+                    label={t("feedTitleLabel")}
+                    value={form.feedTitle}
+                    maxLength={200}
+                    required
+                    onChange={(feedTitle) => setForm({ ...form, feedTitle })}
+                />
             </div>
             <FormControl>
                 <FormControl.Label>{t("feedDescriptionLabel")}</FormControl.Label>
-                <Textarea block rows={2} maxLength={2000} value={form.feedDescription}
-                          onChange={(event) => setForm({
-                              ...form,
-                              feedDescription: event.target.value,
-                          })}/>
+                <Textarea
+                    block
+                    rows={2}
+                    maxLength={2000}
+                    value={form.feedDescription}
+                    onChange={(event) =>
+                        setForm({
+                            ...form,
+                            feedDescription: event.target.value,
+                        })
+                    }
+                />
             </FormControl>
             <div className="gh-form-row">
-                <Field label={t("defaultMinMacosVersionLabel")} required
-                       value={form.defaultMinMacosVersion}
-                       invalid={invalidMin && t("invalidMacos")}
-                       onChange={(defaultMinMacosVersion) => setForm({
-                           ...form,
-                           defaultMinMacosVersion,
-                       })}/>
+                <Field
+                    label={t("defaultMinMacosVersionLabel")}
+                    required
+                    value={form.defaultMinMacosVersion}
+                    invalid={invalidMin && t("invalidMacos")}
+                    onChange={(defaultMinMacosVersion) =>
+                        setForm({
+                            ...form,
+                            defaultMinMacosVersion,
+                        })
+                    }
+                />
                 <FormControl>
                     <FormControl.Label>{t("notesModeLabel")}</FormControl.Label>
-                    <Select block value={form.notesMode}
-                            onChange={(event) => setForm({
+                    <Select
+                        block
+                        value={form.notesMode}
+                        onChange={(event) =>
+                            setForm({
                                 ...form,
                                 notesMode: event.target.value as ConfigForm["notesMode"],
-                            })}>
-                        <Select.Option
-                            value="inline_markdown">{t("notesInlineMarkdown")}</Select.Option>
-                        <Select.Option
-                            value="external_html">{t("notesExternalHtml")}</Select.Option>
+                            })
+                        }
+                    >
+                        <Select.Option value="inline_markdown">
+                            {t("notesInlineMarkdown")}
+                        </Select.Option>
+                        <Select.Option value="external_html">
+                            {t("notesExternalHtml")}
+                        </Select.Option>
                     </Select>
                 </FormControl>
             </div>
             <h3 className={styles.formSection}>{t("downloads")}</h3>
-            <Field label={t("enclosureBaseUrlLabel")} hint={t("enclosureBaseUrlCaption")}
-                   inputMode="url" placeholder="https://cdn.example.com"
-                   value={form.enclosureBaseUrl}
-                   invalid={invalidUrl && t("invalidUrl")}
-                   onChange={(enclosureBaseUrl) => setForm({ ...form, enclosureBaseUrl })}/>
+            <Field
+                label={t("enclosureBaseUrlLabel")}
+                hint={t("enclosureBaseUrlCaption")}
+                inputMode="url"
+                placeholder="https://cdn.example.com"
+                value={form.enclosureBaseUrl}
+                invalid={invalidUrl && t("invalidUrl")}
+                onChange={(enclosureBaseUrl) => setForm({ ...form, enclosureBaseUrl })}
+            />
             <div className="gh-dialog-option-list">
-                <DialogOptionRow title={t("includeMirrorsLabel")}
-                                 description={t("includeMirrorsCaption")}
-                                 checked={form.includeMirrorsExtension} disabled={disabled}
-                                 onChange={(includeMirrorsExtension) => setForm({
-                                     ...form,
-                                     includeMirrorsExtension,
-                                 })}/>
+                <DialogOptionRow
+                    title={t("includeMirrorsLabel")}
+                    description={t("includeMirrorsCaption")}
+                    checked={form.includeMirrorsExtension}
+                    disabled={disabled}
+                    onChange={(includeMirrorsExtension) =>
+                        setForm({
+                            ...form,
+                            includeMirrorsExtension,
+                        })
+                    }
+                />
             </div>
         </Editor>
     );

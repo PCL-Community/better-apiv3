@@ -13,15 +13,13 @@ type OrganizationOption = {
     role: OrgRole;
 };
 
-export function OrgSwitcher(
-    {
-        organizations,
-        currentOrganizationId,
-    }: {
-        organizations: OrganizationOption[];
-        currentOrganizationId?: string;
-    },
-) {
+export function OrgSwitcher({
+    organizations,
+    currentOrganizationId,
+}: {
+    organizations: OrganizationOption[];
+    currentOrganizationId?: string;
+}) {
     const t = useTranslations("Nav");
     const current = organizations.find((organization) => organization.id === currentOrganizationId);
 
@@ -36,33 +34,32 @@ export function OrgSwitcher(
             </ActionMenu.Button>
             <ActionMenu.Overlay>
                 <ActionList style={{ minWidth: 220 }}>
-                    <ActionList.LinkItem href="/admin" active={!currentOrganizationId}>
+                    <ActionList.LinkItem
+                        href="/admin"
+                        active={!currentOrganizationId}
+                    >
                         <ActionList.LeadingVisual>
-                            <HomeIcon/>
+                            <HomeIcon />
                         </ActionList.LeadingVisual>
                         {t("allOrgs")}
                     </ActionList.LinkItem>
-                    {organizations.length > 0
-                        ? <ActionList.Divider/>
-                        : null}
-                    {organizations.length === 0
-                        ? (
-                            <ActionList.Item disabled>{t("noAccessibleOrgs")}</ActionList.Item>
-                        )
-                        : (
-                            organizations.map((organization) => (
-                                <ActionList.LinkItem
-                                    key={organization.id}
-                                    href={`/admin/organizations/${organization.id}`}
-                                    active={organization.id === currentOrganizationId}
-                                >
-                                    {organization.name}
-                                    <ActionList.TrailingVisual>
-                                        <RoleBadge role={organization.role}/>
-                                    </ActionList.TrailingVisual>
-                                </ActionList.LinkItem>
-                            ))
-                        )}
+                    {organizations.length > 0 ? <ActionList.Divider /> : null}
+                    {organizations.length === 0 ? (
+                        <ActionList.Item disabled>{t("noAccessibleOrgs")}</ActionList.Item>
+                    ) : (
+                        organizations.map((organization) => (
+                            <ActionList.LinkItem
+                                key={organization.id}
+                                href={`/admin/organizations/${organization.id}`}
+                                active={organization.id === currentOrganizationId}
+                            >
+                                {organization.name}
+                                <ActionList.TrailingVisual>
+                                    <RoleBadge role={organization.role} />
+                                </ActionList.TrailingVisual>
+                            </ActionList.LinkItem>
+                        ))
+                    )}
                 </ActionList>
             </ActionMenu.Overlay>
         </ActionMenu>

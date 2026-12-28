@@ -11,9 +11,7 @@ const repositories = [
     { id: 9042000011, full_name: "pcl-preview/launcher" },
     { id: 9042000012, full_name: "pcl-preview/toolkit" },
     { id: 9042000013, full_name: "pcl-preview/without-config" },
-].map((repo) => (
-    { ...repo, default_branch: "main", archived: false, disabled: false }
-));
+].map((repo) => ({ ...repo, default_branch: "main", archived: false, disabled: false }));
 const protectedBranches = ["main", "release/v2"];
 
 function file(data: unknown) {
@@ -59,24 +57,15 @@ const inputs = [
 const workflow = file({
     on: {
         workflow_dispatch: {
-            inputs: Object.fromEntries(inputs.map((key) => [
-                key,
-                { type: "string" },
-            ])),
+            inputs: Object.fromEntries(inputs.map((key) => [key, { type: "string" }])),
         },
     },
 });
 
 export async function readApps() {
-    const configured = (
-                           await cookies()
-                       ).get("demo-github")?.value === "1";
-    const source = (
-                       await requestHeaders()
-                   ).get("x-local-source") === "1";
-    return configured || source
-        ? { build, release }
-        : null;
+    const configured = (await cookies()).get("demo-github")?.value === "1";
+    const source = (await requestHeaders()).get("x-local-source") === "1";
+    return configured || source ? { build, release } : null;
 }
 
 export async function appJwt(app: AppIdentity) {
@@ -107,9 +96,7 @@ export async function githubRequest(
         suspended_at: null,
         permissions: {
             actions: "write",
-            contents: app === build
-                ? "read"
-                : "write",
+            contents: app === build ? "read" : "write",
         },
     };
     if (method === "POST" && pathname === `/app/installations/${installation.id}/access_tokens`) {
@@ -123,7 +110,7 @@ export async function githubRequest(
             return { id: app.appId, slug: app.slug };
         case "/app/installations":
             return [installation];
-        case "/user/" + actor.id:
+        case `/user/${actor.id}`:
             return actor;
         case "/installation/repositories":
             return { total_count: repositories.length, repositories };
@@ -142,9 +129,7 @@ export async function githubRequest(
         case `collaborators/${actor.login}/permission`:
             return { permission: "admin", user: actor };
         case "branches":
-            return protectedBranches.map((name) => (
-                { name, protected: true }
-            ));
+            return protectedBranches.map((name) => ({ name, protected: true }));
         case "contents/.apiv3/release.yml":
             if (repo.full_name === "pcl-preview/without-config") {
                 throw new GitHubError(404);
@@ -155,9 +140,10 @@ export async function githubRequest(
                 throw new GitHubError(404);
             }
             return file({
-                version: repo.full_name === "pcl-preview/toolkit"
-                    ? { base: "1.4.0", code: 140 }
-                    : { base: "2.12.0", code: 2412 },
+                version:
+                    repo.full_name === "pcl-preview/toolkit"
+                        ? { base: "1.4.0", code: 140 }
+                        : { base: "2.12.0", code: 2412 },
             });
         case "actions/workflows/release.yml":
             return { state: "active" };
@@ -171,7 +157,7 @@ export async function githubRequest(
         const isProtected = protectedBranches.includes(ref);
         if (isProtected || ref === "dev") {
             const sha = createHash("sha256")
-                .update(repo.full_name + "@" + ref)
+                .update(`${repo.full_name}@${ref}`)
                 .digest("hex")
                 .slice(0, 40);
             return { protected: isProtected, commit: { sha } };

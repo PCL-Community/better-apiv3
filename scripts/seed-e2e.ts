@@ -1,5 +1,5 @@
 import { E2E_ORGANIZATION_ID, E2E_PROJECT_ID, E2E_USER_ID } from "@/infrastructure/auth/e2e";
-import { closeDatabase, getDb } from "@/infrastructure/db";
+import { createDatabase, createPool } from "@/infrastructure/db";
 import {
     announcements,
     announcementTranslations,
@@ -13,10 +13,9 @@ import {
     releaseDrafts,
     user,
 } from "@/infrastructure/db/schema";
+import { getTestDatabaseUrl } from "@/infrastructure/env";
 
-async function main(): Promise<void> {
-    const db = getDb();
-
+async function seed(db: ReturnType<typeof createDatabase>): Promise<void> {
     await db
         .insert(user)
         .values({
@@ -146,33 +145,43 @@ async function main(): Promise<void> {
         })
         .onConflictDoNothing();
 
-    await db.insert(buildProfiles).values({
-        projectId: E2E_PROJECT_ID,
-        profile: {
-            repository: "example/app",
-            repositoryId: 12345,
-            ref: "main",
-            workflow: "build.yml",
-            reusableWorkflows: [],
-            github: false,
-            sparkle: false,
-            repositories: [],
-            channels: { stable: "stable", nightly: "nightly" },
-            commit: "a".repeat(40),
-            versionFile: "metadata.json",
-            basePointer: "/version/base",
-            codePointer: "/version/code",
-            baseline: { base: "1.0.0", code: 1 },
-            targetIds: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"],
-        },
-    }).onConflictDoNothing();
+    await db
+        .insert(buildProfiles)
+        .values({
+            projectId: E2E_PROJECT_ID,
+            profile: {
+                repository: "example/app",
+                repositoryId: 12345,
+                ref: "main",
+                workflow: "build.yml",
+                reusableWorkflows: [],
+                github: false,
+                sparkle: false,
+                repositories: [],
+                channels: { stable: "stable", nightly: "nightly" },
+                commit: "a".repeat(40),
+                versionFile: "metadata.json",
+                basePointer: "/version/base",
+                codePointer: "/version/code",
+                baseline: { base: "1.0.0", code: 1 },
+                targetIds: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"],
+            },
+        })
+        .onConflictDoNothing();
 
     console.log("E2E seed complete");
-    await closeDatabase();
 }
 
-main().catch(async (error) => {
+async function main() {
+    const pool = createPool(getTestDatabaseUrl());
+    try {
+        await seed(createDatabase(pool));
+    } finally {
+        await pool.end();
+    }
+}
+
+main().catch((error) => {
     console.error(error);
-    await closeDatabase();
     process.exit(1);
 });

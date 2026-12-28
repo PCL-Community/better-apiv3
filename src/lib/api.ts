@@ -24,9 +24,7 @@ export class ApiClientError extends Error {
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     const deadline = new AbortController();
-    const signal = init.signal
-        ? AbortSignal.any([init.signal, deadline.signal])
-        : deadline.signal;
+    const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
     const timer = setTimeout(() => deadline.abort(), 30_000);
     try {
         return await requestJson<T>(path, { ...init, signal });
@@ -55,9 +53,7 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     if (!response.ok) {
         let problem: ApiProblem | undefined;
         try {
-            problem = (
-                await response.json()
-            ) as ApiProblem;
+            problem = (await response.json()) as ApiProblem;
         } catch {
             init.signal?.throwIfAborted();
             problem = undefined;
@@ -76,7 +72,5 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
         return undefined as T;
     }
 
-    return (
-        await response.json()
-    ) as T;
+    return (await response.json()) as T;
 }

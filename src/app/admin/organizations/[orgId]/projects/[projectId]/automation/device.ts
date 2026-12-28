@@ -25,11 +25,7 @@ async function storedPair(id: string, create = false) {
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
             const db = request.result;
-            const transaction = db.transaction("devices",
-                create
-                    ? "readwrite"
-                    : "readonly",
-            );
+            const transaction = db.transaction("devices", create ? "readwrite" : "readonly");
             const store = transaction.objectStore("devices");
             const lookup = store.get(id);
             lookup.onsuccess = () => {
@@ -46,9 +42,7 @@ async function storedPair(id: string, create = false) {
 
 export async function getDeviceKey(id: string, create = false) {
     const pair = await storedPair(id, create);
-    return pair
-        ? base64(await crypto.subtle.exportKey("spki", pair.publicKey))
-        : "";
+    return pair ? base64(await crypto.subtle.exportKey("spki", pair.publicKey)) : "";
 }
 
 export function matchesProposal(
@@ -69,30 +63,45 @@ export function matchesProposal(
     if (selected.length !== settings.targetIds.length || !selected.length) {
         return false;
     }
-    const { id, commit, versionCode, issuedAt, expiresAt } = JSON.parse(approval);
-    const now = Date.now();
-    const time = Date.parse(issuedAt);
+    let proposal: Approval;
+    try {
+        proposal = JSON.parse(approval);
+    } catch {
+        return false;
+    }
+    if (!proposal) {
+        return false;
+    }
+    const { id, commit, versionCode, macBuildNumber, issuedAt, expiresAt } = proposal;
     if (
-        typeof id !== "string" ||
-        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
-        typeof commit !== "string" ||
-        !/^[a-f0-9]{40}$/.test(commit) ||
-        !Number.isInteger(versionCode) ||
-        versionCode < 1 ||
-        versionCode > 2147483647 ||
-        typeof issuedAt !== "string" ||
-        typeof expiresAt !== "string" ||
-        time > now + 30000 ||
-        time < now - 300000 ||
-        Date.parse(expiresAt) !== time + 7200000
+        settings.sparkle
+            ? !Number.isSafeInteger(macBuildNumber)
+              || !macBuildNumber
+              || macBuildNumber < 1
+              || macBuildNumber > 2147483647
+            : macBuildNumber !== undefined
     ) {
         return false;
     }
-    if ((
-            draft.id && draft.id !== id
-        ) || (
-            draft.commit && draft.commit !== commit
-        )) {
+    const now = Date.now();
+    const time = Date.parse(issuedAt);
+    if (
+        typeof id !== "string"
+        || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)
+        || typeof commit !== "string"
+        || !/^[a-f0-9]{40}$/.test(commit)
+        || !Number.isInteger(versionCode)
+        || versionCode < 1
+        || versionCode > 2147483647
+        || typeof issuedAt !== "string"
+        || typeof expiresAt !== "string"
+        || time > now + 30000
+        || time < now - 300000
+        || Date.parse(expiresAt) !== time + 7200000
+    ) {
+        return false;
+    }
+    if ((draft.id && draft.id !== id) || (draft.commit && draft.commit !== commit)) {
         return false;
     }
     const expected: Approval = {
@@ -114,14 +123,17 @@ export function matchesProposal(
         epoch: settings.epoch,
         mode: "manual",
         publishGithub: !!settings.github,
-        targets: selected.map(({ platform, arch, packageFormat }) => (
-            { platform, arch, packageFormat }
-        )),
+        targets: selected.map(({ platform, arch, packageFormat }) => ({
+            platform,
+            arch,
+            packageFormat,
+        })),
         repositories: settings.repositories,
         sparkle: settings.sparkle,
         mirrors: settings.mirrors,
         translations: draft.translations,
         draftRevision: draft.draftRevision,
+        macBuildNumber,
         issuedAt,
         expiresAt,
     };
@@ -168,8 +180,10 @@ export async function signingKey(
         throw new Error();
     }
     if (algorithm === "ml-dsa-87") {
-        if (der.length !== 2614 || base64(der.slice(0, 22).buffer)
-            !== "MIIKMjALBglghkgBZQMEAxMDggohAA==") {
+        if (
+            der.length !== 2614
+            || base64(der.slice(0, 22).buffer) !== "MIIKMjALBglghkgBZQMEAxMDggohAA=="
+        ) {
             throw new Error();
         }
     } else {
@@ -180,9 +194,7 @@ export async function signingKey(
             false,
             ["verify"],
         );
-        if ((
-                key.algorithm as RsaKeyAlgorithm
-            ).modulusLength !== 4096) {
+        if ((key.algorithm as RsaKeyAlgorithm).modulusLength !== 4096) {
             throw new Error();
         }
     }

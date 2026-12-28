@@ -18,9 +18,7 @@ function flattenMessages(
         return out;
     }
     for (const [key, value] of Object.entries(node)) {
-        const path = prefix
-            ? `${prefix}.${key}`
-            : key;
+        const path = prefix ? `${prefix}.${key}` : key;
         flattenMessages(value, path, out);
     }
     return out;
@@ -116,9 +114,7 @@ function extractRichTags(message: string): string[] {
     const tags = new Set<string>();
     const regex = /<([a-zA-Z][a-zA-Z0-9_-]*)>[\s\S]*?<\/\1>/g;
     let match: RegExpExecArray | null;
-    while ((
-               match = regex.exec(message)
-           ) !== null) {
+    while ((match = regex.exec(message)) !== null) {
         if (match[1]) {
             tags.add(match[1]);
         }
@@ -185,13 +181,9 @@ describe("API error localization", () => {
             ),
         ).toBe("Custom server error");
 
-        expect(
-            localizeApiError(new Error("Boom"), translator, "fallback"),
-        ).toBe("Boom");
+        expect(localizeApiError(new Error("Boom"), translator, "fallback")).toBe("Boom");
 
-        expect(
-            localizeApiError("non-error", translator, "fallback"),
-        ).toBe("fallback");
+        expect(localizeApiError("non-error", translator, "fallback")).toBe("fallback");
     });
 });
 
@@ -257,9 +249,7 @@ describe("message catalog parity (zh-CN vs en-US)", () => {
                     for (const tag of tags) {
                         richValues[tag] = (chunks) => `[${tag}:${String(chunks)}]`;
                     }
-                    expect(() =>
-                        t.rich(key as never, richValues as never),
-                    ).not.toThrow();
+                    expect(() => t.rich(key as never, richValues as never)).not.toThrow();
                 } else {
                     const rendered = t(key as never, values as never);
                     expect(rendered, `${locale}:${key} should render non-empty`).toBeTruthy();

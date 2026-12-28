@@ -2,8 +2,9 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 316px), 1fr));
 }
 
-.editor :is(input, textarea) {
-    scroll-margin-block: 100px;
+.editor :focus {
+    scroll-margin-block-start: calc(var(--admin-topbar-height) + 16px);
+    scroll-margin-block-end: calc(var(--actions-height, 0px) + 16px);
 }
 
 .signer {

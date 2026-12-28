@@ -27,43 +27,36 @@ const governanceItems: Array<{ slug: string; key: OrgNavKey; icon: React.Compone
     { slug: "settings", key: "orgSettings", icon: GearIcon },
 ];
 
-export function OrgNav(
-    {
-        organizationId,
-        onNavigate,
-    }: {
-        organizationId: string;
-        onNavigate?: () => void;
-    },
-) {
+export function OrgNav({
+    organizationId,
+    onNavigate,
+}: {
+    organizationId: string;
+    onNavigate?: () => void;
+}) {
     const pathname = usePathname();
     const t = useTranslations("Nav");
     const base = `/admin/organizations/${organizationId}`;
 
     function renderItems(items: typeof primaryItems) {
         return items.map((item) => {
-            const href = item.slug
-                ? `${base}/${item.slug}`
-                : base;
+            const href = item.slug ? `${base}/${item.slug}` : base;
             const active =
                 item.slug === ""
                     ? pathname === base
                     : item.slug === "projects"
-                        ? pathname === `${base}/projects`
-                          || pathname.startsWith(`${base}/projects/`)
-                        : pathname === href;
+                      ? pathname === `${base}/projects` || pathname.startsWith(`${base}/projects/`)
+                      : pathname === href;
             const Icon = item.icon;
             return (
                 <NavList.Item
                     key={item.slug}
                     href={href}
-                    aria-current={active
-                        ? "page"
-                        : undefined}
+                    aria-current={active ? "page" : undefined}
                     onClick={onNavigate}
                 >
                     <NavList.LeadingVisual>
-                        <Icon/>
+                        <Icon />
                     </NavList.LeadingVisual>
                     {t(item.key)}
                 </NavList.Item>
@@ -74,7 +67,7 @@ export function OrgNav(
     return (
         <NavList aria-label={t("orgNav")}>
             {renderItems(primaryItems)}
-            <NavList.Divider/>
+            <NavList.Divider />
             {renderItems(governanceItems)}
         </NavList>
     );

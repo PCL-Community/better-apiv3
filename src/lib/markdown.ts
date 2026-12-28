@@ -51,16 +51,14 @@ export function renderMarkdown(markdown: string): string {
         allowProtocolRelative: false,
         disallowedTagsMode: "discard",
         transformTags: {
-            a: (tagName, attribs) => (
-                {
-                    tagName,
-                    attribs: {
-                        ...attribs,
-                        target: "_blank",
-                        rel: "nofollow noopener noreferrer",
-                    },
-                }
-            ),
+            a: (tagName, attribs) => ({
+                tagName,
+                attribs: {
+                    ...attribs,
+                    target: "_blank",
+                    rel: "nofollow noopener noreferrer",
+                },
+            }),
         },
     });
 }

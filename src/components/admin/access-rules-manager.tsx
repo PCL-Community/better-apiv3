@@ -45,17 +45,15 @@ function ruleTarget(rule: AccessRuleDto): string {
     return `${rule.githubOrgSlug ?? "—"}/${rule.githubTeamSlug ?? "—"}`;
 }
 
-export function AccessRulesManager(
-    {
-        organizationId,
-        rules,
-        canManage,
-    }: {
-        organizationId: string;
-        rules: AccessRuleDto[];
-        canManage: boolean;
-    },
-) {
+export function AccessRulesManager({
+    organizationId,
+    rules,
+    canManage,
+}: {
+    organizationId: string;
+    rules: AccessRuleDto[];
+    canManage: boolean;
+}) {
     const t = useTranslations("AccessRules");
     const tRoles = useTranslations("Roles");
     const tCommon = useTranslations("Common");
@@ -81,8 +79,8 @@ export function AccessRulesManager(
         kind === "github_user"
             ? /^\d+$/.test(githubUserId.trim())
             : kind === "github_org"
-                ? githubOrgSlug.trim().length > 0
-                : githubOrgSlug.trim().length > 0 && githubTeamSlug.trim().length > 0;
+              ? githubOrgSlug.trim().length > 0
+              : githubOrgSlug.trim().length > 0 && githubTeamSlug.trim().length > 0;
 
     async function createRule() {
         if (!targetValid || pending) {
@@ -96,15 +94,9 @@ export function AccessRulesManager(
                 body: JSON.stringify({
                     kind,
                     role,
-                    githubUserId: kind === "github_user"
-                        ? githubUserId.trim()
-                        : undefined,
-                    githubOrgSlug: kind === "github_user"
-                        ? undefined
-                        : githubOrgSlug.trim(),
-                    githubTeamSlug: kind === "github_team"
-                        ? githubTeamSlug.trim()
-                        : undefined,
+                    githubUserId: kind === "github_user" ? githubUserId.trim() : undefined,
+                    githubOrgSlug: kind === "github_user" ? undefined : githubOrgSlug.trim(),
+                    githubTeamSlug: kind === "github_team" ? githubTeamSlug.trim() : undefined,
                 }),
             });
             showFlash(t("createdFlash"), "success");
@@ -165,13 +157,16 @@ export function AccessRulesManager(
         {
             id: "role",
             header: t("colRole"),
-            renderCell: (rule) => <RoleBadge role={rule.role}/>,
+            renderCell: (rule) => <RoleBadge role={rule.role} />,
         },
         {
             id: "createdAt",
             header: t("colCreatedAt"),
             renderCell: (rule) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {formatDateTime(rule.createdAt, locale)}
                 </Text>
             ),
@@ -234,232 +229,221 @@ export function AccessRulesManager(
                     </>
                 }
                 action={
-                    canManage
-                        ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={() => {
-                                    setError(null);
-                                    setCreateOpen(true);
-                                }}
-                            >
-                                {t("newRule")}
-                            </Button>
-                        )
-                        : null
+                    canManage ? (
+                        <Button
+                            variant="primary"
+                            leadingVisual={PlusIcon}
+                            onClick={() => {
+                                setError(null);
+                                setCreateOpen(true);
+                            }}
+                        >
+                            {t("newRule")}
+                        </Button>
+                    ) : null
                 }
             />
             <AdminDataTable
                 ariaLabel={t("listAriaLabel")}
                 data={filteredRules}
                 columns={columns}
-                emptyTitle={rules.length === 0
-                    ? t("emptyTitle")
-                    : t("emptyFilteredTitle")}
-                emptyDescription={
-                    rules.length === 0
-                        ? t("emptyDesc")
-                        : t("emptyFilteredDesc")
-                }
+                emptyTitle={rules.length === 0 ? t("emptyTitle") : t("emptyFilteredTitle")}
+                emptyDescription={rules.length === 0 ? t("emptyDesc") : t("emptyFilteredDesc")}
             />
 
-            {createOpen
-                ? (
-                    <FormDialog
-                        title={t("createTitle")}
-                        subtitle={t("createSubtitle")}
-                        confirmLabel={t("createConfirm")}
-                        pending={pending}
-                        confirmDisabled={!targetValid}
-                        width="xlarge"
-                        onCancel={() => {
-                            if (!pending) {
-                                setCreateOpen(false);
-                                setKind("github_team");
-                                setGithubUserId("");
-                                setGithubOrgSlug("");
-                                setGithubTeamSlug("");
-                                setRole("viewer");
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void createRule();
-                        }}
-                    >
-                        <div className="gh-dialog-stack">
-                            {error
-                                ? <Banner variant="critical" title={error}/>
-                                : null}
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>{t("matchKindLabel")}</FormControl.Label>
-                                <SegmentedControl
-                                    aria-label={t("kindAriaLabel")}
-                                    fullWidth
-                                    onChange={(index) => {
-                                        if (pending) {
-                                            return;
-                                        }
-                                        const kinds: AccessRuleDto["kind"][] = [
-                                            "github_team",
-                                            "github_org",
-                                            "github_user",
-                                        ];
-                                        const nextKind = kinds[index];
-                                        if (nextKind) {
-                                            setKind(nextKind);
-                                        }
-                                    }}
-                                >
-                                    <SegmentedControl.Button selected={kind === "github_team"}>
-                                        {t("kindGithubTeam")}
-                                    </SegmentedControl.Button>
-                                    <SegmentedControl.Button selected={kind === "github_org"}>
-                                        {t("kindGithubOrg")}
-                                    </SegmentedControl.Button>
-                                    <SegmentedControl.Button selected={kind === "github_user"}>
-                                        {t("kindGithubUser")}
-                                    </SegmentedControl.Button>
-                                </SegmentedControl>
-                                <FormControl.Caption>
-                                    {kind === "github_team"
-                                        ? t("kindTeamCaption")
-                                        : kind === "github_org"
-                                            ? t("kindOrgCaption")
-                                            : t("kindUserCaption")}
-                                </FormControl.Caption>
-                            </FormControl>
+            {createOpen ? (
+                <FormDialog
+                    title={t("createTitle")}
+                    subtitle={t("createSubtitle")}
+                    confirmLabel={t("createConfirm")}
+                    pending={pending}
+                    confirmDisabled={!targetValid}
+                    width="xlarge"
+                    onCancel={() => {
+                        if (!pending) {
+                            setCreateOpen(false);
+                            setKind("github_team");
+                            setGithubUserId("");
+                            setGithubOrgSlug("");
+                            setGithubTeamSlug("");
+                            setRole("viewer");
+                            setError(null);
+                        }
+                    }}
+                    onConfirm={() => {
+                        void createRule();
+                    }}
+                >
+                    <div className="gh-dialog-stack">
+                        {error ? (
+                            <Banner
+                                variant="critical"
+                                title={error}
+                            />
+                        ) : null}
+                        <FormControl disabled={pending}>
+                            <FormControl.Label>{t("matchKindLabel")}</FormControl.Label>
+                            <SegmentedControl
+                                aria-label={t("kindAriaLabel")}
+                                fullWidth
+                                onChange={(index) => {
+                                    if (pending) {
+                                        return;
+                                    }
+                                    const kinds: AccessRuleDto["kind"][] = [
+                                        "github_team",
+                                        "github_org",
+                                        "github_user",
+                                    ];
+                                    const nextKind = kinds[index];
+                                    if (nextKind) {
+                                        setKind(nextKind);
+                                    }
+                                }}
+                            >
+                                <SegmentedControl.Button selected={kind === "github_team"}>
+                                    {t("kindGithubTeam")}
+                                </SegmentedControl.Button>
+                                <SegmentedControl.Button selected={kind === "github_org"}>
+                                    {t("kindGithubOrg")}
+                                </SegmentedControl.Button>
+                                <SegmentedControl.Button selected={kind === "github_user"}>
+                                    {t("kindGithubUser")}
+                                </SegmentedControl.Button>
+                            </SegmentedControl>
+                            <FormControl.Caption>
+                                {kind === "github_team"
+                                    ? t("kindTeamCaption")
+                                    : kind === "github_org"
+                                      ? t("kindOrgCaption")
+                                      : t("kindUserCaption")}
+                            </FormControl.Caption>
+                        </FormControl>
 
-                            {kind === "github_user"
-                                ? (
-                                    <FormControl disabled={pending}>
-                                        <FormControl.Label>{t("githubIdLabel")}</FormControl.Label>
-                                        <TextInput
-                                            block
-                                            inputMode="numeric"
-                                            placeholder={t("githubIdPlaceholder")}
-                                            value={githubUserId}
-                                            onChange={(event) => setGithubUserId(event.target.value)}
-                                        />
-                                        <FormControl.Caption>
-                                            {t("githubIdCaption")}
-                                        </FormControl.Caption>
-                                    </FormControl>
-                                )
-                                : kind === "github_org"
-                                    ? (
-                                        <FormControl disabled={pending}>
-                                            <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
-                                            <TextInput
-                                                block
-                                                placeholder="acme"
-                                                value={githubOrgSlug}
-                                                onChange={(event) => setGithubOrgSlug(event.target.value)}
-                                            />
-                                            <FormControl.Caption>
-                                                {t.rich("orgSlugCaptionExample", {
-                                                    code: (chunks) => <code
-                                                        className="gh-code">{chunks}</code>,
-                                                })}
-                                            </FormControl.Caption>
-                                        </FormControl>
-                                    )
-                                    : (
-                                        <div className="dialog-grid-2">
-                                            <FormControl disabled={pending}>
-                                                <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
-                                                <TextInput
-                                                    block
-                                                    placeholder="acme"
-                                                    value={githubOrgSlug}
-                                                    onChange={(event) => setGithubOrgSlug(event.target.value)}
-                                                />
-                                                <FormControl.Caption>
-                                                    {t("orgSlugCaptionTeam")}
-                                                </FormControl.Caption>
-                                            </FormControl>
-                                            <FormControl disabled={pending}>
-                                                <FormControl.Label>{t("teamSlugLabel")}</FormControl.Label>
-                                                <TextInput
-                                                    block
-                                                    placeholder="release"
-                                                    value={githubTeamSlug}
-                                                    onChange={(event) => setGithubTeamSlug(event.target.value)}
-                                                />
-                                                <FormControl.Caption>
-                                                    {t("teamSlugCaption")}
-                                                </FormControl.Caption>
-                                            </FormControl>
-                                        </div>
-                                    )}
-
+                        {kind === "github_user" ? (
                             <FormControl disabled={pending}>
-                                <FormControl.Label>{t("colRole")}</FormControl.Label>
-                                <Select
+                                <FormControl.Label>{t("githubIdLabel")}</FormControl.Label>
+                                <TextInput
                                     block
-                                    value={role}
-                                    onChange={(event) => setRole(event.target.value as OrgRole)}
-                                >
-                                    {orgRoleValues.map((value) => (
-                                        <Select.Option key={value} value={value}>
-                                            {tRoles(value)}
-                                        </Select.Option>
-                                    ))}
-                                </Select>
+                                    inputMode="numeric"
+                                    placeholder={t("githubIdPlaceholder")}
+                                    value={githubUserId}
+                                    onChange={(event) => setGithubUserId(event.target.value)}
+                                />
+                                <FormControl.Caption>{t("githubIdCaption")}</FormControl.Caption>
+                            </FormControl>
+                        ) : kind === "github_org" ? (
+                            <FormControl disabled={pending}>
+                                <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
+                                <TextInput
+                                    block
+                                    placeholder="acme"
+                                    value={githubOrgSlug}
+                                    onChange={(event) => setGithubOrgSlug(event.target.value)}
+                                />
                                 <FormControl.Caption>
-                                    {tRoles(roleDescriptionKey(role))}
+                                    {t.rich("orgSlugCaptionExample", {
+                                        code: (chunks) => <code className="gh-code">{chunks}</code>,
+                                    })}
                                 </FormControl.Caption>
                             </FormControl>
-                        </div>
-                    </FormDialog>
-                )
-                : null}
+                        ) : (
+                            <div className="dialog-grid-2">
+                                <FormControl disabled={pending}>
+                                    <FormControl.Label>{t("orgSlugLabel")}</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        placeholder="acme"
+                                        value={githubOrgSlug}
+                                        onChange={(event) => setGithubOrgSlug(event.target.value)}
+                                    />
+                                    <FormControl.Caption>
+                                        {t("orgSlugCaptionTeam")}
+                                    </FormControl.Caption>
+                                </FormControl>
+                                <FormControl disabled={pending}>
+                                    <FormControl.Label>{t("teamSlugLabel")}</FormControl.Label>
+                                    <TextInput
+                                        block
+                                        placeholder="release"
+                                        value={githubTeamSlug}
+                                        onChange={(event) => setGithubTeamSlug(event.target.value)}
+                                    />
+                                    <FormControl.Caption>
+                                        {t("teamSlugCaption")}
+                                    </FormControl.Caption>
+                                </FormControl>
+                            </div>
+                        )}
 
-            {deleteTarget
-                ? (
-                    <ConfirmDialog
-                        title={t("deleteTitle")}
-                        confirmLabel={tCommon("delete")}
-                        pending={pending}
-                        onCancel={() => {
-                            if (!pending) {
-                                setDeleteTarget(null);
-                                setError(null);
-                            }
-                        }}
-                        onConfirm={() => {
-                            void deleteRule();
-                        }}
-                    >
-                        {error
-                            ? <Banner variant="critical" title={error}/>
-                            : null}
-                        <div className="gh-dialog-summary">
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("ruleKindLabel")}</span>
-                                <span
-                                    className="gh-dialog-kv-value">{t(kindLabelKeys[deleteTarget.kind])}</span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("matchTargetLabel")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <code className="gh-code">{ruleTarget(deleteTarget)}</code>
-                                </span>
-                            </div>
-                            <div className="gh-dialog-kv">
-                                <span className="gh-dialog-kv-label">{t("colRole")}</span>
-                                <span className="gh-dialog-kv-value">
-                                    <RoleBadge role={deleteTarget.role}/>
-                                </span>
-                            </div>
+                        <FormControl disabled={pending}>
+                            <FormControl.Label>{t("colRole")}</FormControl.Label>
+                            <Select
+                                block
+                                value={role}
+                                onChange={(event) => setRole(event.target.value as OrgRole)}
+                            >
+                                {orgRoleValues.map((value) => (
+                                    <Select.Option
+                                        key={value}
+                                        value={value}
+                                    >
+                                        {tRoles(value)}
+                                    </Select.Option>
+                                ))}
+                            </Select>
+                            <FormControl.Caption>
+                                {tRoles(roleDescriptionKey(role))}
+                            </FormControl.Caption>
+                        </FormControl>
+                    </div>
+                </FormDialog>
+            ) : null}
+
+            {deleteTarget ? (
+                <ConfirmDialog
+                    title={t("deleteTitle")}
+                    confirmLabel={tCommon("delete")}
+                    pending={pending}
+                    onCancel={() => {
+                        if (!pending) {
+                            setDeleteTarget(null);
+                            setError(null);
+                        }
+                    }}
+                    onConfirm={() => {
+                        void deleteRule();
+                    }}
+                >
+                    {error ? (
+                        <Banner
+                            variant="critical"
+                            title={error}
+                        />
+                    ) : null}
+                    <div className="gh-dialog-summary">
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("ruleKindLabel")}</span>
+                            <span className="gh-dialog-kv-value">
+                                {t(kindLabelKeys[deleteTarget.kind])}
+                            </span>
                         </div>
-                        <Text>
-                            {t("deleteDesc")}
-                        </Text>
-                    </ConfirmDialog>
-                )
-                : null}
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("matchTargetLabel")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <code className="gh-code">{ruleTarget(deleteTarget)}</code>
+                            </span>
+                        </div>
+                        <div className="gh-dialog-kv">
+                            <span className="gh-dialog-kv-label">{t("colRole")}</span>
+                            <span className="gh-dialog-kv-value">
+                                <RoleBadge role={deleteTarget.role} />
+                            </span>
+                        </div>
+                    </div>
+                    <Text>{t("deleteDesc")}</Text>
+                </ConfirmDialog>
+            ) : null}
         </>
     );
 }

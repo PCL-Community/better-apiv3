@@ -11,13 +11,9 @@ export function usePlanLabel(plan: Plan) {
     const t = useTranslations("Automation");
     if (plan.publishedAt && plan.state !== "published") {
         if (plan.operation === "pause") {
-            return t(plan.state === "failed"
-                ? "pauseFailed"
-                : "pausing");
+            return t(plan.state === "failed" ? "pauseFailed" : "pausing");
         }
-        return t(plan.state === "failed"
-            ? "renewFailed"
-            : "renewing");
+        return t(plan.state === "failed" ? "renewFailed" : "renewing");
     }
     return t(plan.state);
 }
@@ -28,19 +24,19 @@ export function PlanStatus({ plan }: { plan: Plan }) {
         plan.state === "published"
             ? "success"
             : plan.state === "failed"
-                ? "danger"
-                : plan.state === "cancelled"
-                    ? "secondary"
-                    : "attention";
+              ? "danger"
+              : plan.state === "cancelled"
+                ? "secondary"
+                : "attention";
     return <Label variant={variant}>{label}</Label>;
 }
 
 export function PlanActions({
-                                plan,
-                                channel,
-                                pending,
-                                onControl,
-                            }: {
+    plan,
+    channel,
+    pending,
+    onControl,
+}: {
     plan: Plan;
     channel: { name: string; enabled: boolean; busy: boolean } | undefined;
     pending: boolean;
@@ -49,10 +45,10 @@ export function PlanActions({
     const t = useTranslations("Automation");
     const canRetry = plan.state === "failed" && channel?.enabled && !channel.busy && plan.retryable;
     const canCancel =
-        !plan.activating &&
-        !plan.publishedAt &&
-        plan.signatureCount < 2 &&
-        !["published", "cancelled"].includes(plan.state);
+        !plan.activating
+        && !plan.publishedAt
+        && plan.signatureCount < 2
+        && !["published", "cancelled"].includes(plan.state);
     const name = channel?.name || plan.channelId;
     const version =
         plan.versionCommit == null && plan.versionCode != null
@@ -62,31 +58,35 @@ export function PlanActions({
     const releaseNumber = plan.state === "failed" && !plan.signatureCount;
     return (
         <>
-            {canRetry && <Button disabled={pending} onClick={() => void onControl(plan, "retry")}>
-                {t(plan.prepared
-                    ? "retry"
-                    : "retryCommit")}
-            </Button>}
-            {canCancel && <CancelPlan
-                pending={pending}
-                label={t(releaseNumber
-                    ? "cancelFailed"
-                    : "cancel")}
-                onCancel={() => void onControl(plan, "cancel")}
-                message={t(releaseNumber
-                    ? "confirmReleaseNumber"
-                    : "confirmCancel", { channel: name, version })}
-            />}
+            {canRetry && (
+                <Button
+                    disabled={pending}
+                    onClick={() => void onControl(plan, "retry")}
+                >
+                    {t(plan.prepared ? "retry" : "retryCommit")}
+                </Button>
+            )}
+            {canCancel && (
+                <CancelPlan
+                    pending={pending}
+                    label={t(releaseNumber ? "cancelFailed" : "cancel")}
+                    onCancel={() => void onControl(plan, "cancel")}
+                    message={t(releaseNumber ? "confirmReleaseNumber" : "confirmCancel", {
+                        channel: name,
+                        version,
+                    })}
+                />
+            )}
         </>
     );
 }
 
 function CancelPlan({
-                        label,
-                        pending,
-                        message,
-                        onCancel,
-                    }: {
+    label,
+    pending,
+    message,
+    onCancel,
+}: {
     pending: boolean;
     label: string;
     message: string;
@@ -96,7 +96,11 @@ function CancelPlan({
     const [confirming, setConfirming] = useState(false);
     return (
         <>
-            <Button variant="danger" disabled={pending} onClick={() => setConfirming(true)}>
+            <Button
+                variant="danger"
+                disabled={pending}
+                onClick={() => setConfirming(true)}
+            >
                 {label}
             </Button>
             {confirming && (

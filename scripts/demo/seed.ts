@@ -36,14 +36,18 @@ async function seedOrganization(tx: Writer) {
     await tx.insert(tables.organizations).values({
         id: organizationId,
         slug: "pcl-lab",
-        name: "PCL 社区 · 本机演示",
+        name: "PCL 社区（本机演示）",
         ...stamp(280),
     });
     for (const [index, [id, name, role, alias]] of members.entries()) {
         const joined = stamp(255 - 17 * index);
         const created = stamp(276 - 17 * index);
         await tx.insert(tables.user).values({
-            id, name, email: `${alias}@preview.invalid`, emailVerified: true, ...created,
+            id,
+            name,
+            email: `${alias}@preview.invalid`,
+            emailVerified: true,
+            ...created,
         });
         await tx.insert(tables.account).values({
             id: randomUUID(),
@@ -53,23 +57,21 @@ async function seedOrganization(tx: Writer) {
             ...created,
         });
         await tx.insert(tables.organizationMembers).values({
-            organizationId, userId: id, role,
-            disabledAt: id === "preview-fang"
-                ? daysAgo(10)
-                : null,
+            organizationId,
+            userId: id,
+            role,
+            disabledAt: id === "preview-fang" ? daysAgo(10) : null,
             ...joined,
         });
         if (id !== owner) {
-            await tx.insert(tables.auditLogs).values(
-                audit("organization.member_added", "user", id, joined.createdAt, { role }),
-            );
+            await tx
+                .insert(tables.auditLogs)
+                .values(audit("organization.member_added", "user", id, joined.createdAt, { role }));
         }
     }
-    await tx.insert(tables.accessRules).values(
-        accessRules.map((rule, i) => (
-            { ...rule, organizationId, ...stamp(93 - 8 * i) }
-        )),
-    );
+    await tx
+        .insert(tables.accessRules)
+        .values(accessRules.map((rule, i) => ({ ...rule, organizationId, ...stamp(93 - 8 * i) })));
 }
 
 async function seedProjects(tx: Writer) {
@@ -92,11 +94,15 @@ async function seedProjects(tx: Writer) {
             ...stamp(220),
         },
     ]);
-    await tx.insert(tables.auditLogs).values(
-        audit("project.created", "project", projectId, daysAgo(211), { slug: "pcl-ce" }),
-    );
+    await tx
+        .insert(tables.auditLogs)
+        .values(audit("project.created", "project", projectId, daysAgo(211), { slug: "pcl-ce" }));
     await tx.insert(tables.channels).values({
-        organizationId, projectId: toolkitId, slug: "stable", name: "稳定版", ...stamp(220),
+        organizationId,
+        projectId: toolkitId,
+        slug: "stable",
+        name: "稳定版",
+        ...stamp(220),
     });
     await tx.insert(tables.projectTargets).values({
         organizationId,
@@ -107,31 +113,32 @@ async function seedProjects(tx: Writer) {
         label: "Windows x64 便携版",
         createdAt: daysAgo(212),
     });
-    const rows: tables.ProjectTarget[] = targets.map((
-        [platform, arch, packageFormat, label],
-        i,
-    ) => (
-        {
+    const rows: tables.ProjectTarget[] = targets.map(
+        ([platform, arch, packageFormat, label], i) => ({
             ...tenant,
             id: randomUUID(),
             platform,
             arch,
             packageFormat,
             label,
-            delivery: packageFormat === "deb" || packageFormat === "rpm"
-                ? "package_repo"
-                : "direct",
+            delivery:
+                packageFormat === "deb" || packageFormat === "rpm" ? "package_repo" : "direct",
             createdAt: daysAgo(179 - i),
-        }
-    ));
+        }),
+    );
     await tx.insert(tables.projectTargets).values(rows);
     return rows;
 }
 
 async function seedAnnouncements(tx: Writer) {
     const createdBy = "preview-zhou";
-    for (const { daysAgo: age, startsInHours, endsInHours, translations, ...item } of
-        announcements) {
+    for (const {
+        daysAgo: age,
+        startsInHours,
+        endsInHours,
+        translations,
+        ...item
+    } of announcements) {
         const id = randomUUID();
         const dates = stamp(age);
         const draft = item.state === "draft";
@@ -141,40 +148,35 @@ async function seedAnnouncements(tx: Writer) {
             ...dates,
             id,
             createdBy,
-            publishedAt: draft
-                ? null
-                : dates.createdAt,
-            startsAt: startsInHours === undefined
-                ? null
-                : hoursAgo(-startsInHours),
-            endsAt: endsInHours === undefined
-                ? null
-                : hoursAgo(-endsInHours),
+            publishedAt: draft ? null : dates.createdAt,
+            startsAt: startsInHours === undefined ? null : hoursAgo(-startsInHours),
+            endsAt: endsInHours === undefined ? null : hoursAgo(-endsInHours),
         });
         await tx.insert(tables.announcementTranslations).values(
-            Object.entries(translations)
-                .map(([locale, [title, bodyMarkdown]]) => (
-                    {
-                        announcementId: id,
-                        locale,
-                        title,
-                        bodyMarkdown,
-                        sourceVersion: 1,
-                        reviewedAt: draft && locale !== "zh-CN"
-                            ? null
-                            : dates.createdAt,
-                        createdBy,
-                        ...dates,
-                    }
-                )),
+            Object.entries(translations).map(([locale, [title, bodyMarkdown]]) => ({
+                announcementId: id,
+                locale,
+                title,
+                bodyMarkdown,
+                sourceVersion: 1,
+                reviewedAt: draft && locale !== "zh-CN" ? null : dates.createdAt,
+                createdBy,
+                ...dates,
+            })),
         );
-        const action = draft
-            ? "created"
-            : item.state;
-        await tx.insert(tables.auditLogs).values(audit(
-            `announcement.${action}`, "announcement", id, dates.updatedAt,
-            { title: translations["zh-CN"][0] }, createdBy,
-        ));
+        const action = draft ? "created" : item.state;
+        await tx
+            .insert(tables.auditLogs)
+            .values(
+                audit(
+                    `announcement.${action}`,
+                    "announcement",
+                    id,
+                    dates.updatedAt,
+                    { title: translations["zh-CN"][0] },
+                    createdBy,
+                ),
+            );
     }
 }
 
@@ -183,7 +185,8 @@ async function seedServices(tx: Writer) {
         const serviceId = randomUUID();
         const dates = stamp(82 - 5 * index);
         const { name, slug } = service;
-        await tx.insert(tables.lobbyServices)
+        await tx
+            .insert(tables.lobbyServices)
             .values({ ...tenant, id: serviceId, ...service, ...dates });
         await tx.insert(tables.serviceCredentials).values({
             ...tenant,
@@ -205,10 +208,18 @@ async function seedServices(tx: Writer) {
                 lastUsedAt: daysAgo(30),
             });
         }
-        await tx.insert(tables.auditLogs).values(audit(
-            "lobby.service_created", "lobby_service", serviceId, dates.createdAt,
-            { name, slug }, "preview-wei",
-        ));
+        await tx
+            .insert(tables.auditLogs)
+            .values(
+                audit(
+                    "lobby.service_created",
+                    "lobby_service",
+                    serviceId,
+                    dates.createdAt,
+                    { name, slug },
+                    "preview-wei",
+                ),
+            );
     }
 }
 
@@ -229,9 +240,7 @@ async function seedSigningKeys(tx: Writer) {
         await tx.insert(tables.signingKeys).values({
             ...tenant,
             usage: "sparkle_feed",
-            scheme: key.algorithm === "ml-dsa-87"
-                ? "ml-dsa-87"
-                : "rsa-4096",
+            scheme: key.algorithm === "ml-dsa-87" ? "ml-dsa-87" : "rsa-4096",
             keyId: key.keyid,
             publicKeyDer: key.spkiBase64,
             fingerprint: key.keyid,
@@ -246,35 +255,24 @@ async function seedSigningKeys(tx: Writer) {
         rpm_repo: sha256("preview-rpm_repo1").slice(0, 40),
         rpm_package: sha256("preview-rpm_package2").slice(0, 40),
     };
-    for (const [index, usage] of
-        (
-            ["apt_repo", "rpm_repo", "rpm_package", "apt_repo"] as const
-        ).entries()) {
+    for (const [index, usage] of (
+        ["apt_repo", "rpm_repo", "rpm_package", "apt_repo"] as const
+    ).entries()) {
         const retired = index === 3;
-        const keyId = retired
-            ? sha256("preview-apt_repo3").slice(0, 40)
-            : repoKeys[usage];
+        const keyId = retired ? sha256("preview-apt_repo3").slice(0, 40) : repoKeys[usage];
         await tx.insert(tables.signingKeys).values({
             ...tenant,
             usage,
             scheme: "openpgp-rsa4096",
             keyId,
             publicKeyDer: "",
-            publicKeyArmor: "本机预览 · 演示指纹，仅供查看",
+            publicKeyArmor: "本机预览使用的演示指纹，仅供查看",
             fingerprint: keyId,
-            state: retired
-                ? "retired"
-                : "active",
-            validFrom: daysAgo(retired
-                ? 188
-                : 106),
-            validTo: daysAgo(retired
-                ? 96
-                : -259),
+            state: retired ? "retired" : "active",
+            validFrom: daysAgo(retired ? 188 : 106),
+            validTo: daysAgo(retired ? 96 : -259),
             createdBy: owner,
-            ...stamp(retired
-                ? 188
-                : 106),
+            ...stamp(retired ? 188 : 106),
         });
     }
     return { keys, repoKeys };
@@ -294,13 +292,15 @@ async function seedChannels(tx: Writer, keys: SigningKey[], direct: tables.Proje
         baseline,
     };
     await tx.insert(tables.buildProfiles).values({ projectId, profile });
-    await tx.insert(tables.auditLogs)
-        .values(audit("automation.import", "project", projectId, daysAgo(166), {
+    await tx.insert(tables.auditLogs).values(
+        audit("automation.import", "project", projectId, daysAgo(166), {
             repositoryId: source.repositoryId,
             commit: profile.commit,
-        }));
-    const approvalKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey
-        .export({ format: "der", type: "spki" }).toString("base64");
+        }),
+    );
+    const approvalKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+        .publicKey.export({ format: "der", type: "spki" })
+        .toString("base64");
     const channels = {
         stable: { id: randomUUID(), slug: "stable", name: "稳定版", revision: 29 },
         beta: { id: randomUUID(), slug: "beta", name: "测试版", revision: 46 },
@@ -309,13 +309,13 @@ async function seedChannels(tx: Writer, keys: SigningKey[], direct: tables.Proje
     };
     for (const channel of Object.values(channels)) {
         const { id, slug, name, revision } = channel;
-        const dates = stamp(slug === "canary"
-            ? 3
-            : 168);
+        const dates = stamp(slug === "canary" ? 3 : 168);
         await tx.insert(tables.channels).values({ ...tenant, ...channel, ...dates });
-        await tx.insert(tables.auditLogs).values(
-            audit("project.channel_created", "channel", id, dates.createdAt, { slug, name }),
-        );
+        await tx
+            .insert(tables.auditLogs)
+            .values(
+                audit("project.channel_created", "channel", id, dates.createdAt, { slug, name }),
+            );
         if (slug === "canary") {
             continue;
         }
@@ -328,45 +328,38 @@ async function seedChannels(tx: Writer, keys: SigningKey[], direct: tables.Proje
             policyVersion: 1,
             lifetimeHours: 168,
             renewHours: 24,
-            retention: nightly
-                ? 10
-                : 24,
+            retention: nightly ? 10 : 24,
             keys,
             approvalKeys: [approvalKey],
             signerTokenHashes: [sha256(randomUUID()), sha256(randomUUID())],
-            repositories: nightly
-                ? []
-                : profile.repositories,
+            repositories: nightly ? [] : profile.repositories,
             sparkle: !nightly,
             mirrors: true,
             github: null,
             enabled: true,
-            versionRule: nightly
-                ? "custom"
-                : slug === "beta"
-                    ? "beta"
-                    : "semver",
+            versionRule: nightly ? "custom" : slug === "beta" ? "beta" : "semver",
             schedule: nightly
                 ? {
-                    cron: "0 2 * * *",
-                    timezone: "Asia/Shanghai",
-                    suffix: "nightly", ...versionPointers,
-                }
+                      cron: "0 2 * * *",
+                      timezone: "Asia/Shanghai",
+                      suffix: "nightly",
+                      ...versionPointers,
+                  }
                 : null,
         });
         await tx.insert(tables.automationChannels).values({
             channelId: id,
             settings,
             sequence: revision,
-            nextCheck: nightly
-                ? hoursAgo(-7)
-                : null,
+            nextCheck: nightly ? hoursAgo(-7) : null,
             paused: slug === "beta",
             updatedAt: daysAgo(5),
         });
-        await tx.insert(tables.auditLogs).values(
-            audit("automation.configure", "channel", id, daysAgo(156), { slug, enabled: true }),
-        );
+        await tx
+            .insert(tables.auditLogs)
+            .values(
+                audit("automation.configure", "channel", id, daysAgo(156), { slug, enabled: true }),
+            );
     }
     for (const { channel, version, translations, hoursAgo: age } of drafts) {
         await tx.insert(tables.releaseDrafts).values({
@@ -374,6 +367,7 @@ async function seedChannels(tx: Writer, keys: SigningKey[], direct: tables.Proje
             channelId: channels[channel].id,
             version,
             translations,
+            createdAt: hoursAgo(age),
             updatedAt: hoursAgo(age),
         });
     }
@@ -405,37 +399,34 @@ async function seedDestinations(tx: Writer) {
             ...stamp(89),
         });
         await tx.insert(tables.auditLogs).values(
-            audit(
-                "repo.config_updated",
-                "project",
-                projectId,
-                daysAgo(89),
-                { format, enabled: true },
-            ),
+            audit("repo.config_updated", "project", projectId, daysAgo(89), {
+                format,
+                enabled: true,
+            }),
         );
     }
-    const rows = await tx.insert(tables.storageMirrors).values(
-        mirrors.map(({ slug, ...mirror }, i) => (
-            {
+    const rows = await tx
+        .insert(tables.storageMirrors)
+        .values(
+            mirrors.map(({ slug, ...mirror }, i) => ({
                 ...tenant,
                 ...mirror,
-                kind: slug === "de"
-                    ? "ftp" as const
-                    : "http" as const,
-                endpoint: slug === "de"
-                    ? "sftp://de.preview.invalid/files"
-                    : null,
+                kind: slug === "de" ? ("ftp" as const) : ("http" as const),
+                endpoint: slug === "de" ? "sftp://de.preview.invalid/files" : null,
                 publicBaseUrl: `https://${slug}.preview.invalid/download`,
-                priority: (
-                              i + 1
-                          ) * 10,
+                priority: (i + 1) * 10,
                 ...stamp(91 - 13 * i),
-            }
-        )),
-    ).returning();
-    await tx.insert(tables.auditLogs).values(rows.map(({ id, createdAt, name, groupName }) =>
-        audit("storage_mirror.created", "storage_mirror", id, createdAt, { name, groupName }),
-    ));
+            })),
+        )
+        .returning();
+    await tx.insert(tables.auditLogs).values(
+        rows.map(({ id, createdAt, name, groupName }) =>
+            audit("storage_mirror.created", "storage_mirror", id, createdAt, {
+                name,
+                groupName,
+            }),
+        ),
+    );
     return rows.filter((mirror) => mirror.enabled);
 }
 
@@ -454,18 +445,24 @@ export async function seed() {
         const direct = targets.filter((target) => target.delivery === "direct");
         const channels = await seedChannels(tx, keys, direct);
         const mirrors = await seedDestinations(tx);
-        const assets = await seedReleases(
-            tx,
-            { targets, direct, channels, keys, repoKeys, mirrors },
-        );
+        const assets = await seedReleases(tx, {
+            targets,
+            direct,
+            channels,
+            keys,
+            repoKeys,
+            mirrors,
+        });
         await writeFile("/demo/assets.json.tmp", JSON.stringify(assets));
         await rename("/demo/assets.json.tmp", "/demo/assets.json");
     });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    seed().finally(closeDatabase).catch((error) => {
-        console.error(error.cause?.message ?? error.message);
-        process.exitCode = 1;
-    });
+    seed()
+        .finally(closeDatabase)
+        .catch((error) => {
+            console.error(error.cause?.message ?? error.message);
+            process.exitCode = 1;
+        });
 }

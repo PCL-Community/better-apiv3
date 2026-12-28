@@ -29,7 +29,7 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
         {
             id: "role",
             header: t("colRole"),
-            renderCell: (organization) => <RoleBadge role={organization.role}/>,
+            renderCell: (organization) => <RoleBadge role={organization.role} />,
         },
         {
             id: "policyVersion",
@@ -40,7 +40,10 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
             id: "updatedAt",
             header: t("colUpdatedAt"),
             renderCell: (organization) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {formatDateTime(organization.updatedAt, locale)}
                 </Text>
             ),
@@ -63,21 +66,27 @@ export function OrganizationTable({ organizations }: { organizations: Organizati
                     <Text weight="semibold">{t("accessibleOrgs")}</Text>
                     <div className="mobile-card-list">
                         {organizations.map((organization) => (
-                            <div key={organization.id} className="mobile-card-row">
+                            <div
+                                key={organization.id}
+                                className="mobile-card-row"
+                            >
                                 <Link
                                     href={`/admin/organizations/${organization.id}`}
                                     style={{ fontWeight: 600 }}
                                 >
                                     {organization.name}
                                 </Link>
-                                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
-                                    {organization.slug} · {t(
-                                    "policyVersionValue",
-                                    { version: organization.policyVersion },
-                                )}
+                                <Text
+                                    size="small"
+                                    style={{ color: "var(--fgColor-muted)" }}
+                                >
+                                    <code>{organization.slug}</code>{" "}
+                                    {t("policyVersionValue", {
+                                        version: organization.policyVersion,
+                                    })}
                                 </Text>
                                 <div>
-                                    <RoleBadge role={organization.role}/>
+                                    <RoleBadge role={organization.role} />
                                 </div>
                             </div>
                         ))}

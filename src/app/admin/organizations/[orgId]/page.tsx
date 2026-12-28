@@ -19,13 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
     return { title: t("overviewTitle") };
 }
 
-export default async function OrganizationPage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string }>;
-    },
-) {
+export default async function OrganizationPage({ params }: { params: Promise<{ orgId: string }> }) {
     const { orgId } = await params;
     const [session, t, tNav] = await Promise.all([
         requireServerSession(),
@@ -59,7 +53,7 @@ export default async function OrganizationPage(
                     <code className="gh-code">{organization.slug}</code>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                         <span>{t("currentRole")}</span>
-                        <RoleBadge role={organization.role}/>
+                        <RoleBadge role={organization.role} />
                     </span>
                     <span>{t("policyVersionValue", { version: organization.policyVersion })}</span>
                 </div>
@@ -88,52 +82,51 @@ export default async function OrganizationPage(
                 <section className="gh-box">
                     <div className="gh-box-header">
                         <span className="gh-box-title">
-                            <ProjectIcon size={16}/>
+                            <ProjectIcon size={16} />
                             <span>{t("recentProjects")}</span>
                             <CounterLabel>{projects.length}</CounterLabel>
                         </span>
-                        <Link href={`/admin/organizations/${orgId}/projects`}
-                              style={{ fontSize: 12 }}>
+                        <Link
+                            href={`/admin/organizations/${orgId}/projects`}
+                            style={{ fontSize: 12 }}
+                        >
                             {t("viewAll")}
                         </Link>
                     </div>
-                    {projects.length === 0
-                        ? (
-                            <EmptyState
-                                variant="plain"
-                                title={t("noProjectsTitle")}
-                                description={t("noProjectsDesc")}
-                            />
-                        )
-                        : (
-                            <div className="gh-box-list">
-                                {projects.slice(0, 5).map((project) => (
-                                    <div
-                                        key={project.id}
-                                        className="gh-box-row gh-box-row-interactive"
-                                    >
-                                        <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
-                                            <Link
-                                                href={`/admin/organizations/${orgId}/projects/${project.id}`}
-                                                style={{ fontWeight: 600 }}
-                                            >
-                                                {project.name}
-                                            </Link>
-                                            <div className="gh-meta-strip">
-                                                <code className="gh-code">{project.slug}</code>
-                                                <span>
-                                                    {t(
-                                                        "localeCount",
-                                                        { count: project.supportedLocales.length },
-                                                    )}
-                                                </span>
-                                            </div>
+                    {projects.length === 0 ? (
+                        <EmptyState
+                            variant="plain"
+                            title={t("noProjectsTitle")}
+                            description={t("noProjectsDesc")}
+                        />
+                    ) : (
+                        <div className="gh-box-list">
+                            {projects.slice(0, 5).map((project) => (
+                                <div
+                                    key={project.id}
+                                    className="gh-box-row gh-box-row-interactive"
+                                >
+                                    <div className="gh-row-content">
+                                        <Link
+                                            href={`/admin/organizations/${orgId}/projects/${project.id}`}
+                                            style={{ fontWeight: 600 }}
+                                        >
+                                            {project.name}
+                                        </Link>
+                                        <div className="gh-meta-strip">
+                                            <code className="gh-code">{project.slug}</code>
+                                            <span>
+                                                {t("localeCount", {
+                                                    count: project.supportedLocales.length,
+                                                })}
+                                            </span>
                                         </div>
-                                        <Label variant="secondary">{project.defaultLocale}</Label>
                                     </div>
-                                ))}
-                            </div>
-                        )}
+                                    <Label variant="secondary">{project.defaultLocale}</Label>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </section>
             </div>
         </AdminPage>

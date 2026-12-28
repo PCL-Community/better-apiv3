@@ -20,9 +20,7 @@ export async function resolveUiLocale(): Promise<UiLocale> {
 
 export default getRequestConfig(async () => {
     const locale = await resolveUiLocale();
-    const messages = (
-        await import(`../../messages/${locale}.json`)
-    ).default;
+    const messages = (await import(`../../messages/${locale}.json`)).default;
 
     return {
         locale,

@@ -20,23 +20,20 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function AnnouncementPage(
-    {
+export default async function AnnouncementPage({
+    params,
+    searchParams,
+}: {
+    params: Promise<{ orgId: string; projectId: string; announcementId: string }>;
+    searchParams: Promise<{ locale?: string }>;
+}) {
+    const [{ orgId, projectId, announcementId }, session, t, tOrgs, tProjects] = await Promise.all([
         params,
-        searchParams,
-    }: {
-        params: Promise<{ orgId: string; projectId: string; announcementId: string }>;
-        searchParams: Promise<{ locale?: string }>;
-    },
-) {
-    const [{ orgId, projectId, announcementId }, session, t, tOrgs, tProjects] =
-        await Promise.all([
-            params,
-            requireServerSession(),
-            getTranslations("Announcements"),
-            getTranslations("Orgs"),
-            getTranslations("Projects"),
-        ]);
+        requireServerSession(),
+        getTranslations("Announcements"),
+        getTranslations("Orgs"),
+        getTranslations("Projects"),
+    ]);
 
     let organization;
     let role;
@@ -89,9 +86,11 @@ export default async function AnnouncementPage(
         >
             <AnnouncementEditor
                 key={locale}
-                initialLocale={locale && project.supportedLocales.includes(locale)
-                    ? locale
-                    : project.defaultLocale}
+                initialLocale={
+                    locale && project.supportedLocales.includes(locale)
+                        ? locale
+                        : project.defaultLocale
+                }
                 organizationId={orgId}
                 projectId={projectId}
                 defaultLocale={project.defaultLocale}

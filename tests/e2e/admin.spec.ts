@@ -23,7 +23,9 @@ test("creates and publishes an announcement", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "公告" }).first()).toBeVisible();
     await page.getByRole("button", { name: "新建公告" }).click();
     await expect(page).toHaveURL(
-        new RegExp(`/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/[0-9a-f-]+$`),
+        new RegExp(
+            `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}/announcements/[0-9a-f-]+$`,
+        ),
     );
 
     await page.getByLabel("标题").fill("E2E Announcement");
@@ -34,14 +36,17 @@ test("creates and publishes an announcement", async ({ page }) => {
     await page.getByRole("button", { name: "发布", exact: true }).first().click();
     await page.getByRole("alertdialog").getByRole("button", { name: "发布", exact: true }).click();
     await expect(page.getByText("公告已发布")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("已发布", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("标题")).toHaveValue("E2E Announcement");
 });
 
 test("opens the imported build targets from the repository settings", async ({ page }) => {
     const base = `/admin/organizations/${ORG_ID}/projects/${PROJECT_ID}`;
-    await page.goto(base + "/settings/repository");
+    await page.goto(`${base}/settings/repository`);
     await expect(page.getByText("example/app", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "查看目标" }).click();
-    await expect(page).toHaveURL(base + "/targets");
+    await expect(page).toHaveURL(`${base}/targets`);
     await expect(page.getByRole("heading", { name: "构建目标" })).toBeVisible();
     await expect(page.getByText("portable", { exact: true })).toBeVisible();
 });

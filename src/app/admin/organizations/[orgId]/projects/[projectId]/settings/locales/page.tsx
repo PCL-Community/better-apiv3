@@ -5,12 +5,15 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata() {
     return {
-        title: (
-            await getTranslations("Nav")
-        )("locales"),
+        title: (await getTranslations("Nav"))("locales"),
     };
 }
 
 export default function Page(props: { params: Promise<{ orgId: string; projectId: string }> }) {
-    return <ProjectSettingsPage {...props} page="locales"/>;
+    return (
+        <ProjectSettingsPage
+            {...props}
+            page="locales"
+        />
+    );
 }

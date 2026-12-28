@@ -3,6 +3,7 @@
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { CreateAnnouncementButton } from "@/components/admin/create-announcement-button";
 import { ListToolbar } from "@/components/admin/list-toolbar";
+import { useListFilters } from "@/components/admin/use-list-filters";
 import { formatDateTime } from "@/lib/format";
 import type { AnnouncementDto } from "@/modules/announcements/schemas";
 import { SearchIcon } from "@primer/octicons-react";
@@ -11,26 +12,31 @@ import type { Column } from "@primer/react/experimental";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
-export function AnnouncementManager(
-    {
-        organizationId,
-        projectId,
-        defaultLocale,
-        supportedLocaleCount,
-        announcements,
-        canManage,
-    }: {
-        organizationId: string;
-        projectId: string;
-        defaultLocale: string;
-        supportedLocaleCount: number;
-        announcements: AnnouncementDto[];
-        canManage: boolean;
-    },
-) {
+export function AnnouncementManager({
+    organizationId,
+    projectId,
+    defaultLocale,
+    supportedLocaleCount,
+    announcements,
+    canManage,
+}: {
+    organizationId: string;
+    projectId: string;
+    defaultLocale: string;
+    supportedLocaleCount: number;
+    announcements: AnnouncementDto[];
+    canManage: boolean;
+}) {
     const t = useTranslations("Announcements");
     const locale = useLocale();
-    const [state, setState] = useState<"all" | "draft" | "published" | "archived">("all");
+    const { params, changeFilters } = useListFilters();
+    const state =
+        (["draft", "published", "archived"] as const).find((value) => params.get("state") === value)
+        ?? "all";
+    const setState = (value: typeof state) =>
+        changeFilters({
+            state: value === "all" ? "" : value,
+        });
     const [query, setQuery] = useState("");
 
     const stateLabels: Record<string, string> = {
@@ -65,12 +71,12 @@ export function AnnouncementManager(
                     <Link
                         href={`/admin/organizations/${organizationId}/projects/${projectId}/announcements/${announcement.id}`}
                     >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              {title ?? t("missingDefaultContent")}
-                {!title
-                    ? <Label variant="attention">{t("missingDefaultBadge")}</Label>
-                    : null}
-            </span>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            {title ?? t("missingDefaultContent")}
+                            {!title ? (
+                                <Label variant="attention">{t("missingDefaultBadge")}</Label>
+                            ) : null}
+                        </span>
                     </Link>
                 );
             },
@@ -84,8 +90,8 @@ export function AnnouncementManager(
                         announcement.state === "published"
                             ? "success"
                             : announcement.state === "archived"
-                                ? "secondary"
-                                : "attention"
+                              ? "secondary"
+                              : "attention"
                     }
                 >
                     {stateLabels[announcement.state] ?? announcement.state}
@@ -104,17 +110,16 @@ export function AnnouncementManager(
         {
             id: "pinned",
             header: t("colPinned"),
-            renderCell: (announcement) => (
-                announcement.pinned
-                    ? t("yes")
-                    : t("no")
-            ),
+            renderCell: (announcement) => (announcement.pinned ? t("yes") : t("no")),
         },
         {
             id: "updatedAt",
             header: t("colUpdatedAt"),
             renderCell: (announcement) => (
-                <Text size="small" style={{ color: "var(--fgColor-muted)" }}>
+                <Text
+                    size="small"
+                    style={{ color: "var(--fgColor-muted)" }}
+                >
                     {formatDateTime(announcement.updatedAt, locale)}
                 </Text>
             ),
@@ -127,12 +132,16 @@ export function AnnouncementManager(
                 filters={
                     <>
                         <SegmentedControl aria-label={t("stateFilterAriaLabel")}>
-                            <SegmentedControl.Button selected={state === "all"}
-                                                     onClick={() => setState("all")}>
+                            <SegmentedControl.Button
+                                selected={state === "all"}
+                                onClick={() => setState("all")}
+                            >
                                 {t("stateAll")}
                             </SegmentedControl.Button>
-                            <SegmentedControl.Button selected={state === "draft"}
-                                                     onClick={() => setState("draft")}>
+                            <SegmentedControl.Button
+                                selected={state === "draft"}
+                                onClick={() => setState("draft")}
+                            >
                                 {t("stateDraft")}
                             </SegmentedControl.Button>
                             <SegmentedControl.Button
@@ -160,12 +169,12 @@ export function AnnouncementManager(
                     </>
                 }
                 action={
-                    canManage
-                        ? (
-                            <CreateAnnouncementButton organizationId={organizationId}
-                                                      projectId={projectId}/>
-                        )
-                        : null
+                    canManage ? (
+                        <CreateAnnouncementButton
+                            organizationId={organizationId}
+                            projectId={projectId}
+                        />
+                    ) : null
                 }
             />
 
@@ -173,13 +182,9 @@ export function AnnouncementManager(
                 ariaLabel={t("listAriaLabel")}
                 data={filtered}
                 columns={columns}
-                emptyTitle={announcements.length === 0
-                    ? t("emptyTitle")
-                    : t("emptyFilteredTitle")}
+                emptyTitle={announcements.length === 0 ? t("emptyTitle") : t("emptyFilteredTitle")}
                 emptyDescription={
-                    announcements.length === 0
-                        ? t("emptyDesc")
-                        : t("emptyFilteredDesc")
+                    announcements.length === 0 ? t("emptyDesc") : t("emptyFilteredDesc")
                 }
             />
         </div>

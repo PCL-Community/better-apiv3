@@ -22,24 +22,16 @@ export function formatDateTime(
     if (!value) {
         return "—";
     }
-    const date = value instanceof Date
-        ? value
-        : new Date(value);
-    return Number.isNaN(date.getTime())
-        ? "—"
-        : getDateTimeFormatter(locale).format(date);
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : getDateTimeFormatter(locale).format(date);
 }
 
 export function formatBytes(value: number): string {
     if (value >= 1024 * 1024 * 1024) {
-        return `${(
-            value / 1024 / 1024 / 1024
-        ).toFixed(2)} GiB`;
+        return `${(value / 1024 / 1024 / 1024).toFixed(2)} GiB`;
     }
     if (value >= 1024 * 1024) {
-        return `${(
-            value / 1024 / 1024
-        ).toFixed(1)} MiB`;
+        return `${(value / 1024 / 1024).toFixed(1)} MiB`;
     }
     return `${Math.ceil(value / 1024)} KiB`;
 }

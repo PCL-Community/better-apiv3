@@ -3,27 +3,23 @@
 import { Checkbox } from "@primer/react";
 import React from "react";
 
-export function DialogOptionRow(
-    {
-        title,
-        description,
-        checked,
-        disabled = false,
-        onChange,
-    }: {
-        title: string;
-        description: string;
-        checked: boolean;
-        disabled?: boolean;
-        onChange: (checked: boolean) => void;
-    },
-) {
+export function DialogOptionRow({
+    title,
+    description,
+    checked,
+    disabled = false,
+    onChange,
+}: {
+    title: string;
+    description: string;
+    checked: boolean;
+    disabled?: boolean;
+    onChange: (checked: boolean) => void;
+}) {
     return (
         <label
             className="gh-dialog-option-row"
-            data-disabled={disabled
-                ? "true"
-                : undefined}
+            data-disabled={disabled ? "true" : undefined}
         >
             <span className="gh-dialog-option-copy">
                 <span className="gh-dialog-option-title">{title}</span>

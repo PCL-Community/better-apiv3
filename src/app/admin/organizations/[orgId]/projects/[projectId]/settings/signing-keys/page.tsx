@@ -25,13 +25,11 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function SigningKeysPage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string; projectId: string }>;
-    },
-) {
+export default async function SigningKeysPage({
+    params,
+}: {
+    params: Promise<{ orgId: string; projectId: string }>;
+}) {
     const { orgId, projectId } = await params;
     const [session, t, tSettings, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -61,9 +59,11 @@ export default async function SigningKeysPage(
         notFound();
     }
     const [channels, delegation, policies] = await Promise.all([
-        channelSettings(projectId), delegationInfo(projectId), projectPolicies(getDb(), projectId),
+        channelSettings(projectId),
+        delegationInfo(projectId),
+        projectPolicies(getDb(), projectId),
     ]);
-    const path = "/admin/organizations/" + orgId + "/projects/" + projectId;
+    const path = `/admin/organizations/${orgId}/projects/${projectId}`;
     return (
         <ProjectPage
             organizationId={orgId}
@@ -90,44 +90,51 @@ export default async function SigningKeysPage(
                         <h2 className="gh-section-title">{t("updates")}</h2>
                     </header>
                     <p className="gh-muted">{t("channelHint")}</p>
-                    {role === "owner" && policies.length > 0 &&
-                     <ChannelTrust orgId={orgId} projectId={projectId} project={project.slug}
-                                   policies={policies} delegation={delegation}/>}
+                    {role === "owner" && policies.length > 0 && (
+                        <ChannelTrust
+                            orgId={orgId}
+                            projectId={projectId}
+                            project={project.slug}
+                            policies={policies}
+                            delegation={delegation}
+                        />
+                    )}
 
                     <div className="gh-box gh-box-list">
-                        {channels.map(channel => (
-                            <div className="gh-box-row gh-list-row" key={channel.channelId}>
+                        {channels.map((channel) => (
+                            <div
+                                className="gh-box-row gh-list-row"
+                                key={channel.channelId}
+                            >
                                 <div className="gh-row-content">
                                     <strong>{channel.name}</strong>
-                                    {channel.settings
-                                        ? (
-                                            <span className="gh-muted">
-                                            {t("policy",
-                                                {
-                                                    epoch: channel.settings.epoch,
-                                                    policy: channel.settings.policyVersion,
-                                                },
-                                            )}
+                                    {channel.settings ? (
+                                        <span className="gh-muted">
+                                            {t("policy", {
+                                                epoch: channel.settings.epoch,
+                                                policy: channel.settings.policyVersion,
+                                            })}
                                         </span>
-                                        )
-                                        : <span className="gh-muted">{t("unconfigured")}</span>}
+                                    ) : (
+                                        <span className="gh-muted">{t("unconfigured")}</span>
+                                    )}
                                 </div>
                                 <div className="gh-row-actions">
-                                    {channel.settings && <Label variant={channel.settings.enabled
-                                        ? "success"
-                                        : "secondary"}>
-                                        {t(channel.settings.enabled
-                                            ? "enabled"
-                                            : "disabled")}
-                                    </Label>}
-                                    <Link href={path + "/channels/" + channel.channelId + (
-                                        role === "owner"
-                                            ? "?tab=settings#signing"
-                                            : ""
-                                    )}>
-                                        {t(role === "owner"
-                                            ? "configure"
-                                            : "view")}
+                                    {channel.settings && (
+                                        <Label
+                                            variant={
+                                                channel.settings.enabled ? "success" : "secondary"
+                                            }
+                                        >
+                                            {t(channel.settings.enabled ? "enabled" : "disabled")}
+                                        </Label>
+                                    )}
+                                    <Link
+                                        href={`${path}/channels/${channel.channelId}${
+                                            role === "owner" ? "?tab=settings#signing" : ""
+                                        }`}
+                                    >
+                                        {t(role === "owner" ? "configure" : "view")}
                                     </Link>
                                 </div>
                             </div>
@@ -138,8 +145,12 @@ export default async function SigningKeysPage(
                     <header className="gh-section-header">
                         <h2 className="gh-section-title">{t("distribution")}</h2>
                     </header>
-                    <SigningKeysManager organizationId={orgId} projectId={projectId}
-                                        initialKeys={keys} canManage={role === "owner"}/>
+                    <SigningKeysManager
+                        organizationId={orgId}
+                        projectId={projectId}
+                        initialKeys={keys}
+                        canManage={role === "owner"}
+                    />
                 </section>
             </div>
         </ProjectPage>

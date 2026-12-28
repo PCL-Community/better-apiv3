@@ -36,15 +36,15 @@ type Saved = Pick<
 >;
 
 export function PublishForm({
-                                access,
-                                channels,
-                                initialChannel,
-                                filters,
-                                targets,
-                                locales,
-                                defaultLocale,
-                                draft: initialDraft,
-                            }: {
+    access,
+    channels,
+    initialChannel,
+    filters,
+    targets,
+    locales,
+    defaultLocale,
+    draft: initialDraft,
+}: {
     access: NonNullable<PublicationAccess>;
     channels: Channel[];
     initialChannel: string | undefined;
@@ -71,21 +71,22 @@ export function PublishForm({
     const [draft, setDraft] = useState(initialDraft);
     const [initialId] = useState(
         () =>
-            draft?.channelId ??
-            channels.find(c => c.channelId === initialChannel && !c.settings?.schedule)?.channelId
-            ??
-            available.find((c) => !c.busy)?.channelId ??
-            available[0]?.channelId ??
-            channels.find((c) => !c.settings?.schedule)?.channelId ??
-            "",
+            draft?.channelId
+            ?? channels.find((c) => c.channelId === initialChannel && !c.settings?.schedule)
+                ?.channelId
+            ?? available.find((c) => !c.busy)?.channelId
+            ?? available[0]?.channelId
+            ?? channels.find((c) => !c.settings?.schedule)?.channelId
+            ?? "",
     );
     const [id, setId] = useState(initialId);
     const channel = channels.find((c) => c.channelId === id);
     const settings = channel?.settings;
     const enabled = !!settings?.enabled && !settings.schedule;
     const [version, setVersion] = useState(draft?.version ?? "");
-    const [translations, setTranslations] = useState<Record<string, string>>(draft?.translations
-                                                                             ?? {});
+    const [translations, setTranslations] = useState<Record<string, string>>(
+        draft?.translations ?? {},
+    );
     const [language, setLanguage] = useState(defaultLocale);
     const [preview, setPreview] = useState(false);
     const [confirm, setConfirm] = useState(false);
@@ -96,24 +97,14 @@ export function PublishForm({
     const [navigating, startNavigation] = useTransition();
     const pending = !!submitting || navigating;
     const dirty =
-        id !== (
-               draft?.channelId ?? initialId
-           ) ||
-        version !== (
-            draft?.version ?? ""
-        ) ||
-        locales.some((l) => (
-                                translations[l] ?? ""
-                            ) !== (
-                                draft?.translations[l] ?? ""
-                            ));
+        id !== (draft?.channelId ?? initialId)
+        || version !== (draft?.version ?? "")
+        || locales.some((l) => (translations[l] ?? "") !== (draft?.translations[l] ?? ""));
     const [error, setError] = useState("");
     const [conflict, setConflict] = useState(false);
     const [invalid, setInvalid] = useState(false);
     const key = id + "-" + channel?.revision + "-" + refresh;
-    const commit = source?.key === key
-        ? source.commit
-        : undefined;
+    const commit = source?.key === key ? source.commit : undefined;
     const authorized = !!device && settings?.approvalKeys.includes(device);
     const open = !!tools.dialog;
     const busy = !!channel?.busy;
@@ -177,20 +168,14 @@ export function PublishForm({
     for (const target of targets.filter((t) => settings?.targetIds.includes(t.id))) {
         const label = { windows: "Windows", linux: "Linux", macos: "macOS" }[target.platform];
         platforms.set(label, [
-            ...(
-                platforms.get(label) ?? []
-            ),
-            target.arch === "arm64"
-                ? "ARM64"
-                : target.arch,
+            ...(platforms.get(label) ?? []),
+            target.arch === "arm64" ? "ARM64" : target.arch,
         ]);
     }
     const destinations = [
         t("direct"),
         settings?.github && "GitHub Releases",
-        ...(
-            settings?.repositories?.map((r) => r.toUpperCase()) ?? []
-        ),
+        ...(settings?.repositories?.map((r) => r.toUpperCase()) ?? []),
         settings?.sparkle && "Sparkle",
         settings?.mirrors && t("mirrors"),
     ].filter(Boolean);
@@ -198,11 +183,9 @@ export function PublishForm({
     const valid = beta
         ? /^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)$/
         : settings?.versionRule === "semver"
-            ? /^\d+\.\d+\.\d+$/
-            : /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/;
-    const example = beta
-        ? "2.15.2-beta.1"
-        : "2.15.2";
+          ? /^\d+\.\d+\.\d+$/
+          : /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/;
+    const example = beta ? "2.15.2-beta.1" : "2.15.2";
     const canPublish = !conflict && enabled && authorized && !busy && !!commit;
 
     async function submit(action: "publish" | "save" | "delete") {
@@ -228,12 +211,8 @@ export function PublishForm({
                 const result = await apiFetch<Saved>(api + "/drafts", {
                     method: "POST",
                     body: JSON.stringify({
-                        id: conflict
-                            ? undefined
-                            : draft?.id,
-                        revision: conflict
-                            ? undefined
-                            : draft?.revision,
+                        id: conflict ? undefined : draft?.id,
+                        revision: conflict ? undefined : draft?.revision,
                         channelId: id,
                         locales,
                         version: version.trim(),
@@ -255,14 +234,12 @@ export function PublishForm({
                 return;
             }
             if (
-                !valid.test(version.trim()) ||
-                (
-                    settings.versionRule !== "custom" &&
-                    version
+                !valid.test(version.trim())
+                || (settings.versionRule !== "custom"
+                    && version
                         .split("-")[0]!
                         .split(".")
-                        .some((n) => String(Number(n)) !== n || Number(n) > 65534)
-                )
+                        .some((n) => String(Number(n)) !== n || Number(n) > 65534))
             ) {
                 setInvalid(true);
                 document.getElementById("release-version")?.focus();
@@ -285,8 +262,9 @@ export function PublishForm({
                 setError(a("mismatch"));
                 return;
             }
-            const body = await signProposal(deviceId, approval, settings.approvalKeys)
-                .catch(() => null);
+            const body = await signProposal(deviceId, approval, settings.approvalKeys).catch(
+                () => null,
+            );
             if (!body) {
                 setError(a("deviceError"));
                 return;
@@ -308,49 +286,57 @@ export function PublishForm({
         }
     }
 
-    const configure = access.owner
-        ? (
-            <Link
-                href={project + (
-                    channel
-                        ? "/channels/" + id + "?tab=settings"
-                        : "/channels"
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                {t("configure")} <LinkExternalIcon aria-hidden="true"/>
-            </Link>
-        )
-        : null;
+    const configure = access.owner ? (
+        <Link
+            href={project + (channel ? "/channels/" + id + "?tab=settings" : "/channels")}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            {t("configure")} <LinkExternalIcon aria-hidden="true" />
+        </Link>
+    ) : null;
     if (!draft && !channels.some((item) => !item.settings?.schedule)) {
         return (
-            <Banner variant="info" title={t("enable")}>
+            <Banner
+                variant="info"
+                title={t("enable")}
+            >
                 {configure ?? t("askOwner")}
             </Banner>
         );
     }
-    const dormant = Object.keys(translations).filter(code => !locales.includes(code));
+    const dormant = Object.keys(translations).filter((code) => !locales.includes(code));
     const note = translations[language] ?? "";
     return (
-        <form noValidate className={styles.compose} onSubmit={(e) => e.preventDefault()}>
-            <SettingsNavigation dirty={dirty && !navigating} pending={pending}/>
+        <form
+            noValidate
+            className={styles.compose}
+            onSubmit={(e) => e.preventDefault()}
+        >
+            <SettingsNavigation
+                dirty={dirty && !navigating}
+                pending={pending}
+            />
             {tools.dialog}
             {dormant.length > 0 && (
-                <Banner variant="warning" title={t("dormantTitle", { codes: dormant.join(", ") })}>
-                    {t("dormantNotes")} <Link href={project + "/settings/locales"}>{t(
-                    "manageLocales")}</Link>
+                <Banner
+                    variant="warning"
+                    title={t("dormantTitle", { codes: dormant.join(", ") })}
+                >
+                    {t("dormantNotes")}{" "}
+                    <Link href={project + "/settings/locales"}>{t("manageLocales")}</Link>
                 </Banner>
             )}
             <section className={styles.section}>
                 <div className={styles.fields}>
-                    <FormControl required disabled={pending}>
+                    <FormControl
+                        required
+                        disabled={pending}
+                    >
                         <FormControl.Label>{t("channel")}</FormControl.Label>
                         <Select
                             block
-                            value={channel
-                                ? id
-                                : ""}
+                            value={channel ? id : ""}
                             onChange={(e) => {
                                 setId(e.target.value);
                                 setInvalid(false);
@@ -358,7 +344,10 @@ export function PublishForm({
                             }}
                         >
                             {!channel && (
-                                <Select.Option disabled value="">
+                                <Select.Option
+                                    disabled
+                                    value=""
+                                >
                                     {a("channel")}
                                 </Select.Option>
                             )}
@@ -368,12 +357,16 @@ export function PublishForm({
                                     value={c.channelId}
                                     disabled={!!c.settings?.schedule}
                                 >
-                                    {c.name} · {c.channel}
+                                    {c.name} ({c.channel})
                                 </Select.Option>
                             ))}
                         </Select>
                     </FormControl>
-                    <FormControl id="release-version" required disabled={pending}>
+                    <FormControl
+                        id="release-version"
+                        required
+                        disabled={pending}
+                    >
                         <FormControl.Label>{t("version")}</FormControl.Label>
                         <TextInput
                             name="version"
@@ -393,75 +386,77 @@ export function PublishForm({
                         )}
                     </FormControl>
                 </div>
-                {!enabled
-                    ? (
-                        <Banner
-                            variant="warning"
-                            title={t(
-                                channel
-                                    ? settings?.schedule
-                                        ? "scheduled"
-                                        : "disabled"
-                                    : id
-                                        ? "missing"
-                                        : "enable",
-                            )}
-                        >
-                            <div className={styles.summary}>
-                                {configure ?? t("askOwner")}
-                                <Button
-                                    type="button"
-                                    size="small"
-                                    variant="invisible"
-                                    leadingVisual={SyncIcon}
-                                    onClick={() => router.refresh()}
-                                >
-                                    {t("refreshSettings")}
-                                </Button>
-                            </div>
-                        </Banner>
-                    )
-                    : busy
-                        ? (
-                            <Banner variant="warning" title={a("busy")}/>
-                        )
-                        : device !== null && !authorized
-                            ? (
-                                <Banner variant="warning" title={a("unauthorized")}>
-                                    <div className={styles.summary}>
-                                        <Button type="button" size="small"
-                                                onClick={() => void tools.open("device")}>
-                                            {a("devices")}
-                                        </Button>
-                                        {configure}
-                                    </div>
-                                </Banner>
-                            )
-                            : null}
+                {!enabled ? (
+                    <Banner
+                        variant="warning"
+                        title={t(
+                            channel
+                                ? settings?.schedule
+                                    ? "scheduled"
+                                    : "disabled"
+                                : id
+                                  ? "missing"
+                                  : "enable",
+                        )}
+                    >
+                        <div className={styles.summary}>
+                            {configure ?? t("askOwner")}
+                            <Button
+                                type="button"
+                                size="small"
+                                variant="invisible"
+                                leadingVisual={SyncIcon}
+                                onClick={() => router.refresh()}
+                            >
+                                {t("refreshSettings")}
+                            </Button>
+                        </div>
+                    </Banner>
+                ) : busy ? (
+                    <Banner
+                        variant="warning"
+                        title={a("busy")}
+                    />
+                ) : device !== null && !authorized ? (
+                    <Banner
+                        variant="warning"
+                        title={a("unauthorized")}
+                    >
+                        <div className={styles.summary}>
+                            <Button
+                                type="button"
+                                size="small"
+                                onClick={() => void tools.open("device")}
+                            >
+                                {a("devices")}
+                            </Button>
+                            {configure}
+                        </div>
+                    </Banner>
+                ) : null}
                 {enabled && settings && (
                     <div className={styles.row}>
                         <div className={styles.summary}>
-                            <RepoIcon/>
+                            <RepoIcon />
                             <span>{settings.repository}</span>
-                            <GitBranchIcon/>
+                            <GitBranchIcon />
                             <code>{settings.ref}</code>
-                            {commit
-                                ? (
-                                    <Link
-                                        href={githubUrl(`${settings.repository}/commit/${commit}`)}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                    >
-                                        <code>{commit.slice(0, 12)}</code>
-                                    </Link>
-                                )
-                                : (
-                                    <span role="status" className="gh-muted">
-                                    {t(commit === ""
-                                        ? "noSource"
-                                        : "load")}
+                            {commit ? (
+                                <Link
+                                    href={githubUrl(`${settings.repository}/commit/${commit}`)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <code>{commit.slice(0, 12)}</code>
+                                </Link>
+                            ) : (
+                                <span
+                                    role="status"
+                                    className="gh-muted"
+                                >
+                                    {t(commit === "" ? "noSource" : "load")}
                                 </span>
-                                )}
+                            )}
                         </div>
                         <Button
                             type="button"
@@ -489,14 +484,13 @@ export function PublishForm({
                             onChange={(e) => setLanguage(e.target.value)}
                         >
                             {locales.map((l) => (
-                                <Select.Option key={l} value={l}>
+                                <Select.Option
+                                    key={l}
+                                    value={l}
+                                >
                                     {l}
-                                    {l === defaultLocale
-                                        ? " · " + t("defaultLocale")
-                                        : ""}
-                                    {translations[l]?.trim()
-                                        ? " ✓"
-                                        : ""}
+                                    {l === defaultLocale ? " (" + t("defaultLocale") + ")" : ""}
+                                    {translations[l]?.trim() ? " ✓" : ""}
                                 </Select.Option>
                             ))}
                         </Select>
@@ -504,48 +498,50 @@ export function PublishForm({
                 </div>
                 <div className={styles.editor}>
                     <div className={styles.toolbar}>
-                        <button type="button" aria-pressed={!preview}
-                                onClick={() => setPreview(false)}>
+                        <button
+                            type="button"
+                            aria-pressed={!preview}
+                            onClick={() => setPreview(false)}
+                        >
                             {t("write")}
                         </button>
-                        <button type="button" aria-pressed={preview}
-                                onClick={() => setPreview(true)}>
+                        <button
+                            type="button"
+                            aria-pressed={preview}
+                            onClick={() => setPreview(true)}
+                        >
                             {t("preview")}
                         </button>
                         <span className={styles.hint}>{t("markdown")}</span>
                     </div>
                     <div className={styles.body}>
-                        {preview
-                            ? (
-                                note.trim()
-                                    ? (
-                                        <div
-                                            className="markdown-body"
-                                            dangerouslySetInnerHTML={{ __html: renderMarkdown(note) }}
-                                        />
-                                    )
-                                    : (
-                                        <span className="gh-muted">{t("previewEmpty")}</span>
-                                    )
-                            )
-                            : (
-                                <Textarea
-                                    block
-                                    resize="vertical"
-                                    name="changes"
-                                    aria-label={t("notes")}
-                                    maxLength={32768}
-                                    rows={10}
-                                    disabled={pending}
-                                    value={note}
-                                    onChange={(e) =>
-                                        setTranslations({
-                                            ...translations,
-                                            [language]: e.target.value,
-                                        })
-                                    }
+                        {preview ? (
+                            note.trim() ? (
+                                <div
+                                    className="markdown-body"
+                                    dangerouslySetInnerHTML={{ __html: renderMarkdown(note) }}
                                 />
-                            )}
+                            ) : (
+                                <span className="gh-muted">{t("previewEmpty")}</span>
+                            )
+                        ) : (
+                            <Textarea
+                                block
+                                resize="vertical"
+                                name="changes"
+                                aria-label={t("notes")}
+                                maxLength={32768}
+                                rows={10}
+                                disabled={pending}
+                                value={note}
+                                onChange={(e) =>
+                                    setTranslations({
+                                        ...translations,
+                                        [language]: e.target.value,
+                                    })
+                                }
+                            />
+                        )}
                     </div>
                 </div>
             </section>
@@ -561,11 +557,20 @@ export function PublishForm({
                                 </span>
                             ))}
                         </div>
-                        <div className="gh-box-row">{destinations.join(" · ")}</div>
+                        <div className="gh-box-row gh-meta-strip">
+                            {destinations.map((name) => (
+                                <span key={String(name)}>{name}</span>
+                            ))}
+                        </div>
                     </div>
                 </section>
             )}
-            {error && <Banner variant="critical" title={error}/>}
+            {error && (
+                <Banner
+                    variant="critical"
+                    title={error}
+                />
+            )}
             <div className={styles.actions}>
                 <LinkButton href={list}>{common("cancel")}</LinkButton>
                 {draft && !conflict && (
@@ -584,9 +589,7 @@ export function PublishForm({
                     loading={submitting === "save"}
                     onClick={() => void submit("save")}
                 >
-                    {t(conflict
-                        ? "saveCopy"
-                        : "save")}
+                    {t(conflict ? "saveCopy" : "save")}
                 </Button>
                 <Button
                     type="button"

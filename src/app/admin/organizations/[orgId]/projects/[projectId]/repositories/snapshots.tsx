@@ -39,45 +39,46 @@ export function Snapshots({ base, channels, nav }: SnapshotContext) {
     const t = useTranslations("Repositories");
     const common = useTranslations("Common");
     const locale = useLocale();
-    const {
-        items,
-        loading,
-        error,
-        refresh,
-    } = useRepositoryList<RepoPublicationDto>(`${base}/publications`);
+    const { items, loading, error, refresh } = useRepositoryList<RepoPublicationDto>(
+        `${base}/publications`,
+    );
     const { format } = nav;
     const selectedState = nav.params.get("state") ?? "";
-    const state = Object.hasOwn(states, selectedState)
-        ? selectedState
-        : "";
+    const state = Object.hasOwn(states, selectedState) ? selectedState : "";
     const channelId = nav.channel?.id ?? "";
     const [selected, setSelected] = useState<RepoPublicationDto | null>(null);
-    const names = new Map(channels.map(channel => [channel.id, channel.name]));
-    const rows = items.filter(item => (
-                                          !format || item.format === format
-                                      )
-                                      && (
-                                          !state || item.state === state
-                                      ) && (
-                                          !channelId || item.channelId === channelId
-                                      ));
+    const names = new Map(channels.map((channel) => [channel.id, channel.name]));
+    const rows = items.filter(
+        (item) =>
+            (!format || item.format === format)
+            && (!state || item.state === state)
+            && (!channelId || item.channelId === channelId),
+    );
     const now = useNow({ updateInterval: 60_000 });
-    const expired = (item: RepoPublicationDto) => !!item.validUntil && Date.parse(item.validUntil)
-                                                  <= now.getTime();
+    const expired = (item: RepoPublicationDto) =>
+        !!item.validUntil && Date.parse(item.validUntil) <= now.getTime();
 
     function describe(item: RepoPublicationDto) {
         return [
-            names.get(item.channelId) ?? item.channelId, item.format.toUpperCase(),
-            item.repoArch ?? t("allArchitectures"), `#${item.publicationSequence}`,
-        ].join(" · ");
+            names.get(item.channelId) ?? item.channelId,
+            item.format.toUpperCase(),
+            item.repoArch ?? t("allArchitectures"),
+            `#${item.publicationSequence}`,
+        ].join(", ");
     }
 
     const columns: Column<RepoPublicationDto>[] = [
         {
-            id: "snapshot", rowHeader: true, header: t("colPublication"), width: "growCollapse",
-            renderCell: item => (
+            id: "snapshot",
+            rowHeader: true,
+            header: t("colPublication"),
+            width: "growCollapse",
+            renderCell: (item) => (
                 <div className={styles.pair}>
-                    <Link as="button" onClick={() => setSelected(item)}>
+                    <Link
+                        as="button"
+                        onClick={() => setSelected(item)}
+                    >
                         {item.format.toUpperCase()} #{item.publicationSequence}
                     </Link>
                     <span className={styles.muted}>{item.repoArch ?? t("allArchitectures")}</span>
@@ -85,36 +86,43 @@ export function Snapshots({ base, channels, nav }: SnapshotContext) {
             ),
         },
         {
-            id: "channel", header: t("channelLabel"), width: "growCollapse",
-            renderCell: item => <span className={styles.pair}>{names.get(item.channelId)
-                                                               ?? item.channelId}</span>,
+            id: "channel",
+            header: t("channelLabel"),
+            width: "growCollapse",
+            renderCell: (item) => (
+                <span className={styles.pair}>{names.get(item.channelId) ?? item.channelId}</span>
+            ),
         },
         {
-            id: "source", header: t("colSource"), width: "auto",
-            renderCell: item => t(sources[item.source]),
+            id: "source",
+            header: t("colSource"),
+            width: "auto",
+            renderCell: (item) => t(sources[item.source]),
         },
         {
-            id: "state", header: t("colState"), width: "auto",
-            renderCell: item => (
+            id: "state",
+            header: t("colState"),
+            width: "auto",
+            renderCell: (item) => (
                 <div className={styles.row}>
                     <Label variant={states[item.state][0]}>{t(states[item.state][1])}</Label>
-                    {(
-                         item.state === "verified" || item.state === "awaiting_signature"
-                     ) && expired(item)
-                     && <Label variant="danger">{t("publicationExpired")}</Label>}
+                    {(item.state === "verified" || item.state === "awaiting_signature")
+                        && expired(item) && (
+                            <Label variant="danger">{t("publicationExpired")}</Label>
+                        )}
                 </div>
             ),
         },
         {
-            id: "created", header: t("colCreatedAt"),
-            renderCell: item => (
+            id: "created",
+            header: t("colCreatedAt"),
+            renderCell: (item) => (
                 <div className={styles.pair}>
                     <span>{formatDateTime(item.createdAt, locale)}</span>
                     {item.validUntil && (
-                        <span className={styles.muted}>{t("colValidUntil")} {formatDateTime(
-                            item.validUntil,
-                            locale,
-                        )}</span>
+                        <span className={styles.muted}>
+                            {t("colValidUntil")} {formatDateTime(item.validUntil, locale)}
+                        </span>
                     )}
                 </div>
             ),
@@ -122,54 +130,83 @@ export function Snapshots({ base, channels, nav }: SnapshotContext) {
     ];
 
     return (
-        <section className="gh-section" aria-labelledby="repo-snapshots-heading">
+        <section
+            className="gh-section"
+            aria-labelledby="repo-snapshots-heading"
+        >
             <div className="gh-section-header">
-                <h2 className="gh-section-title" id="repo-snapshots-heading">{t(
-                    "publicationsHeading")}</h2>
+                <h2
+                    className="gh-section-title"
+                    id="repo-snapshots-heading"
+                >
+                    {t("publicationsHeading")}
+                </h2>
                 <div className={styles.actions}>
-                    <RefreshButton loading={loading} refresh={refresh}/>
+                    <RefreshButton
+                        loading={loading}
+                        refresh={refresh}
+                    />
                 </div>
             </div>
             <div className={styles.row}>
-                <ChannelFilter allowAll channels={channels} selected={channelId}
-                               onSelect={id => nav.update({ channel: id })}/>
-                <Select aria-label={t("colState")} value={state}
-                        onChange={e => nav.update({ state: e.target.value })}>
+                <ChannelFilter
+                    allowAll
+                    channels={channels}
+                    selected={channelId}
+                    onSelect={(id) => nav.update({ channel: id })}
+                />
+                <Select
+                    aria-label={t("colState")}
+                    value={state}
+                    onChange={(e) => nav.update({ state: e.target.value })}
+                >
                     <Select.Option value="">{t("allStates")}</Select.Option>
                     {Object.entries(states).map(([value, [, label]]) => (
-                        <Select.Option key={value} value={value}>{t(label)}</Select.Option>
+                        <Select.Option
+                            key={value}
+                            value={value}
+                        >
+                            {t(label)}
+                        </Select.Option>
                     ))}
                 </Select>
             </div>
-            {error && <Banner variant="critical" title={error}/>}
+            {error && (
+                <Banner
+                    variant="critical"
+                    title={error}
+                />
+            )}
             <AdminDataTable
                 ariaLabel={t("publicationsHeading")}
                 columns={columns}
                 data={rows}
-                emptyTitle={loading
-                    ? common("loading")
-                    : error
-                        ? t("loadFailed")
-                        : t(state || channelId
-                            ? "filteredSnapshots"
-                            : "emptyPublications")}
-                emptyDescription={!loading && !error && !state && !channelId
-                    ? t("publicationsDesc")
-                    : undefined}
+                emptyTitle={
+                    loading
+                        ? common("loading")
+                        : error
+                          ? t("loadFailed")
+                          : t(state || channelId ? "filteredSnapshots" : "emptyPublications")
+                }
+                emptyDescription={
+                    !loading && !error && !state && !channelId ? t("publicationsDesc") : undefined
+                }
             />
 
             {selected && (
-                <Dialog title={t("snapshotDetails")} width="xlarge"
-                        onClose={() => setSelected(null)}>
+                <Dialog
+                    title={t("snapshotDetails")}
+                    width="xlarge"
+                    onClose={() => setSelected(null)}
+                >
                     <div className={styles.stack}>
                         <strong className={styles.pair}>{describe(selected)}</strong>
-                        {(
-                             selected.errorMessage || selected.errorCode
-                         ) && (
-                             <Banner variant="critical"
-                                     title={selected.errorMessage || selected.errorCode
-                                            || undefined}/>
-                         )}
+                        {(selected.errorMessage || selected.errorCode) && (
+                            <Banner
+                                variant="critical"
+                                title={selected.errorMessage || selected.errorCode || undefined}
+                            />
+                        )}
                         <div className="gh-dialog-summary">
                             {[
                                 [t("colPublication"), selected.id],
@@ -179,7 +216,10 @@ export function Snapshots({ base, channels, nav }: SnapshotContext) {
                                 [t("colValidUntil"), formatDateTime(selected.validUntil, locale)],
                                 ["SHA-256", selected.unsignedEntrySha256 ?? "—"],
                             ].map(([name, value]) => (
-                                <div key={name} className="gh-dialog-kv">
+                                <div
+                                    key={name}
+                                    className="gh-dialog-kv"
+                                >
                                     <span className="gh-dialog-kv-label">{name}</span>
                                     <span className="gh-dialog-kv-value">{value}</span>
                                 </div>

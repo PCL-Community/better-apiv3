@@ -11,11 +11,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { format } = await params;
     const t = await getTranslations("Repositories");
     return {
-        title: format === "rpm"
-            ? t("rpmConfigHeading")
-            : format === "apt"
-                ? t("aptConfigHeading")
-                : t("title"),
+        title:
+            format === "rpm"
+                ? t("rpmConfigHeading")
+                : format === "apt"
+                  ? t("aptConfigHeading")
+                  : t("title"),
     };
 }
 
@@ -24,5 +25,12 @@ export default async function FormatSettingsPage({ params }: Props) {
     if (format !== "apt" && format !== "rpm") {
         notFound();
     }
-    return <RepositoryScreen orgId={orgId} projectId={projectId} format={format} settings/>;
+    return (
+        <RepositoryScreen
+            orgId={orgId}
+            projectId={projectId}
+            format={format}
+            settings
+        />
+    );
 }

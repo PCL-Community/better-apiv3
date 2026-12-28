@@ -31,13 +31,9 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
     return (
         <>
             <Button
-                leadingVisual={copied
-                    ? CheckIcon
-                    : CopyIcon}
+                leadingVisual={copied ? CheckIcon : CopyIcon}
                 aria-live="polite"
-                aria-describedby={failed
-                    ? id
-                    : undefined}
+                aria-describedby={failed ? id : undefined}
                 onClick={async () => {
                     const success = await copyText(value);
                     clipboardChange.dispatchEvent(new Event("copy"));
@@ -45,20 +41,20 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
                 }}
             >
                 <span style={{ display: "inline-grid" }}>
-                    <span style={{
-                        gridArea: "1 / 1",
-                        visibility: copied
-                            ? "hidden"
-                            : "visible",
-                    }}>
+                    <span
+                        style={{
+                            gridArea: "1 / 1",
+                            visibility: copied ? "hidden" : "visible",
+                        }}
+                    >
                         {text}
                     </span>
-                    <span style={{
-                        gridArea: "1 / 1",
-                        visibility: copied
-                            ? "visible"
-                            : "hidden",
-                    }}>
+                    <span
+                        style={{
+                            gridArea: "1 / 1",
+                            visibility: copied ? "visible" : "hidden",
+                        }}
+                    >
                         {t("copied")}
                     </span>
                 </span>

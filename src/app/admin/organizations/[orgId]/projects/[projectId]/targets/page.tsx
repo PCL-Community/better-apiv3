@@ -24,13 +24,11 @@ export async function generateMetadata(): Promise<Metadata> {
     };
 }
 
-export default async function TargetsPage(
-    {
-        params,
-    }: {
-        params: Promise<{ orgId: string; projectId: string }>;
-    },
-) {
+export default async function TargetsPage({
+    params,
+}: {
+    params: Promise<{ orgId: string; projectId: string }>;
+}) {
     const { orgId, projectId } = await params;
     const [session, t, tOrgs, tProjects] = await Promise.all([
         requireServerSession(),
@@ -84,7 +82,7 @@ export default async function TargetsPage(
             <TargetManager
                 organizationId={orgId}
                 projectId={projectId}
-                targets={targets.filter(target => profile?.targetIds.includes(target.id))}
+                targets={targets.filter((target) => profile?.targetIds.includes(target.id))}
                 usage={usage}
                 canManage={role === "owner"}
             />
