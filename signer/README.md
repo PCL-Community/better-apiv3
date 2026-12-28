@@ -14,11 +14,11 @@ cargo build --manifest-path signer/Cargo.toml --release --locked
 ```
 
 Deploy the Node.js modules and `signer/target/release/pkcs11` together, preserving their relative
-paths. Install the vendor's PKCS #11 library on each host. The Rust helper loads it
-through [cryptoki](https://docs.rs/cryptoki/0.12.1/cryptoki/). The module must expose
-`C_GetInterface` or `C_GetFunctionList` and support a signature length query before signing. The
-helper inherits only `PATH=/usr/bin:/bin`, so configure the vendor client at the system level.
-Restrict write access to the helper, the library and the local configuration to administrators.
+paths. Install the vendor's PKCS #11 library on each host. The Rust helper loads it through
+[cryptoki](https://docs.rs/cryptoki/0.12.1/cryptoki/). The module must expose `C_GetInterface` or
+`C_GetFunctionList` and support a signature length query before signing. The helper inherits only
+`PATH=/usr/bin:/bin`, so configure the vendor client at the system level. Restrict write access to
+the helper, the library and the local configuration to administrators.
 
 ## Delegate a channel
 
@@ -104,17 +104,19 @@ node signer/root.mjs merge policy.json roots.json ml.sig.json rsa.sig.json > del
 ```
 
 The payload types are `application/vnd.apiv3.channel-policy.v1+json` for delegation and
-`application/vnd.apiv3.channel-head.v1+json` for channel heads. Both keys sign the
-same [DSSE pre-authentication encoding](https://github.com/dsse-lf/dsse/blob/master/protocol.md).
-Encoded messages are limited to 1 MiB for policies and 2,048 bytes for heads. The signer verifies
-the delegation against its pinned roots, then checks its channel, epoch, policy version and public
-key.
+`application/vnd.apiv3.channel-head.v1+json` for channel heads. Both keys sign the same
+[DSSE pre-authentication encoding](https://github.com/dsse-lf/dsse/blob/master/protocol.md). Encoded
+messages are limited to 1 MiB for policies and 2,048 bytes for heads. The signer verifies the
+delegation against its pinned roots, then checks its channel, epoch, policy version and public key.
 
 Register the merged bundle under **Signing keys**. Compare both root fingerprints with the offline
 hosts before first registration. Each signer polls for a newer delegation matching its configured
 channel, epoch and policy. It verifies the roots and public keys locally and stores accepted
-revisions beside the ledger in `<stateFile>.delegation`. Back up this file with the ledger. Keep the
-serving key pair available until the replacement release is active.
+revisions beside the ledger in `<stateFile>.delegation.<epoch>.<policyVersion>`. Back up each active
+policy's cache with the ledger. Keep the serving key pair available until the replacement release is
+active. During a policy upgrade, install the new local bundle with a higher revision and update the
+scope. The signer verifies both bundles and selects the newer revision. Equal revisions must have
+identical signed payloads.
 
 ## Configure one signer
 
@@ -166,12 +168,8 @@ Omit the trailing slash from `base`. Each download prefix should match the serve
             "format": "tar_gz"
         }
     ],
-    "downloadPrefixes": [
-        "https://downloads.example.org/bucket/"
-    ],
-    "approvalKeys": [
-        "<approver-p256-spki-base64>"
-    ],
+    "downloadPrefixes": ["https://downloads.example.org/bucket/"],
+    "approvalKeys": ["<approver-p256-spki-base64>"],
     "publishGithub": true,
     "schedule": null,
     "lifetimeHours": 168,
@@ -225,10 +223,10 @@ hashes. Scheduled builds can reuse a version code. The full 40-character commit 
 build and appears in the release notes as `Commit <full SHA>`.
 
 Use a repository-relative file path of at most 256 characters. Allowed characters are ASCII letters,
-digits, `.`, `_`, `-` and `/`. Each segment must be nonempty and distinct from `.` and `..`.
-Both [JSON pointers](https://www.rfc-editor.org/rfc/rfc6901) must begin with `/` and contain at most
-128 characters. Encode a slash in a key as `~1` and a tilde as `~0`. The base must be an `x.y.z`
-string and the code a positive JSON integer up to 2147483647.
+digits, `.`, `_`, `-` and `/`. Each segment must be nonempty and distinct from `.` and `..`. Both
+[JSON pointers](https://www.rfc-editor.org/rfc/rfc6901) must begin with `/` and contain at most 128
+characters. Encode a slash in a key as `~1` and a tilde as `~0`. The base must be an `x.y.z` string
+and the code a positive JSON integer up to 2147483647.
 
 Each scheduled publication requires a new commit at the tip of the protected branch. The signer
 checks that the commit descends from the last signed build and enforces a minimum interval of six
@@ -248,17 +246,17 @@ commit through [GitHub Contents](https://docs.github.com/en/rest/repos/contents)
 successful [workflow run](https://docs.github.com/en/rest/actions/workflow-runs) triggered by
 `workflow_dispatch` on a protected branch of the same repository.
 
-For every file, the signer
-verifies [GitHub OIDC](https://docs.github.com/en/actions/reference/security/oidc) evidence using
-the [issuer's public keys](https://token.actions.githubusercontent.com/.well-known/openid-configuration).
+For every file, the signer verifies
+[GitHub OIDC](https://docs.github.com/en/actions/reference/security/oidc) evidence using the
+[issuer's public keys](https://token.actions.githubusercontent.com/.well-known/openid-configuration).
 It checks the repository, owner, branch, commit, run, attempt, workflow and audience. An archived
 token can expire before signing. Its issuance must fall within both the build and approval windows,
 allowing 30 seconds of clock skew. The signer uses these tokens only as evidence.
 
 The signer streams each file from an allowed HTTPS prefix at
-`automation/{projectId}/{sha256}/{name}`
-and checks the size and digest. Files intended solely for GitHub use the first prefix. Redirects are
-rejected. Download requests carry no GitHub or signer credentials.
+`automation/{projectId}/{sha256}/{name}` and checks the size and digest. Files intended solely for
+GitHub use the first prefix. Redirects are rejected. Download requests carry no GitHub or signer
+credentials.
 
 For mirrored updates, add each trusted HTTPS mirror prefix to `downloadPrefixes` on both signers.
 Keep the primary download prefix first. Each mirror URL must use the same object path as the primary
@@ -300,12 +298,11 @@ account.
 
 Run `node signer/package-server.mjs /etc/apiv3-signer/packages.json` using the dedicated account.
 Publish its loopback `POST /sign-package` route through a TLS proxy with a request size limit
-matching
-`maxFileBytes`, an upload timeout, and access logging that excludes request bodies and credentials.
-Set the GitHub Actions repository variable `APIV3_PACKAGE_SIGNER_URL` to that exact HTTPS endpoint.
-Allow the release job to request an OIDC token. The server checks the active plan, run, protected
-branch, workflow digests and file hash before signing. Compute release hashes and upload metadata
-only after the signed RPM or archive signature has returned.
+matching `maxFileBytes`, an upload timeout, and access logging that excludes request bodies and
+credentials. Set the GitHub Actions repository variable `APIV3_PACKAGE_SIGNER_URL` to that exact
+HTTPS endpoint. Allow the release job to request an OIDC token. The server checks the active plan,
+run, protected branch, workflow digests and file hash before signing. Compute release hashes and
+upload metadata only after the signed RPM or archive signature has returned.
 
 ## Start and recover
 
@@ -325,12 +322,22 @@ health and permissions before restarting to avoid locking the token.
 
 SQLite records the sequence and digest before calling the HSM and saves the verified signature
 before submission. A retry can resubmit the same signature after a lost acknowledgement. A sequence
-cannot be reused for different content.
+cannot be reused for different content. Until submission starts, a replacement Nightly plan can
+rebuild the same commit at a higher sequence after the minimum interval. If a submission loses its
+acknowledgement, the signer checks `GET /signing/{channelId}/unsigned/{id}` before rebuilding the
+same commit. The API confirms only expired, failed or cancelled Nightly attempts with no accepted
+signatures and no preparation or publication. The signer matches the plan ID, head digest and commit
+before retiring that attempt. The API retains these three fields with the channel when cleaning up
+an expired unsigned plan. Any missing confirmation keeps the reservation in place.
 
-A renewal requires the latest acknowledged, unexpired head. It preserves the release, index,
-approval, build and policy while increasing the sequence and extending the expiry. The signer
-verifies the existing local record without fetching the version file or build evidence again. Once
-the head expires, publish a fresh release.
+For renewal and pause, the API includes the current dual-signed head in `currentHead`. The signer
+checks both signatures against the delegated keys, matches its local record and remembers the
+highest confirmed sequence across restarts. A partially signed successor leaves the current release
+eligible for renewal and pause under its serving policy. Keep both signer configurations available
+during a policy transition, sharing the same ledger for a given signing algorithm and channel. New
+publications must still follow the highest policy recorded. A renewal preserves the release, index,
+approval, build and policy while increasing the sequence and extending the expiry. Once the head
+expires, publish a fresh release.
 
 Protect and back up the database and its journals. Run only one active copy of the ledger for a
 given key. Restoring a whole host snapshot can roll back local state undetected. If state is lost,
@@ -340,12 +347,13 @@ delegation, restart the signers and publish again. Key changes also require a hi
 
 ## Verify the device
 
-The adapter
-uses [PKCS #11 3.2](https://raw.githubusercontent.com/oasis-tcs/pkcs11/master/published/3-02/pkcs11t.h).
+The adapter uses
+[PKCS #11 3.2](https://raw.githubusercontent.com/oasis-tcs/pkcs11/master/published/3-02/pkcs11t.h).
 Pure ML-DSA-87 uses `CKM_ML_DSA`, an empty context and `CKH_HEDGE_PREFERRED`. RSA uses
-`CKM_SHA512_RSA_PKCS_PSS`, MGF1-SHA512 and a 64-byte salt. See
-the [Luna ML-DSA guide](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/extensions/pqc/ML-DSA_programming_guide.htm)
-and [mechanism table](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/mechanisms/mechanism_summary_7-10-0.htm)
+`CKM_SHA512_RSA_PKCS_PSS`, MGF1-SHA512 and a 64-byte salt. See the
+[Luna ML-DSA guide](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/extensions/pqc/ML-DSA_programming_guide.htm)
+and
+[mechanism table](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/mechanisms/mechanism_summary_7-10-0.htm)
 for a vendor example.
 
 Before production use, verify the module ABI, token serial, `CKF_HW | CKF_SIGN` flags, partition

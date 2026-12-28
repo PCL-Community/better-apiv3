@@ -1,5 +1,5 @@
-import {readFileSync} from "node:fs";
-import {signWithHardware} from "./device.mjs";
+import { readFileSync } from "node:fs";
+import { signWithHardware } from "./device.mjs";
 import {
     exact,
     json,
@@ -28,11 +28,12 @@ export function rootCommand([operation, payloadPath, rootsPath, ...inputs]) {
             signatures: inputs.map(load),
         };
         verifyEnvelope(delegation, POLICY, roots);
-        return {roots, delegation};
+        return { roots, delegation };
     }
     throw new Error("Usage: root.mjs sign POLICY ROOTS DEVICE | merge POLICY ROOTS SIG_A SIG_B");
 }
 
 if (import.meta.main) {
-    process.stdout.write(JSON.stringify(rootCommand(process.argv.slice(2))) + "\n");
+    process.stdout.write(`${JSON.stringify(rootCommand(process.argv.slice(2)))}
+`);
 }

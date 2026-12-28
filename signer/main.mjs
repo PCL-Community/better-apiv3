@@ -1,12 +1,12 @@
-import {renameSync, writeFileSync} from "node:fs";
-import {setTimeout as sleep} from "node:timers/promises";
-import {authorize, loadConfig, readToken} from "./config.mjs";
-import {DeviceError, signWithHardware} from "./device.mjs";
-import {verifyBuild} from "./github.mjs";
-import {request} from "./http.mjs";
-import {initializeLedger, Ledger} from "./ledger.mjs";
-import {checkSignature, HEAD, json, load, pae, Rejected, requireThat} from "./protocol.mjs";
-import {checkTime, validate} from "./validate.mjs";
+import { renameSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { authorize, checkRefresh, delegationCache, loadConfig, readToken } from "./config.mjs";
+import { DeviceError, signWithHardware } from "./device.mjs";
+import { verifyBuild } from "./github.mjs";
+import { request } from "./http.mjs";
+import { initializeLedger, Ledger } from "./ledger.mjs";
+import { checkSignature, HEAD, json, load, pae, Rejected, requireThat } from "./protocol.mjs";
+import { checkTime, validate } from "./validate.mjs";
 
 function signerHeaders(config) {
     return {
@@ -18,37 +18,22 @@ function signerHeaders(config) {
 }
 
 async function refresh(config) {
-    const bytes = await request(
-        `${config.base}/signing/${config.scope.channelId}/delegation`,
-        {
-            headers: signerHeaders(config),
-            allowEmpty: true, limit: 512 * 1024,
-        },
-    );
+    const bytes = await request(`${config.base}/signing/${config.scope.channelId}/delegation`, {
+        headers: signerHeaders(config),
+        allowEmpty: true,
+        limit: 512 * 1024,
+    });
     if (!bytes) {
         return;
     }
     const next = authorize(load(config.rootsFile), json(bytes), config, Date.now());
-    requireThat(
-        next.policy.keys.every(k => config.policy.keys.some(p => p.keyid === k.keyid)),
-        "delegation cannot change pinned keys",
-    );
-    requireThat(
-        next.delegationRevision > config.delegationRevision ||
-        (
-            next.delegationRevision
-            === config.delegationRevision
-            && next.delegationHash
-            === config.delegationHash
-        ),
-        "delegation rollback",
-    );
+    checkRefresh(config, next);
     if (next.delegationRevision === config.delegationRevision) {
         return;
     }
-    const path = `${config.stateFile}.delegation`;
+    const path = delegationCache(config);
     const temp = `${path}.${crypto.randomUUID()}`;
-    writeFileSync(temp, bytes, {flag: "wx", mode: 0o600, flush: true});
+    writeFileSync(temp, bytes, { flag: "wx", mode: 0o600, flush: true });
     renameSync(temp, path);
     Object.assign(config, next);
 }
@@ -56,17 +41,30 @@ async function refresh(config) {
 async function poll(config, ledger) {
     const path = `${config.base}/signing/${config.scope.channelId}/`;
     const headers = signerHeaders(config);
-    const bytes = await request(`${path}next`, {headers, allowEmpty: true, limit: 8 * 1024 * 1024});
+    const bytes = await request(`${path}next`, {
+        headers,
+        allowEmpty: true,
+        limit: 8 * 1024 * 1024,
+    });
     let job, signature;
     if (bytes) {
         job = validate(json(bytes), config);
+        const prior = ledger.unconfirmed(job);
+        if (prior) {
+            const receipt = await request(`${path}unsigned/${prior.id}`, {
+                headers,
+                allowEmpty: true,
+                limit: 1024,
+            });
+            if (receipt) {
+                ledger.reconcile(job, json(receipt));
+            }
+        }
         const snapshot = ledger.check(job, Date.now());
         if (
-            (
-                job.head.operation === "prepare" || job.head.operation === "publish"
-            ) &&
-            !job.preparation &&
-            !snapshot.retry?.signature
+            (job.head.operation === "prepare" || job.head.operation === "publish")
+            && !job.preparation
+            && !snapshot.retry?.signature
         ) {
             await verifyBuild(job, config, snapshot.previousCommit);
         }
@@ -75,14 +73,15 @@ async function poll(config, ledger) {
         checkTime(job, config, Date.now());
     } else {
         job = ledger.pending(Date.now());
-        if (!job) {
+        if (!job?.submitted) {
             return;
         }
-        signature = {keyid: config.keyid, sig: job.sig};
+        signature = { keyid: config.keyid, sig: job.sig };
     }
     checkSignature(config.key, pae(HEAD, job.bytes), signature);
+    ledger.beginSubmission(job);
     const ack = await request(path + job.id, {
-        headers: {...headers, "content-type": "application/json"},
+        headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify(signature),
     });
     requireThat(json(ack)?.ok === true, "missing submission acknowledgement");
@@ -96,12 +95,7 @@ async function main([command, file, ...rest]) {
         file && !rest.length && ["init", "run"].includes(command),
         "Usage: node signer/main.mjs init|run CONFIG",
     );
-    const config = loadConfig(
-        file,
-        command === "init"
-            ? Date.now()
-            : 0,
-    );
+    const config = loadConfig(file, command === "init" ? Date.now() : 0);
     if (command === "init") {
         initializeLedger(config);
         return;
@@ -110,7 +104,7 @@ async function main([command, file, ...rest]) {
     let failures = 0;
     try {
         let nextRefresh = 0;
-        for (; ;) {
+        for (;;) {
             try {
                 if (Date.now() >= nextRefresh) {
                     await refresh(config);
@@ -123,9 +117,9 @@ async function main([command, file, ...rest]) {
                 if (error instanceof DeviceError || error?.code === "ERR_SQLITE_ERROR") {
                     throw error;
                 }
-                console.error(error instanceof Rejected
-                    ? error.message
-                    : "Request or validation failed");
+                console.error(
+                    error instanceof Rejected ? error.message : "Request or validation failed",
+                );
                 failures = Math.min(5, failures + 1);
             }
             await sleep(1000 * config.pollSeconds * 2 ** failures);
