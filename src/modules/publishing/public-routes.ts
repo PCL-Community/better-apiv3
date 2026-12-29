@@ -31,7 +31,12 @@ const releaseNotesRoute = createRoute({
                         locale: z.string(),
                         fallbackUsed: z.boolean(),
                         availableLocales: z.array(z.string()),
-                        notesMarkdown: z.string(),
+                        notesMarkdown: z
+                            .string()
+                            .describe(
+                                "开头的 <summary> 元素包含已转义的纯文本更新描述，其后为详细更新日志。未填写发布说明时返回空字符串。",
+                            ),
+                        githubPublished: z.boolean().describe("是否已发布 GitHub Release"),
                     }),
                 },
             },

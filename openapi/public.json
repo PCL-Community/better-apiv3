@@ -1003,7 +1003,12 @@
                                             }
                                         },
                                         "notesMarkdown": {
-                                            "type": "string"
+                                            "type": "string",
+                                            "description": "开头的 <summary> 元素包含已转义的纯文本更新描述，其后为详细更新日志。未填写发布说明时返回空字符串。"
+                                        },
+                                        "githubPublished": {
+                                            "type": "boolean",
+                                            "description": "是否已发布 GitHub Release"
                                         }
                                     },
                                     "required": [
@@ -1014,7 +1019,8 @@
                                         "locale",
                                         "fallbackUsed",
                                         "availableLocales",
-                                        "notesMarkdown"
+                                        "notesMarkdown",
+                                        "githubPublished"
                                     ]
                                 }
                             }

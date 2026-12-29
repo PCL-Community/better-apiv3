@@ -147,6 +147,26 @@
     overflow: auto;
 }
 
+.noteLabel {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--fgColor-muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.description p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.description:not(:last-child) {
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--borderColor-muted);
+}
+
 .body :is(h1, h2) {
     padding-bottom: 0.3em;
     border-bottom: 1px solid var(--borderColor-muted);

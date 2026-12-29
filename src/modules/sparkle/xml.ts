@@ -1,4 +1,5 @@
 import { renderMarkdown } from "@/lib/markdown";
+import { releaseMarkdown } from "@/lib/release-notes";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
@@ -127,7 +128,7 @@ export function renderSafeSparkleReleaseNotesHtml(input: {
     notesMarkdown: string;
     locale: string;
 }): string {
-    const safeBody = renderMarkdown(input.notesMarkdown);
+    const safeBody = renderMarkdown(releaseMarkdown(input.notesMarkdown));
     const titleText = escapeXml(`${input.title} ${input.version}`);
     const langAttr = escapeXml(input.locale);
     return [
@@ -234,7 +235,7 @@ export function buildSparkleReleaseAppcastXml(input: BuildSparkleReleaseAppcastI
             );
         }
     } else {
-        const inlineHtml = renderMarkdown(parsed.inlineNotesMarkdown);
+        const inlineHtml = renderMarkdown(releaseMarkdown(parsed.inlineNotesMarkdown));
         lines.push(`      <description><![CDATA[${escapeCdata(inlineHtml)}]]></description>`);
     }
 

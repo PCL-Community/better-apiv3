@@ -1018,6 +1018,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
             expect(await translated.json()).toMatchObject({
                 locale: "fr-CA",
                 notesMarkdown: "Texte",
+                githubPublished: distribute,
             });
             const published = await publicApi.request(channelPath);
             expect(await published.json()).toMatchObject({

@@ -1,5 +1,6 @@
 import { ApiError } from "@/infrastructure/http/errors";
 import { readObjectStream } from "@/infrastructure/storage/s3";
+import { releaseMarkdown } from "@/lib/release-notes";
 import { z } from "zod";
 import { GitHubError, githubRequest, headers, installation } from "./github-app";
 import type { Approval, AutomationSettings, FileInfo } from "./protocol";
@@ -268,7 +269,7 @@ export async function publishRelease(
     if (prior && (!externalId || prior !== a.commit)) {
         throw ApiError.conflict("TAG_CONFLICT", "发行标签已存在或不匹配");
     }
-    const body = `${a.changes}
+    const body = `${releaseMarkdown(a.changes)}
 
 ${marker}`;
     if (!externalId) {

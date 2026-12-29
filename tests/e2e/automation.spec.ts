@@ -110,6 +110,7 @@ test("authorizes the current browser and exports only public channel policy", as
     await expect(publish).toBeEnabled();
     await version.press("Enter");
     await version.fill("1.0.1");
+    await page.getByRole("textbox", { name: "更新描述" }).fill("现在可以复制命令。");
     await page.getByRole("textbox", { name: "更新日志" }).fill("发布测试");
     expect(proposals).toEqual([]);
     const queued = page.waitForResponse((r) => r.url().endsWith("/publish"), { timeout: 12000 });
@@ -118,6 +119,7 @@ test("authorizes the current browser and exports only public channel policy", as
     expect(proposals).toEqual(["1.0.1"]);
     await expect(page).toHaveURL(/releases\/99999999-9999-4999-8999-999999999999/);
     await expect(page.getByRole("heading", { name: "发布进度" })).toBeVisible();
+    await expect(page.getByText("现在可以复制命令。", { exact: true })).toBeVisible();
     await expect(page.getByText("发布测试", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "取消发布", exact: true }).click();
     const cancellation = page.getByRole("alertdialog");

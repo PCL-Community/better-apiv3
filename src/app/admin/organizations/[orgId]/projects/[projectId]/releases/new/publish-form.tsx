@@ -7,6 +7,12 @@ import { localizeApiError } from "@/i18n/errors";
 import { ApiClientError, apiFetch } from "@/lib/api";
 import { githubUrl } from "@/lib/github-url";
 import { renderMarkdown } from "@/lib/markdown";
+import {
+    composeReleaseNotes,
+    hasReleaseNotes,
+    releaseMarkdown,
+    splitReleaseNotes,
+} from "@/lib/release-notes";
 import type { draftsFor } from "@/modules/automation/drafts";
 import type { TargetDto } from "@/modules/projects/schemas";
 import { GitBranchIcon, LinkExternalIcon, RepoIcon, SyncIcon } from "@primer/octicons-react";
@@ -62,11 +68,11 @@ export function PublishForm({
     const router = useRouter();
     const tools = usePublication(access);
     const { scope, deviceId } = access;
-    const path = "/organizations/" + scope.orgId + "/projects/" + scope.projectId;
-    const project = "/admin" + path;
+    const path = `/organizations/${scope.orgId}/projects/${scope.projectId}`;
+    const project = `/admin${path}`;
     const listQuery = filterSuffix(filters);
-    const list = project + "/releases" + listQuery;
-    const api = "/api/v3" + path + "/automation";
+    const list = `${project}/releases${listQuery}`;
+    const api = `/api/v3${path}/automation`;
     const available = channels.filter((c) => c.settings?.enabled && !c.settings.schedule);
     const [draft, setDraft] = useState(initialDraft);
     const [initialId] = useState(
@@ -103,7 +109,7 @@ export function PublishForm({
     const [error, setError] = useState("");
     const [conflict, setConflict] = useState(false);
     const [invalid, setInvalid] = useState(false);
-    const key = id + "-" + channel?.revision + "-" + refresh;
+    const key = `${id}-${channel?.revision}-${refresh}`;
     const commit = source?.key === key ? source.commit : undefined;
     const authorized = !!device && settings?.approvalKeys.includes(device);
     const open = !!tools.dialog;
@@ -149,7 +155,7 @@ export function PublishForm({
             return;
         }
         let active = true;
-        apiFetch<{ commit: string }>(api + "/" + id + "/source")
+        apiFetch<{ commit: string }>(`${api}/${id}/source`)
             .then((result) => {
                 if (active) {
                     setSource({ key, commit: result.commit });
@@ -196,7 +202,7 @@ export function PublishForm({
         setSubmitting(action);
         try {
             if (action === "delete" && draft) {
-                await apiFetch(api + "/drafts/" + draft.id + "?revision=" + draft.revision, {
+                await apiFetch(`${api}/drafts/${draft.id}?revision=${draft.revision}`, {
                     method: "DELETE",
                 });
                 startNavigation(() => router.replace(list));
@@ -204,11 +210,30 @@ export function PublishForm({
             }
             const notes = Object.fromEntries(
                 Object.entries(translations).filter(
-                    ([lang, text]) => locales.includes(lang) && text.trim(),
+                    ([lang, text]) => locales.includes(lang) && hasReleaseNotes(text),
                 ),
             );
+            const oversized = Object.keys(notes).find((lang) => notes[lang]!.length > 32768);
+            if (oversized) {
+                setLanguage(oversized);
+                setError(t("notesTooLong", { locale: oversized }));
+                return;
+            }
+            const hidden =
+                action === "save" && draft && !conflict
+                    ? Object.fromEntries(
+                          Object.entries(draft.translations).filter(
+                              ([lang]) => !locales.includes(lang),
+                          ),
+                      )
+                    : {};
+            const savedNotes = { ...hidden, ...notes };
+            if (JSON.stringify(savedNotes).length > 80000) {
+                setError(t("translationsTooLong"));
+                return;
+            }
             if (action === "save") {
-                const result = await apiFetch<Saved>(api + "/drafts", {
+                const result = await apiFetch<Saved>(`${api}/drafts`, {
                     method: "POST",
                     body: JSON.stringify({
                         id: conflict ? undefined : draft?.id,
@@ -226,7 +251,7 @@ export function PublishForm({
                 showFlash(t("saved"), "success");
                 if (!draft || conflict) {
                     const query = filterSuffix(filters, { draft: result.id });
-                    startNavigation(() => router.replace(project + "/releases/new" + query));
+                    startNavigation(() => router.replace(`${project}/releases/new${query}`));
                 }
                 return;
             }
@@ -253,8 +278,8 @@ export function PublishForm({
                 draftRevision: draft?.revision,
                 commit,
             };
-            const endpoint = api + "/" + id;
-            const { approval } = await apiFetch<{ approval: string }>(endpoint + "/propose", {
+            const endpoint = `${api}/${id}`;
+            const { approval } = await apiFetch<{ approval: string }>(`${endpoint}/propose`, {
                 method: "POST",
                 body: JSON.stringify(data),
             });
@@ -269,12 +294,12 @@ export function PublishForm({
                 setError(a("deviceError"));
                 return;
             }
-            const result = await apiFetch<{ id: string }>(endpoint + "/publish", {
+            const result = await apiFetch<{ id: string }>(`${endpoint}/publish`, {
                 method: "POST",
                 body: JSON.stringify(body),
             });
             showFlash(a("queued"), "success");
-            startNavigation(() => router.replace(project + "/releases/" + result.id + listQuery));
+            startNavigation(() => router.replace(`${project}/releases/${result.id}${listQuery}`));
         } catch (e) {
             if (e instanceof ApiClientError && e.code === "DRAFT_STALE") {
                 setConflict(true);
@@ -288,7 +313,7 @@ export function PublishForm({
 
     const configure = access.owner ? (
         <Link
-            href={project + (channel ? "/channels/" + id + "?tab=settings" : "/channels")}
+            href={`${project}${channel ? `/channels/${id}?tab=settings` : "/channels"}`}
             target="_blank"
             rel="noopener noreferrer"
         >
@@ -306,7 +331,17 @@ export function PublishForm({
         );
     }
     const dormant = Object.keys(translations).filter((code) => !locales.includes(code));
-    const note = translations[language] ?? "";
+    const translation = translations[language] ?? "";
+    const { description, markdown: note } = splitReleaseNotes(translation);
+    const previewMarkdown = preview ? releaseMarkdown(translation) : "";
+
+    function editNotes(text: string, markdown: string) {
+        setTranslations({
+            ...translations,
+            [language]: composeReleaseNotes(text, markdown),
+        });
+    }
+
     return (
         <form
             noValidate
@@ -324,7 +359,7 @@ export function PublishForm({
                     title={t("dormantTitle", { codes: dormant.join(", ") })}
                 >
                     {t("dormantNotes")}{" "}
-                    <Link href={project + "/settings/locales"}>{t("manageLocales")}</Link>
+                    <Link href={`${project}/settings/locales`}>{t("manageLocales")}</Link>
                 </Banner>
             )}
             <section className={styles.section}>
@@ -386,7 +421,30 @@ export function PublishForm({
                         )}
                     </FormControl>
                 </div>
-                {!enabled ? (
+                {enabled ? (
+                    busy ? (
+                        <Banner
+                            variant="warning"
+                            title={a("busy")}
+                        />
+                    ) : device !== null && !authorized ? (
+                        <Banner
+                            variant="warning"
+                            title={a("unauthorized")}
+                        >
+                            <div className={styles.summary}>
+                                <Button
+                                    type="button"
+                                    size="small"
+                                    onClick={() => void tools.open("device")}
+                                >
+                                    {a("devices")}
+                                </Button>
+                                {configure}
+                            </div>
+                        </Banner>
+                    ) : null
+                ) : (
                     <Banner
                         variant="warning"
                         title={t(
@@ -412,28 +470,7 @@ export function PublishForm({
                             </Button>
                         </div>
                     </Banner>
-                ) : busy ? (
-                    <Banner
-                        variant="warning"
-                        title={a("busy")}
-                    />
-                ) : device !== null && !authorized ? (
-                    <Banner
-                        variant="warning"
-                        title={a("unauthorized")}
-                    >
-                        <div className={styles.summary}>
-                            <Button
-                                type="button"
-                                size="small"
-                                onClick={() => void tools.open("device")}
-                            >
-                                {a("devices")}
-                            </Button>
-                            {configure}
-                        </div>
-                    </Banner>
-                ) : null}
+                )}
                 {enabled && settings && (
                     <div className={styles.row}>
                         <div className={styles.summary}>
@@ -476,7 +513,7 @@ export function PublishForm({
             </section>
             <section className={styles.section}>
                 <div className={styles.row}>
-                    <h2 className={styles.title}>{t("notes")}</h2>
+                    <h2 className={styles.title}>{t("releaseText")}</h2>
                     {locales.length > 1 && (
                         <Select
                             aria-label={t("locale")}
@@ -489,67 +526,92 @@ export function PublishForm({
                                     value={l}
                                 >
                                     {l}
-                                    {l === defaultLocale ? " (" + t("defaultLocale") + ")" : ""}
-                                    {translations[l]?.trim() ? " ✓" : ""}
+                                    {l === defaultLocale ? ` (${t("defaultLocale")})` : ""}
+                                    {hasReleaseNotes(translations[l] ?? "") ? " ✓" : ""}
                                 </Select.Option>
                             ))}
                         </Select>
                     )}
                 </div>
-                <div className={styles.editor}>
-                    <div className={styles.toolbar}>
-                        <button
-                            type="button"
-                            aria-pressed={!preview}
-                            onClick={() => setPreview(false)}
-                        >
-                            {t("write")}
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={preview}
-                            onClick={() => setPreview(true)}
-                        >
-                            {t("preview")}
-                        </button>
-                        <span className={styles.hint}>{t("markdown")}</span>
-                    </div>
-                    <div className={styles.body}>
-                        {preview ? (
-                            note.trim() ? (
-                                <div
-                                    className="markdown-body"
-                                    dangerouslySetInnerHTML={{ __html: renderMarkdown(note) }}
-                                />
+                <FormControl disabled={pending}>
+                    <FormControl.Label>{t("description")}</FormControl.Label>
+                    <Textarea
+                        block
+                        resize="vertical"
+                        name="description"
+                        rows={3}
+                        maxLength={32768}
+                        value={description}
+                        onChange={(e) => editNotes(e.target.value, note)}
+                    />
+                    <FormControl.Caption>{t("descriptionHint")}</FormControl.Caption>
+                </FormControl>
+                <FormControl
+                    id="release-notes"
+                    disabled={pending}
+                >
+                    <FormControl.Label as={preview ? "span" : "label"}>
+                        {t("notes")}
+                    </FormControl.Label>
+                    <div className={styles.editor}>
+                        <div className={styles.toolbar}>
+                            <button
+                                type="button"
+                                aria-pressed={!preview}
+                                onClick={() => setPreview(false)}
+                            >
+                                {t("write")}
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={preview}
+                                onClick={() => setPreview(true)}
+                            >
+                                {t("preview")}
+                            </button>
+                            <span className={styles.hint}>{t("markdown")}</span>
+                        </div>
+                        <div className={styles.body}>
+                            {preview ? (
+                                previewMarkdown.trim() ? (
+                                    <>
+                                        {!note.trim() && (
+                                            <p className={styles.previewSource}>
+                                                {t("previewFromDescription")}
+                                            </p>
+                                        )}
+                                        <div
+                                            className="markdown-body"
+                                            dangerouslySetInnerHTML={{
+                                                __html: renderMarkdown(previewMarkdown),
+                                            }}
+                                        />
+                                    </>
+                                ) : (
+                                    <span className="gh-muted">{t("previewEmpty")}</span>
+                                )
                             ) : (
-                                <span className="gh-muted">{t("previewEmpty")}</span>
-                            )
-                        ) : (
-                            <Textarea
-                                block
-                                resize="vertical"
-                                name="changes"
-                                aria-label={t("notes")}
-                                maxLength={32768}
-                                rows={10}
-                                disabled={pending}
-                                value={note}
-                                onChange={(e) =>
-                                    setTranslations({
-                                        ...translations,
-                                        [language]: e.target.value,
-                                    })
-                                }
-                            />
-                        )}
+                                <Textarea
+                                    block
+                                    resize="vertical"
+                                    name="changes"
+                                    id="release-notes"
+                                    maxLength={32768}
+                                    rows={10}
+                                    disabled={pending}
+                                    value={note}
+                                    onChange={(e) => editNotes(description, e.target.value)}
+                                />
+                            )}
+                        </div>
                     </div>
-                </div>
+                </FormControl>
             </section>
             {enabled && (
                 <section className={styles.section}>
                     <h2 className={styles.title}>{t("scope")}</h2>
                     <div className="gh-box">
-                        <div className={"gh-box-row " + styles.summary}>
+                        <div className={`gh-box-row ${styles.summary}`}>
                             {[...platforms].map(([name, arches]) => (
                                 <span key={name}>
                                     <strong>{name}</strong>{" "}

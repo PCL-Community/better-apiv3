@@ -13,11 +13,23 @@ test("edits a localized draft, previews Markdown and resumes from the release li
     await page.getByRole("link", { name: "发布新版本" }).click();
     await expect(page.getByRole("combobox", { name: "发布频道" })).toHaveValue(channel);
     await page.getByLabel("版本号").fill("2.15.8");
+    const description = page.getByRole("textbox", { name: "更新描述" });
+    const summary = "启动速度更快了。\n\n现在也可以复制更新命令。";
+    await description.fill(summary);
+    await page.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(page.getByText("未填写更新日志，发布时将使用更新描述。")).toBeVisible();
+    await expect(page.locator(".markdown-body p")).toHaveText([
+        "启动速度更快了。",
+        "现在也可以复制更新命令。",
+    ]);
+    await page.getByRole("button", { name: "编辑", exact: true }).click();
     await page.getByRole("textbox", { name: "更新日志" }).fill("**修复更新**");
     await page.getByRole("button", { name: "预览", exact: true }).click();
     await expect(page.locator(".markdown-body strong")).toHaveText("修复更新");
+    await expect(page.getByText("未填写更新日志，发布时将使用更新描述。")).toHaveCount(0);
     await page.getByRole("button", { name: "编辑", exact: true }).click();
     await page.getByLabel("更新日志语言").selectOption("en-US");
+    await expect(description).toHaveValue("");
     await page.getByRole("textbox", { name: "更新日志" }).fill("Fix updates");
     await page.getByRole("button", { name: "保存草稿" }).click();
     await expect(page).toHaveURL(/draft=[\da-f-]+/);
@@ -26,8 +38,10 @@ test("edits a localized draft, previews Markdown and resumes from the release li
     await cancel.click();
     await expect(page).toHaveURL(list);
     await page.getByRole("link", { name: "2.15.8" }).click();
+    await expect(description).toHaveValue(summary);
     await expect(page.getByRole("textbox", { name: "更新日志" })).toHaveValue("**修复更新**");
     await page.getByLabel("更新日志语言").selectOption("en-US");
+    await expect(description).toHaveValue("");
     await expect(page.getByRole("textbox", { name: "更新日志" })).toHaveValue("Fix updates");
     await page.getByLabel("版本号").fill("2.15.9");
     await page.getByRole("button", { name: "保存草稿" }).click();

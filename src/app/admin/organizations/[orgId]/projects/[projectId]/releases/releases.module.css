@@ -87,6 +87,7 @@
 }
 
 .editor {
+    width: 100%;
     border: 1px solid var(--borderColor-default);
     border-radius: 6px;
     min-width: 0;
@@ -142,6 +143,12 @@
 
 .body textarea {
     font: 14px/1.55 var(--fontStack-monospace, monospace);
+}
+
+.previewSource {
+    margin: 0 0 12px;
+    font-size: 12px;
+    color: var(--fgColor-muted);
 }
 
 .row {

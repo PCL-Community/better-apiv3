@@ -98,29 +98,29 @@ file formats supported by the application.
 ```yaml
 version: 1
 build:
-    workflow: build.yml
-    reusableWorkflows: []
-    followUps: [notify.yml]
-    versionFile: project.json
-    basePointer: /version/base
-    codePointer: /version/code
+  workflow: build.yml
+  reusableWorkflows: [ ]
+  followUps: [ notify.yml ]
+  versionFile: project.json
+  basePointer: /version/base
+  codePointer: /version/code
 channels:
-    stable: stable
-    beta: beta
-    nightly: nightly
+  stable: stable
+  beta: beta
+  nightly: nightly
 platforms:
-    windows:
-        architectures: [x64, arm64]
-        packages: [portable, zip]
-        direct: portable
-    linux:
-        architectures: [x64, arm64]
-        packages: [tar-gz, deb, rpm]
-        direct: tar-gz
-    macos:
-        architectures: [x64, arm64]
-        packages: [macos-app, dmg]
-        direct: macos-app
+  windows:
+    architectures: [ x64, arm64 ]
+    packages: [ portable, zip ]
+    direct: portable
+  linux:
+    architectures: [ x64, arm64 ]
+    packages: [ tar-gz, deb, rpm ]
+    direct: tar-gz
+  macos:
+    architectures: [ x64, arm64 ]
+    packages: [ macos-app, dmg ]
+    direct: macos-app
 ```
 
 The example assumes a JSON file such as `{"version":{"base":"2.15.1","code":524}}`. Omit `followUps`
@@ -214,9 +214,20 @@ RPM packages before calculating their digests. For a native Sparkle archive, inc
 
 ## Operations
 
-Open **Releases**, choose **Publish a new release**, select a channel and enter the version and
-localized release notes. Saving a draft does not allocate a version code. **Publish release** signs
-the proposal on the authorized browser. Wait for the release details page before closing the tab.
+Open **Releases**, choose **Publish a new release**, select a channel and enter the version. For
+each language, write the **Update description** as plain text for the client and the **Release
+notes** as detailed Markdown. GitHub uses the default language. Sparkle embeds the default or first
+available translation, or links to each translation. Both use the detailed text when available and
+otherwise show the description. Saving a draft does not allocate a version code. **Publish release**
+signs the proposal in the authorized browser. Wait for the release details page before closing the
+tab.
+
+The editor stores each translation as a single string. A leading `<summary>…</summary>` contains the
+full description, with `&`, `<` and `>` encoded as HTML entities. Two newlines separate it from the
+detailed Markdown. An empty `<summary></summary>` explicitly omits the client description. Clients
+can read this format in the signed index's `changes` or the localized `notesMarkdown` from
+`GET /v3/{org}/{project}/releases/{releaseId}/notes`. The endpoint also reports `githubPublished`
+even when a published release has no text.
 
 The worker waits for required mirrors and includes verified mirror URLs in the update index.
 Register every enabled mirror prefix on each signer. Each signer verifies the build identity,

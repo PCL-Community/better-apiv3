@@ -6,6 +6,7 @@ import { isKnownApiErrorCode } from "@/i18n/errors";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { githubUrl } from "@/lib/github-url";
 import { renderMarkdown } from "@/lib/markdown";
+import { splitReleaseNotes } from "@/lib/release-notes";
 import type { listDistributionJobs } from "@/modules/automation/distribution";
 import type { publicationFiles, publicationHistory } from "@/modules/automation/service";
 import type { ProjectDto } from "@/modules/projects/schemas";
@@ -139,13 +140,13 @@ function Progress({ plan, jobs }: { plan: Plan; jobs: Jobs }) {
                     const skipped = !done && !current && (cancelled || failed);
                     const Icon = done
                         ? CheckCircleFillIcon
-                        : !current
-                          ? CircleIcon
-                          : failed
-                            ? XCircleFillIcon
-                            : cancelled
-                              ? SkipIcon
-                              : DotFillIcon;
+                        : current
+                          ? failed
+                              ? XCircleFillIcon
+                              : cancelled
+                                ? SkipIcon
+                                : DotFillIcon
+                          : CircleIcon;
                     const color = done
                         ? "success"
                         : !current || cancelled
@@ -157,20 +158,20 @@ function Progress({ plan, jobs }: { plan: Plan; jobs: Jobs }) {
                         ? t("success")
                         : skipped
                           ? r("skippedStep")
-                          : !current
-                            ? t("pending")
-                            : failed || cancelled
-                              ? failed
-                                  ? t("failed")
-                                  : a("cancelled")
-                              : key === "sign"
-                                  || key === "renew"
-                                  || key === "pause"
-                                  || (key === "activate" && plan.activating)
-                                ? r("approvalCount", { count: plan.signatureCount })
-                                : plan.state === "queued"
-                                  ? t("dispatch")
-                                  : t("running");
+                          : current
+                            ? failed || cancelled
+                                ? failed
+                                    ? t("failed")
+                                    : a("cancelled")
+                                : key === "sign"
+                                    || key === "renew"
+                                    || key === "pause"
+                                    || (key === "activate" && plan.activating)
+                                  ? r("approvalCount", { count: plan.signatureCount })
+                                  : plan.state === "queued"
+                                    ? t("dispatch")
+                                    : t("running")
+                            : t("pending");
                     return (
                         <li
                             key={key}
@@ -592,6 +593,7 @@ export function AutomatedRelease({
         notes.find((n) => n.locale === lang)
         ?? notes.find((n) => n.locale === defaultLocale)
         ?? notes[0];
+    const { description, markdown } = splitReleaseNotes(selected?.notesMarkdown ?? "");
     return (
         <div className={styles.detail}>
             {plan.state === "failed" && access && (
@@ -661,7 +663,7 @@ export function AutomatedRelease({
                         <div className={styles.toolbar}>
                             <h2>
                                 <BookIcon size={16} />
-                                {t("notes")}
+                                {description.trim() ? t("releaseText") : t("notes")}
                             </h2>
                             {notes.length > 1 && (
                                 <Select
@@ -680,14 +682,35 @@ export function AutomatedRelease({
                                 </Select>
                             )}
                         </div>
-                        {selected ? (
+                        {selected && (description.trim() || markdown.trim()) ? (
                             <div
                                 lang={selected.locale}
-                                className={`markdown-body ${styles.body}`}
-                                dangerouslySetInnerHTML={{
-                                    __html: renderMarkdown(selected.notesMarkdown),
-                                }}
-                            />
+                                className={styles.body}
+                            >
+                                {description.trim() && (
+                                    <div className={styles.description}>
+                                        <strong className={styles.noteLabel}>
+                                            {t("description")}
+                                        </strong>
+                                        <p>{description}</p>
+                                    </div>
+                                )}
+                                {markdown.trim() && (
+                                    <>
+                                        {description.trim() && (
+                                            <strong className={styles.noteLabel}>
+                                                {t("notes")}
+                                            </strong>
+                                        )}
+                                        <div
+                                            className="markdown-body"
+                                            dangerouslySetInnerHTML={{
+                                                __html: renderMarkdown(markdown),
+                                            }}
+                                        />
+                                    </>
+                                )}
+                            </div>
                         ) : (
                             <div className={`${styles.body} gh-muted`}>{t("emptyNotes")}</div>
                         )}

@@ -53,7 +53,7 @@ export async function getPublicReleaseNotes(input: {
                 throw ApiError.notFound("RELEASE_NOT_FOUND", "版本不存在");
             }
             const [deployment] = await db
-                .select({ id: automationPlans.id })
+                .select({ githubPublishedAt: automationPlans.githubPublishedAt })
                 .from(automationPlans)
                 .where(
                     and(eq(automationPlans.id, release.id), isNotNull(automationPlans.publishedAt)),
@@ -67,9 +67,6 @@ export async function getPublicReleaseNotes(input: {
                 .from(releaseNotes)
                 .where(eq(releaseNotes.releaseId, release.id));
             const available = publicReleaseNotes(projectRow.project, release.notes, rows);
-            if (available.size === 0) {
-                throw ApiError.notFound("RELEASE_NOTES_NOT_FOUND", "发布说明不存在");
-            }
             const negotiation = negotiateLocale({
                 query: input.queryLocale,
                 acceptLanguage: input.acceptLanguage,
@@ -81,18 +78,16 @@ export async function getPublicReleaseNotes(input: {
                 availableLocales: Array.from(available.keys()),
                 projectDefaultLocale: projectRow.project.defaultLocale,
             });
-            if (!selection) {
-                throw ApiError.notFound("RELEASE_NOTES_NOT_FOUND", "发布说明不存在");
-            }
             return {
                 releaseId: release.id,
                 version: release.version,
                 versionCode: release.versionCode,
                 requestedLocale: negotiation.requestedLocale,
-                locale: selection.locale,
-                fallbackUsed: selection.fallbackUsed,
+                locale: selection?.locale ?? negotiation.locale,
+                fallbackUsed: selection?.fallbackUsed ?? false,
                 availableLocales: Array.from(available.keys()),
-                notesMarkdown: available.get(selection.locale) ?? "",
+                notesMarkdown: selection ? (available.get(selection.locale) ?? "") : "",
+                githubPublished: deployment.githubPublishedAt != null,
             };
         },
     });
