@@ -1,6 +1,0 @@
-rateLimit:
-    enabled: false
-tools:
-    sqv: ./tests/fixtures/shims/sqv
-    dpkgDeb: ./tests/fixtures/shims/dpkg-deb
-    createrepoC: ./tests/fixtures/shims/createrepo_c

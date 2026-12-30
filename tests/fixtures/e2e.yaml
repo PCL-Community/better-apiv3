@@ -1,3 +1,0 @@
-# Each Chromium scenario shares the same loopback address and fixture account.
-rateLimit:
-    enabled: false
