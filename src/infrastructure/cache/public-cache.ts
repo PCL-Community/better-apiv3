@@ -21,9 +21,25 @@ type L1Entry = {
 
 const MAX_L1_ENTRIES = 500;
 const MAX_L1_BYTES = 32 * 1024 * 1024;
+const REMOTE_NS_TTL_MS = 500;
+
+type InvalidationListener = (namespaceKey: string | null) => void;
+const invalidationListeners = new Set<InvalidationListener>();
+
+export function onPublicCacheInvalidate(listener: InvalidationListener): () => void {
+    invalidationListeners.add(listener);
+    return () => invalidationListeners.delete(listener);
+}
+
+function notifyInvalidate(namespaceKey: string | null): void {
+    for (const listener of invalidationListeners) {
+        listener(namespaceKey);
+    }
+}
 
 class PublicL1Cache {
     readonly localNamespaceVersions = new Map<string, number>();
+    readonly remoteNamespaceCache = new Map<string, { value: string; until: number }>();
     readonly pendingVersions = new Map<string, Promise<string | null>>();
     private readonly store = new Map<string, L1Entry>();
     private totalBytes = 0;
@@ -101,6 +117,7 @@ class PublicL1Cache {
 
     clear(): void {
         this.store.clear();
+        this.remoteNamespaceCache.clear();
         this.totalBytes = 0;
     }
 }
@@ -279,18 +296,33 @@ async function loadPublicValue<T>(
 }
 
 export async function getNamespaceVersion(namespaceKey: string): Promise<string | null> {
-    const { localNamespaceVersions, pendingVersions } = getL1();
+    const { localNamespaceVersions, remoteNamespaceCache, pendingVersions } = getL1();
     const localVersion = localNamespaceVersions.get(namespaceKey) ?? 0;
     const redis = getActiveRedis();
     if (!redis) {
         return `l${localVersion}`;
     }
     const key = `${namespaceKey}:${localVersion}`;
+    if (process.env.NODE_ENV === "production") {
+        const cached = remoteNamespaceCache.get(key);
+        if (cached && Date.now() < cached.until) {
+            return cached.value;
+        }
+    }
     let version = pendingVersions.get(key);
     if (!version) {
         version = redis
             .get(namespaceKey)
-            .then((remote) => `${remote ?? "0"}:${localVersion}`)
+            .then((remote) => {
+                const resolved = `${remote ?? "0"}:${localVersion}`;
+                if (process.env.NODE_ENV === "production") {
+                    remoteNamespaceCache.set(key, {
+                        value: resolved,
+                        until: Date.now() + REMOTE_NS_TTL_MS,
+                    });
+                }
+                return resolved;
+            })
             .catch(() => null)
             .finally(() => {
                 if (pendingVersions.get(key) === version) {
@@ -307,10 +339,16 @@ export async function bumpNamespaceVersion(
     localPrefix: string,
 ): Promise<void> {
     const cache = getL1();
-    const { localNamespaceVersions, pendingVersions } = cache;
+    const { localNamespaceVersions, remoteNamespaceCache, pendingVersions } = cache;
     const nextLocal = (localNamespaceVersions.get(namespaceKey) ?? 0) + 1;
     localNamespaceVersions.set(namespaceKey, nextLocal);
+    for (const k of remoteNamespaceCache.keys()) {
+        if (k.startsWith(`${namespaceKey}:`)) {
+            remoteNamespaceCache.delete(k);
+        }
+    }
     cache.deleteByPrefix(localPrefix);
+    notifyInvalidate(namespaceKey);
     const redis = getActiveRedis();
     if (!redis) {
         return;
@@ -322,6 +360,18 @@ export async function bumpNamespaceVersion(
     } finally {
         pendingVersions.delete(`${namespaceKey}:${nextLocal}`);
     }
+}
+
+export async function invalidateChannelHeadCache(input: {
+    orgSlug: string;
+    projectSlug: string;
+    channelSlug?: string;
+}): Promise<void> {
+    const ns = `pub:ns:head:${input.orgSlug}:${input.projectSlug}`;
+    const prefix = input.channelSlug
+        ? `pub:head:${input.orgSlug}:${input.projectSlug}:${input.channelSlug}:`
+        : `pub:head:${input.orgSlug}:${input.projectSlug}:`;
+    await bumpNamespaceVersion(ns, prefix);
 }
 
 export async function invalidateChannelManifestCache(input: {
@@ -370,4 +420,5 @@ export async function invalidateReleaseNotesCache(releaseId: string): Promise<vo
 
 export function clearPublicL1Cache(): void {
     getL1().clear();
+    notifyInvalidate(null);
 }

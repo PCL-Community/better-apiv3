@@ -7,6 +7,8 @@ import { validateDevice } from "./device.mjs";
 import { requireThat, SHA, UUID } from "./protocol.mjs";
 import { xpath } from "./verify-sparkle.mjs";
 
+const PKCS11_BIN = fileURLToPath(new URL("./bin/pkcs11", import.meta.url));
+
 export function validateFeed(request, policy) {
     const { planId, projectId, destination, required, sha256 } = request;
     const bytes = Buffer.from(request.bytes, "base64");
@@ -100,7 +102,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
         const device = policy.devices[keyId];
         validateDevice(device);
         const signature = execFileSync(
-            fileURLToPath(new URL("./target/release/pkcs11", import.meta.url)),
+            PKCS11_BIN,
             [
                 `sparkle-${scheme}`,
                 device.module,

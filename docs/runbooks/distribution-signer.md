@@ -58,7 +58,7 @@ the registered OpenPGP certificates. Omit unused destinations.
 }
 ```
 
-Install the signer directory with its executable scripts, run `cargo build --release --locked` in it
+Install the signer directory with its executable scripts, run `make build` in it
 and install `xmllint` at `/usr/bin/xmllint`. Configure each channel's canonical feed URL and the
 archive base used in the enclosure. The command checks the publication against the plan ID, app ID,
 feed scope, archive path, expiry and device policy before using the dedicated feed keys. Use
@@ -69,7 +69,7 @@ Set the workflow's `APIV3_PACKAGE_SIGNER_URL` to the package signer's HTTPS endp
 `/sign-package` and set `SPARKLE_PUBLIC_KEY` to the Base64 encoding of the 32-byte public key. The
 archive signer uses `/usr/bin/unzip` and `/usr/bin/xmllint` to check the bundle and Mach-O
 architecture before signing. Its per-channel `sparkle` policy uses `bundleId`, `publicKey`,
-`command` (the absolute path to `signer/target/release/pkcs11`), `module`, `tokenSerial`, `ckaIdHex`
+`command` (the absolute path to `signer/bin/pkcs11`), `module`, `tokenSerial`, `ckaIdHex`
 and `pinFile`. Enable Sparkle on the channel before the first client build and include the feed keys
 in its root-signed channel authorization.
 

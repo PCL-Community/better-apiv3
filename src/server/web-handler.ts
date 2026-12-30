@@ -7,6 +7,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 
 import { productionSecurityHeaders } from "../../next.config";
 import { createPublicApp } from "./public-app";
+import { attachEdgeCacheCapture, tryServePublicFastPath } from "./public-fast-path";
 
 function isPublicRead(req: IncomingMessage): boolean {
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -35,25 +36,34 @@ export function createWebHandler(
     );
 
     return async (req, res) => {
-        const path = req.url?.split("?", 1)[0] ?? "";
-        const large =
-            req.method === "PUT" && /^\/api\/v3\/automation\/plans\/[^/]+\/files$/.test(path);
-        if (!large && !req.complete) {
-            const timer = setTimeout(() => {
-                if (!req.complete) {
-                    req.destroy();
-                }
-            }, 30000);
-            timer.unref();
-            const stop = () => clearTimeout(timer);
-            req.once("end", stop);
-            req.once("close", stop);
+        const rawUrl = req.url ?? "/";
+        const qIdx = rawUrl.indexOf("?");
+        const path = qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
+        const publicRead = isPublicRead(req);
+        if (!publicRead) {
+            const large =
+                req.method === "PUT" && /^\/api\/v3\/automation\/plans\/[^/]+\/files$/.test(path);
+            if (!large && !req.complete) {
+                const timer = setTimeout(() => {
+                    if (!req.complete) {
+                        req.destroy();
+                    }
+                }, 30000);
+                timer.unref();
+                const stop = () => clearTimeout(timer);
+                req.once("end", stop);
+                req.once("close", stop);
+            }
         }
         try {
-            if (isPublicRead(req)) {
+            if (publicRead) {
+                if (await tryServePublicFastPath(req, res, rawUrl, path)) {
+                    return;
+                }
                 for (const { key, value } of productionSecurityHeaders) {
                     res.setHeader(key, value);
                 }
+                attachEdgeCacheCapture(req, res, rawUrl, path);
                 await servePublic(req, res);
             } else {
                 const address = peerAddress(

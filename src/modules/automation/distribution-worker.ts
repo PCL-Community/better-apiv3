@@ -1,3 +1,4 @@
+import { invalidateChannelHeadCache } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import {
     artifacts,
@@ -12,7 +13,9 @@ import {
     type DistributionJob,
     distributionJobs,
     objectMirrorStates,
+    organizations,
     projectRepoConfigs,
+    projects,
     projectSparkleConfigs,
     repoPackages,
     repoPublications,
@@ -1044,9 +1047,24 @@ async function activate(tx: Tx, a: Approval, job: DistributionJob) {
 }
 
 export async function invalidate(a: Approval) {
+    const [row] = await getDb()
+        .select({ orgSlug: organizations.slug, projectSlug: projects.slug })
+        .from(projects)
+        .innerJoin(organizations, eq(organizations.id, projects.organizationId))
+        .where(eq(projects.id, a.projectId))
+        .limit(1);
     await Promise.all([
         invalidateRepoCacheForProject(a.projectId, a.channelId),
         invalidateSparkleCacheForProject(a.projectId, a.channelId),
+        ...(row
+            ? [
+                  invalidateChannelHeadCache({
+                      orgSlug: row.orgSlug,
+                      projectSlug: row.projectSlug,
+                      channelSlug: a.channel,
+                  }),
+              ]
+            : []),
     ]);
 }
 

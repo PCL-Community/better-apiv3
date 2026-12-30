@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
+import { randomFillSync } from "node:crypto";
 import type { Logger } from "pino";
 
 import type { AuthSession } from "../auth/types";
@@ -23,12 +24,52 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
+// Batched CSPRNG RFC 4122 v4 UUID generator (1 syscall per 256 UUIDs).
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+const UUID_POOL_SIZE = 4096;
+const uuidPool = Buffer.allocUnsafe(UUID_POOL_SIZE);
+let uuidPoolOffset = UUID_POOL_SIZE;
+
+export function fastUuid(): string {
+    if (uuidPoolOffset + 16 > UUID_POOL_SIZE) {
+        randomFillSync(uuidPool);
+        uuidPoolOffset = 0;
+    }
+    const o = uuidPoolOffset;
+    uuidPoolOffset += 16;
+    const b = uuidPool;
+    const b6 = (b[o + 6]! & 0x0f) | 0x40;
+    const b8 = (b[o + 8]! & 0x3f) | 0x80;
+    return (
+        HEX_BYTES[b[o]!]!
+        + HEX_BYTES[b[o + 1]!]!
+        + HEX_BYTES[b[o + 2]!]!
+        + HEX_BYTES[b[o + 3]!]!
+        + "-"
+        + HEX_BYTES[b[o + 4]!]!
+        + HEX_BYTES[b[o + 5]!]!
+        + "-"
+        + HEX_BYTES[b6]!
+        + HEX_BYTES[b[o + 7]!]!
+        + "-"
+        + HEX_BYTES[b8]!
+        + HEX_BYTES[b[o + 9]!]!
+        + "-"
+        + HEX_BYTES[b[o + 10]!]!
+        + HEX_BYTES[b[o + 11]!]!
+        + HEX_BYTES[b[o + 12]!]!
+        + HEX_BYTES[b[o + 13]!]!
+        + HEX_BYTES[b[o + 14]!]!
+        + HEX_BYTES[b[o + 15]!]!
+    );
+}
+
 export function sanitizeRequestId(raw: string | null | undefined): string {
     const trimmed = raw?.trim();
     if (trimmed && REQUEST_ID_RE.test(trimmed)) {
         return trimmed;
     }
-    return crypto.randomUUID();
+    return fastUuid();
 }
 
 export function requestContext(options?: {
@@ -37,9 +78,9 @@ export function requestContext(options?: {
     const surface = options?.surface ?? "unknown";
     return async (c, next) => {
         const requestId = sanitizeRequestId(c.req.header("x-request-id"));
-        const logger = getLogger().child({ requestId });
+        const rootLogger = getLogger();
         c.set("requestId", requestId);
-        c.set("logger", logger);
+        c.set("logger", rootLogger);
         const startedAt = performance.now();
 
         await next();
@@ -61,13 +102,13 @@ export function requestContext(options?: {
             route,
         });
 
-        if (logger.isLevelEnabled("info")) {
-            const url = new URL(c.req.url);
-            const locale = url.searchParams.get("locale") ?? c.res.headers.get("content-language");
-            logger.info(
+        if (rootLogger.isLevelEnabled("info")) {
+            const locale = c.req.query("locale") ?? c.res.headers.get("content-language");
+            rootLogger.info(
                 {
+                    requestId,
                     method: c.req.method,
-                    path: url.pathname,
+                    path: c.req.path,
                     status: c.res.status,
                     durationMs: Math.round(durationMs),
                     ...(locale ? { locale } : {}),

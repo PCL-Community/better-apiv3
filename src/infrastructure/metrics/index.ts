@@ -2,16 +2,45 @@ type Labels = Record<string, string>;
 
 type MetricType = "counter" | "gauge" | "histogram";
 
+const ESCAPE_RE = /[\\"\n]/;
+
 function escapeLabelValue(value: string): string {
+    if (!ESCAPE_RE.test(value)) {
+        return value;
+    }
     return value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/"/g, '\\"');
 }
 
 function formatLabels(labels: Labels): string {
-    const entries = Object.entries(labels).sort(([a], [b]) => a.localeCompare(b));
-    if (entries.length === 0) {
+    const keys = Object.keys(labels);
+    const len = keys.length;
+    if (len === 0) {
         return "";
     }
-    return `{${entries.map(([key, value]) => `${key}="${escapeLabelValue(value)}"`).join(",")}}`;
+    if (len === 1) {
+        const k0 = keys[0]!;
+        return `{${k0}="${escapeLabelValue(labels[k0]!)}"}`;
+    }
+    if (len === 2) {
+        let k0 = keys[0]!;
+        let k1 = keys[1]!;
+        if (k0 > k1) {
+            const tmp = k0;
+            k0 = k1;
+            k1 = tmp;
+        }
+        return `{${k0}="${escapeLabelValue(labels[k0]!)}",${k1}="${escapeLabelValue(labels[k1]!)}"}`;
+    }
+    keys.sort();
+    let out = "{";
+    for (let i = 0; i < len; i += 1) {
+        const k = keys[i]!;
+        if (i > 0) {
+            out += ",";
+        }
+        out += `${k}="${escapeLabelValue(labels[k]!)}"`;
+    }
+    return `${out}}`;
 }
 
 function labelKey(labels: Labels): string {

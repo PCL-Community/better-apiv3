@@ -1,4 +1,4 @@
-import { getOrLoadCached } from "@/infrastructure/cache/public-cache";
+import { getNamespaceVersion, getOrLoadCached } from "@/infrastructure/cache/public-cache";
 import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
 import { getDb } from "@/infrastructure/db";
 import {
@@ -355,11 +355,14 @@ export function createAutomationPublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
     app.openapi(headRoute, async (c) => {
         const { org, project, channel } = c.req.valid("param");
+        const prod = process.env.NODE_ENV === "production";
+        const ns = prod ? await getNamespaceVersion(`pub:ns:head:${org}:${project}`) : null;
         const { value: row } = await getOrLoadCached({
             kind: "channel_head",
-            key: JSON.stringify(["head", org, project, channel]),
-            ttlSeconds: 1,
-            cacheable: false,
+            key: `pub:head:${org}:${project}:${channel}:v${ns ?? "0"}`,
+            ttlSeconds: 2,
+            cacheable: prod && ns !== null,
+            isUsable: (value) => value.validUntilMs > Date.now(),
             loader: async () => {
                 const [result] = await getDb()
                     .select({
@@ -380,19 +383,34 @@ export function createAutomationPublicRoutes() {
                 if (!result?.envelope) {
                     throw missing();
                 }
-                return { envelope: result.envelope, delegation: result.delegation };
+                const validUntil = headValidity(result.envelope.payload);
+                const json = JSON.stringify(result.envelope);
+                const etag = result.delegation
+                    ? `"${sha256(json + result.delegation)}"`
+                    : null;
+                return {
+                    json,
+                    delegation: result.delegation,
+                    etag,
+                    validUntilMs: validUntil.getTime(),
+                };
             },
         });
-        const validUntil = headValidity(row.envelope.payload);
-        c.header(
-            "Cache-Control",
-            "public, max-age=" + cacheMaxAgeUntil(validUntil, new Date(), 30) + ", must-revalidate",
-        );
-        if (row.delegation) {
-            c.header("X-ApiV3-Delegation", row.delegation);
-            c.header("ETag", `"${sha256(JSON.stringify(row.envelope) + row.delegation)}"`);
+        if (row.validUntilMs <= Date.now()) {
+            throw ApiError.unavailable("HEAD_EXPIRED", "更新信息已过期，请稍后重试");
         }
-        return c.json(row.envelope, 200);
+        const headers: Record<string, string> = {
+            "Content-Type": "application/json; charset=UTF-8",
+            "Cache-Control":
+                "public, max-age="
+                + cacheMaxAgeUntil(new Date(row.validUntilMs), new Date(), 30)
+                + ", must-revalidate",
+        };
+        if (row.delegation && row.etag) {
+            headers["X-ApiV3-Delegation"] = row.delegation;
+            headers.ETag = row.etag;
+        }
+        return c.body(row.json, 200, headers);
     });
     app.openapi(
         createRoute({
@@ -434,9 +452,9 @@ export function createAutomationPublicRoutes() {
         const hash = file.slice(0, 64);
         const { value: bytes } = await getOrLoadCached({
             kind: "release_index",
-            key: JSON.stringify(["index", org, project, hash]),
-            ttlSeconds: 60,
-            cacheable: false,
+            key: `pub:index:${org}:${project}:${hash}`,
+            ttlSeconds: 300,
+            cacheable: process.env.NODE_ENV === "production",
             loader: async () => {
                 const [row] = await getDb()
                     .select({ bytes: automationPlans.indexBytes })

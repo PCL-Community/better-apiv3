@@ -6,16 +6,16 @@ offline. The signer initiates outbound HTTPS requests and needs no inbound port.
 
 ## Build
 
-Use Linux and Node.js 26. Install stable Rust, Cargo and a system linker on the build host. Run the
-commands in this guide from the repository root.
+Use Linux and Node.js 26. Install a C11 compiler (`cc`, e.g., GCC or Clang) and `make` on the build
+host. Run the commands in this guide from the repository root.
 
 ```sh
-cargo build --manifest-path signer/Cargo.toml --release --locked
+make -C signer build
 ```
 
-Deploy the Node.js modules and `signer/target/release/pkcs11` together, preserving their relative
-paths. Install the vendor's PKCS #11 library on each host. The Rust helper loads it through
-[cryptoki](https://docs.rs/cryptoki/0.12.1/cryptoki/). The module must expose `C_GetInterface` or
+Deploy the Node.js modules and `signer/bin/pkcs11` together, preserving their relative paths.
+Install the vendor's PKCS #11 library on each host. The native C11 helper loads it directly through
+`dlopen` with zero third-party dependencies. The module must expose `C_GetInterface` or
 `C_GetFunctionList` and support a signature length query before signing. The helper inherits only
 `PATH=/usr/bin:/bin`, so configure the vendor client at the system level. Restrict write access to
 the helper, the library and the local configuration to administrators.
@@ -292,7 +292,7 @@ account.
   The current packaging convention uses release 1, epoch 0, a tilde for prereleases and
   `+nightly.<run-number>.<commit-prefix>` for nightly RPM versions. Confirm that unattended signing
   is available to the service account.
-- For Sparkle, install `unzip`, `xmllint` and the Rust PKCS#11 helper. Pin the bundle identifier and
+- For Sparkle, install `unzip`, `xmllint` and the native C11 PKCS#11 helper. Pin the bundle identifier and
   the same Base64-encoded 32-byte Ed25519 public key embedded in the application. Use a separate
   non-exportable signing key for this purpose.
 
@@ -366,6 +366,5 @@ Run the local checks below. They use ephemeral keys, simulated GitHub responses 
 library. Run the hardware checks separately.
 
 ```sh
-cargo test --manifest-path signer/Cargo.toml --locked
-node --test signer/tests/signer.test.mjs
+make -C signer test
 ```

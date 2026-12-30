@@ -1,9 +1,11 @@
+import { invalidateChannelHeadCache } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import {
     automationChannels,
     automationPlans,
     channels,
     channelSparklePointers,
+    organizations,
     projectDelegations,
     projects,
     signingKeys,
@@ -179,12 +181,17 @@ export async function registerDelegation(
     const data = payloadSchema.parse(JSON.parse(text));
     const canonical = JSON.stringify(bundle);
     const hash = sha256(canonical);
-    return getDb().transaction(async (tx) => {
+    const saved = await getDb().transaction(async (tx) => {
         const access = await requireLockedProjectRole(tx, userId, projectId, "owner", "update");
         await bumpOrganizationPolicy(tx, access.organizationId);
         const [project] = await tx
-            .select()
+            .select({
+                organizationId: projects.organizationId,
+                slug: projects.slug,
+                orgSlug: organizations.slug,
+            })
             .from(projects)
+            .innerJoin(organizations, eq(organizations.id, projects.organizationId))
             .where(eq(projects.id, projectId))
             .for("update");
         if (!project) {
@@ -299,8 +306,18 @@ export async function registerDelegation(
             action: "automation.delegated",
             metadata: { revision: data.revision, digest: hash, expiresAt: data.expiresAt },
         });
-        return { revision: data.revision, digest: hash };
+        return {
+            revision: data.revision,
+            digest: hash,
+            orgSlug: project.orgSlug,
+            projectSlug: project.slug,
+        };
     });
+    await invalidateChannelHeadCache({
+        orgSlug: saved.orgSlug,
+        projectSlug: saved.projectSlug,
+    });
+    return { revision: saved.revision, digest: saved.digest };
 }
 
 export async function currentDelegation(db: Reader, projectId: string, channelId: string) {

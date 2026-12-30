@@ -9,10 +9,15 @@ import type { Context, MiddlewareHandler } from "hono";
 
 type LocalBucket = {
     count: number;
+    remoteBase: number;
+    dirty: number;
     resetAt: number;
+    windowSeconds: number;
 };
 
 const MAX_LOCAL_BUCKETS = 10_000;
+const BATCH_FLUSH_INTERVAL_MS = 100;
+const BATCH_IMMEDIATE_THRESHOLD = 64;
 const REDIS_RATE_LIMIT_LUA = `
 local current = redis.call("INCR", KEYS[1])
 if current == 1 then
@@ -23,11 +28,33 @@ return current
 
 const globalForRateLimit = globalThis as typeof globalThis & {
     __betterApiv3RateLimits?: Map<string, LocalBucket>;
+    __betterApiv3RateLimitDirty?: Set<string>;
+    __betterApiv3RateLimitTimer?: NodeJS.Timeout | null;
 };
 const localBuckets = (globalForRateLimit.__betterApiv3RateLimits ??= new Map<
     string,
     LocalBucket
 >());
+const dirtyBuckets = (globalForRateLimit.__betterApiv3RateLimitDirty ??= new Set<string>());
+
+let cachedProxiesSource: readonly string[] | null = null;
+let cachedProxiesSet = new Set<string>();
+
+function getTrustedProxySet(): Set<string> {
+    const list = getConfig().security.trustedProxies;
+    if (list !== cachedProxiesSource) {
+        cachedProxiesSource = list;
+        const next = new Set<string>();
+        for (const item of list) {
+            const norm = normalizeIp(item);
+            if (norm) {
+                next.add(norm);
+            }
+        }
+        cachedProxiesSet = next;
+    }
+    return cachedProxiesSet;
+}
 
 function isRateLimitEnabled(): boolean {
     return getConfig().rateLimit.enabled;
@@ -55,13 +82,13 @@ export function peerAddress(remoteAddress?: string, forwarded?: string) {
     if (!peer) {
         return "unknown";
     }
-    const trusted = getConfig().security.trustedProxies.some(
-        (value) => normalizeIp(value) === peer,
-    );
-    if (!trusted || !forwarded) {
+    const proxies = getTrustedProxySet();
+    if (proxies.size === 0 || !forwarded || !proxies.has(peer)) {
         return peer;
     }
-    return normalizeIp(forwarded.split(",").at(-1)) ?? peer;
+    const lastComma = forwarded.lastIndexOf(",");
+    const tail = lastComma >= 0 ? forwarded.slice(lastComma + 1) : forwarded;
+    return normalizeIp(tail) ?? peer;
 }
 
 function clientIp(c: Context<AppEnv>): string {
@@ -69,6 +96,120 @@ function clientIp(c: Context<AppEnv>): string {
         requestScope.getStore()?.address
         ?? peerAddress(c.env?.remoteAddress, c.req.header("x-forwarded-for"))
     );
+}
+
+function flushDirtyBuckets(): void {
+    globalForRateLimit.__betterApiv3RateLimitTimer = null;
+    if (dirtyBuckets.size === 0) {
+        return;
+    }
+    const redis = process.env.NODE_ENV === "test" ? null : getRedis();
+    if (!redis) {
+        dirtyBuckets.clear();
+        return;
+    }
+    const keys = Array.from(dirtyBuckets);
+    dirtyBuckets.clear();
+    const pipe = redis.pipeline();
+    const entries: Array<{ key: string; bucket: LocalBucket; sent: number }> = [];
+    for (const key of keys) {
+        const bucket = localBuckets.get(key);
+        if (!bucket || bucket.dirty <= 0) {
+            continue;
+        }
+        const sent = bucket.dirty;
+        bucket.dirty = 0;
+        pipe.incrby(key, sent);
+        pipe.expire(key, bucket.windowSeconds + 1);
+        entries.push({ key, bucket, sent });
+    }
+    if (entries.length === 0) {
+        return;
+    }
+    void pipe
+        .exec()
+        .then((results) => {
+            if (!results) {
+                return;
+            }
+            for (let i = 0; i < entries.length; i += 1) {
+                const res = results[i * 2];
+                const remoteTotal = res && !res[0] ? Number(res[1]) : NaN;
+                const entry = entries[i]!;
+                if (Number.isFinite(remoteTotal) && remoteTotal > entry.bucket.count) {
+                    // Fold other workers'/pods' count into our local baseline without double-counting.
+                    entry.bucket.remoteBase = Math.max(
+                        entry.bucket.remoteBase,
+                        remoteTotal - entry.bucket.count,
+                    );
+                }
+            }
+        })
+        .catch(() => {
+            // Keep local accounting if Redis is transiently unreachable.
+        });
+}
+
+function scheduleBatchFlush(): void {
+    if (!globalForRateLimit.__betterApiv3RateLimitTimer) {
+        const timer = setTimeout(flushDirtyBuckets, BATCH_FLUSH_INTERVAL_MS);
+        timer.unref();
+        globalForRateLimit.__betterApiv3RateLimitTimer = timer;
+    }
+}
+
+/**
+ * Synchronous, zero-Redis-RTT rate limit check for high-throughput public reads.
+ * Enforces exact local counting immediately and batches deltas to Redis asynchronously.
+ */
+export function consumePublicRateLimitFast(input: {
+    bucket: string;
+    key: string;
+    limit: number;
+    windowSeconds?: number;
+}): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+    const windowSeconds = input.windowSeconds ?? 60;
+    const now = Date.now();
+    const windowMs = windowSeconds * 1000;
+    const windowSlot = Math.floor(now / windowMs);
+    const resetAt = (windowSlot + 1) * windowMs;
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
+    const redisKey = `rl:${input.bucket}:${input.key}:${windowSlot}`;
+
+    let existing = localBuckets.get(redisKey);
+    if (!existing || existing.resetAt <= now) {
+        if (existing) {
+            localBuckets.delete(redisKey);
+        }
+        while (localBuckets.size >= MAX_LOCAL_BUCKETS) {
+            const oldestKey = localBuckets.keys().next().value;
+            if (!oldestKey) {
+                break;
+            }
+            localBuckets.delete(oldestKey);
+        }
+        existing = { count: 1, remoteBase: 0, dirty: 1, resetAt, windowSeconds };
+        localBuckets.set(redisKey, existing);
+    } else {
+        existing.count += 1;
+        existing.dirty += 1;
+    }
+
+    if (process.env.NODE_ENV === "production") {
+        dirtyBuckets.add(redisKey);
+        if (existing.dirty >= BATCH_IMMEDIATE_THRESHOLD) {
+            flushDirtyBuckets();
+        } else {
+            scheduleBatchFlush();
+        }
+    }
+
+    const effective = existing.count + existing.remoteBase;
+    return {
+        allowed: effective <= input.limit,
+        remaining: Math.max(0, input.limit - effective),
+        retryAfterSeconds,
+    };
 }
 
 export async function enforceRate(bucket: string, key: string, limit: number, windowSeconds = 60) {
@@ -88,6 +229,9 @@ export async function consumeRateLimit(input: {
     limit: number;
     windowSeconds: number;
 }): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number }> {
+    if (input.bucket === "public" && process.env.NODE_ENV === "production") {
+        return consumePublicRateLimitFast(input);
+    }
     const now = Date.now();
     const windowMs = input.windowSeconds * 1000;
     const windowSlot = Math.floor(now / windowMs);
@@ -124,7 +268,13 @@ export async function consumeRateLimit(input: {
             }
             localBuckets.delete(oldestKey);
         }
-        localBuckets.set(redisKey, { count: 1, resetAt });
+        localBuckets.set(redisKey, {
+            count: 1,
+            remoteBase: 0,
+            dirty: 0,
+            resetAt,
+            windowSeconds: input.windowSeconds,
+        });
         return {
             allowed: 1 <= input.limit,
             remaining: Math.max(0, input.limit - 1),
@@ -155,12 +305,15 @@ export function rateLimitMiddleware(options: {
         }
         const limit = options.limit();
         const key = options.keyExtractor ? options.keyExtractor(c) : clientIp(c);
-        const result = await consumeRateLimit({
-            bucket: options.bucket,
-            key,
-            limit,
-            windowSeconds,
-        });
+        const result =
+            options.bucket === "public" && process.env.NODE_ENV === "production"
+                ? consumePublicRateLimitFast({ bucket: options.bucket, key, limit, windowSeconds })
+                : await consumeRateLimit({
+                      bucket: options.bucket,
+                      key,
+                      limit,
+                      windowSeconds,
+                  });
         c.header("x-ratelimit-limit", String(limit));
         c.header("x-ratelimit-remaining", String(result.remaining));
         if (!result.allowed) {
@@ -173,4 +326,9 @@ export function rateLimitMiddleware(options: {
 
 export function resetLocalRateLimits(): void {
     localBuckets.clear();
+    dirtyBuckets.clear();
+    if (globalForRateLimit.__betterApiv3RateLimitTimer) {
+        clearTimeout(globalForRateLimit.__betterApiv3RateLimitTimer);
+        globalForRateLimit.__betterApiv3RateLimitTimer = null;
+    }
 }

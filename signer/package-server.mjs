@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -233,26 +233,34 @@ async function signSparkle(file, metadata, policy) {
     await verifySparkle(file, metadata, policy);
     const { command, module, tokenSerial, ckaIdHex, pinFile } = policy;
     requireThat([command, module, pinFile].every(isAbsolute), "invalid PKCS#11 adapter");
-    const child = spawn(command, ["sparkle-ed25519", module, tokenSerial, ckaIdHex, pinFile], {
-        stdio: ["pipe", "pipe", "ignore"],
-        timeout: 90000,
-        killSignal: "SIGKILL",
-    });
-    const data = [];
-    const done = new Promise((resolve, reject) => {
-        child.on("error", reject);
-        child.on("close", (status) =>
-            status === 0 ? resolve() : reject(new Error("device failed")),
-        );
-        child.stdout.on("data", (chunk) => {
-            data.push(chunk);
-            if (Buffer.concat(data).length > 64) {
-                child.kill("SIGKILL");
-            }
+    const fh = await open(file, "r");
+    let signature;
+    try {
+        const child = spawn(command, ["sparkle-ed25519", module, tokenSerial, ckaIdHex, pinFile], {
+            stdio: [fh.fd, "pipe", "ignore"],
+            timeout: 90000,
+            killSignal: "SIGKILL",
         });
-    });
-    await Promise.all([done, pipeline(createReadStream(file), child.stdin)]);
-    const signature = Buffer.concat(data);
+        const data = [];
+        let total = 0;
+        await new Promise((resolve, reject) => {
+            child.on("error", reject);
+            child.on("close", (status) =>
+                status === 0 ? resolve() : reject(new Error("device failed")),
+            );
+            child.stdout.on("data", (chunk) => {
+                total += chunk.length;
+                if (total > 64) {
+                    child.kill("SIGKILL");
+                    return;
+                }
+                data.push(chunk);
+            });
+        });
+        signature = Buffer.concat(data);
+    } finally {
+        await fh.close();
+    }
     const key = createPublicKey({
         format: "jwk",
         key: {
@@ -261,7 +269,6 @@ async function signSparkle(file, metadata, policy) {
             x: decode(policy.publicKey, "base64", 32).toString("base64url"),
         },
     });
-    const { readFile } = await import("node:fs/promises");
     requireThat(
         signature.length === 64 && verify(null, await readFile(file), key, signature),
         "incorrect Ed25519 signature",

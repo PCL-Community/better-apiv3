@@ -5,6 +5,8 @@ import { checkSignature, exact, HEAD, inspectKey, pae, POLICY, requireThat } fro
 
 export class DeviceError extends Error {}
 
+const PKCS11_BIN = fileURLToPath(new URL("./bin/pkcs11", import.meta.url));
+
 export function validateDevice(device) {
     exact(device, ["module", "tokenSerial", "ckaIdHex", "pinFile"]);
     requireThat(
@@ -24,7 +26,7 @@ export function signWithHardware(device, key, type, bytes) {
     validateDevice(device);
     const message = pae(type, bytes);
     const result = spawnSync(
-        fileURLToPath(new URL("./target/release/pkcs11", import.meta.url)),
+        PKCS11_BIN,
         [key.algorithm, device.module, device.tokenSerial, device.ckaIdHex, device.pinFile],
         {
             input: message,

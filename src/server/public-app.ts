@@ -1,12 +1,10 @@
 import { admit } from "@/infrastructure/http/admission";
-import { getPool, inDatabaseScope } from "@/infrastructure/db";
+import { inDatabaseScope } from "@/infrastructure/db";
 import { getConfig } from "@/infrastructure/config";
 import { etagMatchesHeader } from "@/infrastructure/http/cache";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/http/middleware";
 import { rateLimitMiddleware } from "@/infrastructure/http/rate-limit";
-import { getRedis } from "@/infrastructure/redis";
-import { headBucket, isStorageConfigured } from "@/infrastructure/storage/s3";
 import { createAnnouncementPublicRoutes } from "@/modules/announcements/public-routes";
 import { createAutomationPublicRoutes } from "@/modules/automation/routes";
 import { createLobbyPublicRoutes } from "@/modules/lobby/public-routes";
@@ -20,6 +18,7 @@ import { cors } from "hono/cors";
 import { createHash } from "node:crypto";
 
 import { publicDocConfig } from "./doc-config";
+import { getReadinessChecks } from "./readiness";
 
 const healthRoute = createRoute({
     method: "get",
@@ -96,50 +95,6 @@ const CONDITIONAL_304_HEADERS = [
     "x-content-type-options",
     "referrer-policy",
 ] as const;
-
-async function checkDependency(probe: () => Promise<boolean>): Promise<"ok" | "error"> {
-    try {
-        return (await probe()) ? "ok" : "error";
-    } catch {
-        return "error";
-    }
-}
-
-function createPostgresProbe() {
-    let pending: Promise<boolean> | undefined;
-    return async () => {
-        const probe = { text: "SELECT 1", query_timeout: 1_500 };
-        pending ??= getPool()
-            .query(probe)
-            .then(() => true)
-            .finally(() => {
-                pending = undefined;
-            });
-        let timer: NodeJS.Timeout | undefined;
-        const deadline = new Promise<boolean>((resolve) => {
-            timer = setTimeout(() => resolve(false), 1_500);
-        });
-        try {
-            return await Promise.race([pending, deadline]);
-        } finally {
-            clearTimeout(timer);
-        }
-    };
-}
-
-async function checkDependencies(
-    probePostgres: () => Promise<boolean>,
-): Promise<z.infer<typeof readySchema>["checks"]> {
-    const client = getRedis();
-    const [postgres, redis, storage] = await Promise.all([
-        checkDependency(probePostgres),
-        client ? checkDependency(async () => (await client.ping()) === "PONG") : "skipped",
-        isStorageConfigured()
-            ? checkDependency(() => headBucket(undefined, AbortSignal.timeout(1_500)))
-            : "skipped",
-    ] as const);
-    return { postgres, redis, storage };
-}
 
 export function createPublicApp(options?: { compress?: boolean }) {
     const app = new OpenAPIHono<AppEnv>({
@@ -245,25 +200,9 @@ export function createPublicApp(options?: { compress?: boolean }) {
         );
     });
 
-    const probePostgres = createPostgresProbe();
-    let readiness: ReturnType<typeof checkDependencies> | undefined;
-    let recent:
-        { checks: Awaited<ReturnType<typeof checkDependencies>>; until: number } | undefined;
     app.openapi(readyRoute, async (c) => {
         c.header("cache-control", "no-store");
-        const checks =
-            recent && Date.now() < recent.until
-                ? recent.checks
-                : await (readiness ??= checkDependencies(probePostgres)
-                      .then((value) => {
-                          if (process.env.NODE_ENV === "production") {
-                              recent = { checks: value, until: Date.now() + 250 };
-                          }
-                          return value;
-                      })
-                      .finally(() => {
-                          readiness = undefined;
-                      }));
+        const checks = await getReadinessChecks();
         const isReady =
             c.req.valid("query").scope === "deployment"
                 ? checks.postgres === "ok" && checks.redis === "ok" && checks.storage === "ok"
