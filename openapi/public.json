@@ -3,31 +3,9 @@
     "info": {
         "title": "better-apiv3 Public API",
         "version": "3.0.0",
-        "description": "项目清单、公告与大厅状态的公共只读接口。"
+        "description": "项目、更新、软件源、公告与大厅服务。读取公开内容无需登录，提交心跳时须使用对应服务的凭证。"
     },
     "security": [],
-    "tags": [
-        {
-            "name": "System",
-            "description": "服务状态与基础信息。"
-        },
-        {
-            "name": "Projects",
-            "description": "公开项目元数据。"
-        },
-        {
-            "name": "Announcements",
-            "description": "公告与语言回退。"
-        },
-        {
-            "name": "Lobby",
-            "description": "大厅状态与服务心跳。"
-        },
-        {
-            "name": "Manifests",
-            "description": "更新清单与不可变清单对象。"
-        }
-    ],
     "components": {
         "schemas": {
             "PublicProject": {
@@ -351,16 +329,315 @@
             "HeartbeatStatus": {
                 "type": "string",
                 "enum": ["operational", "degraded", "unavailable"]
+            },
+            "SignedEnvelope": {
+                "type": "object",
+                "properties": {
+                    "payloadType": {
+                        "type": "string"
+                    },
+                    "payload": {
+                        "type": "string",
+                        "contentEncoding": "base64"
+                    },
+                    "signatures": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "keyid": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "sig": {
+                                    "type": "string",
+                                    "contentEncoding": "base64"
+                                }
+                            },
+                            "required": ["keyid", "sig"]
+                        }
+                    }
+                },
+                "required": ["payloadType", "payload", "signatures"]
+            },
+            "Delegation": {
+                "type": "object",
+                "properties": {
+                    "roots": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "keyid": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "algorithm": {
+                                    "type": "string"
+                                },
+                                "spkiBase64": {
+                                    "type": "string",
+                                    "contentEncoding": "base64"
+                                }
+                            },
+                            "required": ["keyid", "algorithm", "spkiBase64"]
+                        }
+                    },
+                    "delegation": {
+                        "$ref": "#/components/schemas/SignedEnvelope"
+                    }
+                },
+                "required": ["roots", "delegation"]
+            },
+            "ReleaseIndex": {
+                "type": "object",
+                "properties": {
+                    "orgId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "projectId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "project": {
+                        "type": "string"
+                    },
+                    "channelId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "channel": {
+                        "type": "string"
+                    },
+                    "releaseId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "repositoryId": {
+                        "type": "integer"
+                    },
+                    "commit": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
+                    },
+                    "version": {
+                        "type": "string"
+                    },
+                    "versionCode": {
+                        "type": "integer"
+                    },
+                    "changes": {
+                        "type": "string"
+                    },
+                    "targets": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "sha256": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "bytes": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                },
+                                "platform": {
+                                    "type": "string"
+                                },
+                                "arch": {
+                                    "type": "string"
+                                },
+                                "format": {
+                                    "type": "string"
+                                },
+                                "packageFormat": {
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "type": "string",
+                                    "format": "uri"
+                                },
+                                "mirrors": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "patches": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object"
+                                    }
+                                },
+                                "repositories": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "repositoryPackages": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "name",
+                                "sha256",
+                                "bytes",
+                                "platform",
+                                "arch",
+                                "format",
+                                "packageFormat",
+                                "url"
+                            ]
+                        }
+                    },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "sha256": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "bytes": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                },
+                                "publish": {
+                                    "type": "boolean"
+                                },
+                                "sparkle": {
+                                    "type": "boolean"
+                                },
+                                "sparkleSignature": {
+                                    "type": ["string", "null"]
+                                },
+                                "sparkleVersion": {
+                                    "type": ["string", "null"]
+                                },
+                                "arch": {
+                                    "type": ["string", "null"]
+                                }
+                            },
+                            "required": ["name", "sha256", "bytes", "publish"]
+                        }
+                    }
+                },
+                "required": [
+                    "orgId",
+                    "projectId",
+                    "project",
+                    "channelId",
+                    "channel",
+                    "releaseId",
+                    "repositoryId",
+                    "commit",
+                    "version",
+                    "versionCode",
+                    "changes",
+                    "targets",
+                    "files"
+                ]
             }
         },
-        "parameters": {}
+        "securitySchemes": {
+            "lobby": {
+                "type": "http",
+                "scheme": "bearer"
+            }
+        },
+        "responses": {
+            "400": {
+                "description": "请求参数不合法",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "401": {
+                "description": "缺少凭证或凭证无效",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "404": {
+                "description": "资源不存在",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "413": {
+                "description": "心跳请求体超过 8 KiB",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "429": {
+                "description": "请求过于频繁",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "500": {
+                "description": "服务器内部错误",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "503": {
+                "description": "服务暂时不可用",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            }
+        }
     },
     "paths": {
         "/v3/health": {
             "get": {
-                "tags": ["System"],
                 "operationId": "getPublicHealth",
                 "summary": "公共 API 健康检查",
+                "tags": ["System"],
+                "parameters": [],
                 "responses": {
                     "200": {
                         "description": "服务正常",
@@ -382,15 +659,24 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/503"
                     }
                 }
             }
         },
         "/v3/ready": {
             "get": {
-                "tags": ["System"],
                 "operationId": "getPublicReadiness",
                 "summary": "公共 API 就绪探针",
+                "tags": ["System"],
                 "parameters": [
                     {
                         "schema": {
@@ -482,35 +768,49 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
                     }
                 }
             }
         },
         "/v3/{org}/{project}": {
             "get": {
-                "tags": ["Projects"],
                 "operationId": "getPublicProject",
                 "summary": "获取公开项目元数据",
+                "tags": ["Projects"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -525,91 +825,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/channels/{channel}/head": {
             "get": {
-                "tags": ["Public Updates"],
                 "operationId": "getSignedChannelHead",
                 "summary": "获取频道双签声明",
+                "tags": ["Public Updates"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -619,6 +879,14 @@
                         "required": true,
                         "name": "channel",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -627,101 +895,65 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "additionalProperties": {}
+                                    "$ref": "#/components/schemas/SignedEnvelope"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-ApiV3-Delegation": {
+                                "description": "频道授权文件的 SHA-256 摘要",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         }
-                    },
-                    "304": {
-                        "description": "内容未变更"
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/delegations/{file}": {
             "get": {
-                "tags": ["Public Updates"],
                 "operationId": "getChannelDelegation",
                 "summary": "按摘要获取根签名授权",
+                "tags": ["Public Updates"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -731,6 +963,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -739,101 +979,57 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "additionalProperties": {}
+                                    "$ref": "#/components/schemas/Delegation"
                                 }
                             }
                         }
-                    },
-                    "304": {
-                        "description": "内容未变更"
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/indexes/{file}": {
             "get": {
-                "tags": ["Public Updates"],
                 "operationId": "getReleaseIndex",
                 "summary": "按摘要获取不可变更新索引",
+                "tags": ["Public Updates"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -843,6 +1039,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -851,103 +1055,57 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "additionalProperties": {}
+                                    "$ref": "#/components/schemas/ReleaseIndex"
                                 }
                             }
                         }
-                    },
-                    "304": {
-                        "description": "内容未变更"
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/releases/{releaseId}/notes": {
             "get": {
-                "tags": ["Releases"],
                 "operationId": "getPublicReleaseNotes",
                 "summary": "获取本地化发布说明",
+                "tags": ["Releases"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -967,6 +1125,14 @@
                         "required": false,
                         "name": "locale",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1026,97 +1192,52 @@
                             }
                         }
                     },
-                    "304": {
-                        "description": "内容未变更"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/sparkle/{channel}/appcast.xml": {
             "get": {
-                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleAppcast",
                 "summary": "获取频道 Sparkle Appcast XML，Link 响应头提供 ML-DSA-87 和 RSA-4096 签名地址",
+                "tags": ["Sparkle"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1156,6 +1277,14 @@
                         "required": false,
                         "name": "package_format",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1170,93 +1299,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/sparkle/publications/{file}": {
             "get": {
-                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleObject",
                 "summary": "获取不可变 Sparkle Appcast XML 或分离签名 (.mldsa / .rsa)",
+                "tags": ["Sparkle"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1266,6 +1353,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1280,93 +1375,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/sparkle/notes/{releaseId}/{file}": {
             "get": {
-                "tags": ["Sparkle"],
                 "operationId": "getPublicSparkleReleaseNotesHtml",
                 "summary": "获取净化后的 Sparkle HTML 发布说明",
+                "tags": ["Sparkle"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1384,6 +1437,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1398,93 +1459,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/key.gpg": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptKeyBinary",
                 "summary": "获取 APT 二进制 OpenPGP 公钥环 (Signed-By)",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1494,6 +1513,14 @@
                         "required": false,
                         "name": "sha256",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1508,93 +1535,59 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/key.asc": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptKeyArmor",
                 "summary": "获取 APT ASCII-Armored OpenPGP 公钥环",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1609,93 +1602,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/dists/{channel}/Release": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptRelease",
                 "summary": "获取 APT Release 元数据索引",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1706,6 +1657,14 @@
                         "required": true,
                         "name": "channel",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1720,93 +1679,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/dists/{channel}/Release.gpg": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptReleaseGpg",
                 "summary": "获取 APT Release.gpg 分离 OpenPGP 签名",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1817,6 +1734,14 @@
                         "required": true,
                         "name": "channel",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1831,93 +1756,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/dists/{channel}/InRelease": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptInRelease",
                 "summary": "获取 APT InRelease 明文签名索引",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -1928,6 +1811,14 @@
                         "required": true,
                         "name": "channel",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1942,93 +1833,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptByHash",
                 "summary": "获取 APT 不可变 by-hash 索引文件",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2075,6 +1924,14 @@
                         "required": true,
                         "name": "digest",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2089,93 +1946,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/{file}": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptPackagesIndex",
                 "summary": "获取 APT Packages / Packages.gz / Packages.xz 索引",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2213,6 +2028,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2227,93 +2050,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/deb/pool/{component}/{prefix}/{pkg}/{fileName}": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicAptPoolPackage",
-                "summary": "下载 APT .deb 安装包（CDN 302 不可变重定向）",
+                "summary": "下载 APT 安装包",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2350,11 +2131,35 @@
                         "required": true,
                         "name": "fileName",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "安装包字节流（未配置 S3_PUBLIC_BASE_URL 时回退直传）",
+                        "description": "安装包文件",
                         "content": {
                             "application/octet-stream": {
                                 "schema": {
@@ -2363,97 +2168,65 @@
                             }
                         }
                     },
-                    "302": {
-                        "description": "重定向到不可变对象存储"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
+                    },
+                    "206": {
+                        "description": "部分文件",
                         "content": {
-                            "application/problem+json": {
+                            "application/octet-stream": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Problem"
+                                    "type": "string"
                                 }
                             }
                         }
+                    },
+                    "416": {
+                        "description": "请求的文件范围无效"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/rpm/key.asc": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicRpmKeyArmor",
                 "summary": "获取 RPM Armored OpenPGP 公钥环（含仓库元数据与包体签名公钥）",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2463,6 +2236,14 @@
                         "required": false,
                         "name": "sha256",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2477,93 +2258,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepomd",
                 "summary": "获取 RPM repomd.xml 元数据入口",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2583,6 +2322,14 @@
                         "required": true,
                         "name": "arch",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2597,93 +2344,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml.asc": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepomdAsc",
                 "summary": "获取 RPM repomd.xml.asc 单签 OpenPGP 签名",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2703,6 +2408,14 @@
                         "required": true,
                         "name": "arch",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2717,93 +2430,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/{file}": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicRpmRepodataFile",
                 "summary": "获取不可变 RPM repodata 文件",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2832,6 +2503,14 @@
                         "required": true,
                         "name": "file",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2846,93 +2525,51 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/rpm/{channel}/{arch}/Packages/{fileName}": {
             "get": {
-                "tags": ["Repositories"],
                 "operationId": "getPublicRpmPackage",
-                "summary": "下载 RPM .rpm 安装包（CDN 302 不可变重定向）",
+                "summary": "下载 RPM 安装包",
+                "tags": ["Repositories"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -2961,11 +2598,35 @@
                         "required": true,
                         "name": "fileName",
                         "in": "path"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "安装包字节流（未配置 S3_PUBLIC_BASE_URL 时回退直传）",
+                        "description": "安装包文件",
                         "content": {
                             "application/octet-stream": {
                                 "schema": {
@@ -2974,97 +2635,65 @@
                             }
                         }
                     },
-                    "302": {
-                        "description": "重定向到不可变对象存储"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
+                    },
+                    "206": {
+                        "description": "部分文件",
                         "content": {
-                            "application/problem+json": {
+                            "application/octet-stream": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Problem"
+                                    "type": "string"
                                 }
                             }
                         }
+                    },
+                    "416": {
+                        "description": "请求的文件范围无效"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/announcements": {
             "get": {
-                "tags": ["Announcements"],
                 "operationId": "listPublicAnnouncements",
                 "summary": "列出当前公开公告",
+                "tags": ["Announcements"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -3125,6 +2754,14 @@
                         "required": false,
                         "name": "limit",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -3138,97 +2775,52 @@
                             }
                         }
                     },
-                    "304": {
-                        "description": "内容未变更"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/announcements/{announcementId}": {
             "get": {
-                "tags": ["Announcements"],
                 "operationId": "getPublicAnnouncement",
                 "summary": "获取单条公开公告",
+                "tags": ["Announcements"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -3247,6 +2839,14 @@
                         "required": false,
                         "name": "locale",
                         "in": "query"
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -3260,97 +2860,60 @@
                             }
                         }
                     },
-                    "304": {
-                        "description": "内容未变更"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/lobby/status": {
             "get": {
-                "tags": ["Lobby"],
                 "operationId": "getPublicLobbyStatus",
                 "summary": "获取项目大厅聚合状态",
+                "tags": ["Lobby"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -3364,97 +2927,52 @@
                             }
                         }
                     },
-                    "304": {
-                        "description": "内容未变更"
-                    },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "503": {
-                        "description": "依赖服务暂时不可用",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
                     }
                 }
             }
         },
         "/v3/{org}/{project}/lobby/services/{serviceSlug}/heartbeat": {
             "post": {
-                "tags": ["Lobby"],
                 "operationId": "submitLobbyHeartbeat",
                 "summary": "提交大厅服务心跳",
+                "tags": ["Lobby"],
                 "parameters": [
                     {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "org",
-                        "in": "path"
+                        }
                     },
                     {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 63
-                        },
-                        "required": true,
-                        "name": "project",
-                        "in": "path"
+                        }
                     },
                     {
                         "schema": {
@@ -3468,15 +2986,6 @@
                         "in": "path"
                     }
                 ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/LobbyHeartbeat"
-                            }
-                        }
-                    }
-                },
                 "responses": {
                     "200": {
                         "description": "心跳已接收",
@@ -3489,88 +2998,157 @@
                         }
                     },
                     "400": {
-                        "description": "请求参数不合法",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/400"
                     },
                     "404": {
-                        "description": "资源不存在",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
-                    },
-                    "409": {
-                        "description": "状态冲突",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/404"
                     },
                     "413": {
-                        "description": "心跳请求体超过 8 KiB",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        }
+                        "$ref": "#/components/responses/413"
                     },
                     "429": {
-                        "description": "请求过于频繁",
+                        "$ref": "#/components/responses/429"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/503"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/401"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    }
+                },
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LobbyHeartbeat"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "lobby": []
+                    }
+                ]
+            }
+        },
+        "/v3/{org}/{project}/objects/{digest}/{name}": {
+            "get": {
+                "operationId": "getPublishedObject",
+                "summary": "按 SHA-256 摘要下载已发布的文件",
+                "tags": ["Public Updates"],
+                "parameters": [
+                    {
+                        "name": "org",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        }
+                    },
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 63
+                        }
+                    },
+                    {
+                        "name": "digest",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        }
+                    },
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "If-Range",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "完整文件",
                         "content": {
-                            "application/problem+json": {
+                            "application/octet-stream": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Problem"
+                                    "type": "string",
+                                    "format": "binary"
                                 }
                             }
                         }
                     },
+                    "400": {
+                        "$ref": "#/components/responses/400"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/404"
+                    },
                     "503": {
-                        "description": "依赖服务暂时不可用",
+                        "$ref": "#/components/responses/503"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "304": {
+                        "description": "内容未变，可使用本地副本"
+                    },
+                    "206": {
+                        "description": "部分文件",
                         "content": {
-                            "application/problem+json": {
+                            "application/octet-stream": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Problem"
+                                    "type": "string",
+                                    "format": "binary"
                                 }
                             }
                         }
+                    },
+                    "416": {
+                        "description": "请求的文件范围无效"
                     }
                 }
             }
         }
-    },
-    "webhooks": {}
+    }
 }

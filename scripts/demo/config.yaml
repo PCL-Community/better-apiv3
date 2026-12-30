@@ -1,4 +1,0 @@
-rateLimit:
-    enabled: false
-logging:
-    level: warn

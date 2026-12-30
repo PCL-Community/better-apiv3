@@ -1,4 +1,14 @@
 {
+    "plugins": ["prettier-plugin-sql"],
+
+    "language": "postgresql",
+    "keywordCase": "upper",
+    "dataTypeCase": "lower",
+    "functionCase": "upper",
+    "logicalOperatorNewline": "before",
+    "expressionWidth": 80,
+    "linesBetweenQueries": 1,
+
     "printWidth": 100,
     "tabWidth": 4,
     "useTabs": false,

@@ -1,0 +1,2 @@
+# The SQL parser cannot read psql commands such as \set.
+/infra/postgres/prod-roles.sql
