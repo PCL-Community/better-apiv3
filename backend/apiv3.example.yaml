@@ -1,0 +1,70 @@
+# Use APIV3_CONFIG to select this file. Database and Redis URLs belong in the environment.
+listen: "127.0.0.1:3400"
+# Expose /metrics on its own listener. Set APIV3_METRICS_TOKEN for a non-loopback bind.
+# metrics_listen: "127.0.0.1:9500"
+pool_size: 20
+# Maximum number of simultaneous handlers and distinct update reads.
+public_concurrency: 512
+simultaneous_reads: 48
+# Shared across public reads, per address per minute.
+public_per_minute: 300
+# Only include directly connected reverse proxies.
+trusted_proxies: []
+# Use a separate namespace and separate databases for each environment.
+namespace: "apiv3"
+# Optional local content-addressed package directory.
+# object_root: "/var/lib/apiv3/objects"
+
+# Enable the console after building the static assets.
+# Use HTTPS in production. Plain HTTP is restricted to localhost.
+# console:
+#   origin: "http://localhost:3400"
+#   assets: "console/dist"
+#   allowed_github_ids: [123456]
+#   require_all_rules: false
+#   require_passkey: false
+
+# S3 uses path-style requests. The public URL must address the root of this bucket.
+# Set APIV3_S3_ACCESS_KEY_ID and APIV3_S3_SECRET_ACCESS_KEY in the service environment.
+# s3:
+#   endpoint: https://storage.example.org
+#   bucket: apiv3
+#   region: us-east-1
+#   public_base_url: https://downloads.example.org
+
+worker:
+    concurrency: 4
+    lease_seconds: 60
+    max_attempts: 5
+    # Outstanding jobs and bytes per project.
+    max_pending_jobs: 500
+    max_pending_bytes: 68719476736
+    max_streams: 256
+    max_streams_per_user: 8
+    mirror_timeout_seconds: 1800
+    mirror_recheck_hours: 24
+
+upload:
+    max_file_bytes: 2147483648
+    max_temporary_bytes: 8589934592
+    reserve_disk_bytes: 536870912
+    max_project_bytes: 21474836480
+    max_active: 8
+    per_plan: 4
+    per_project: 6
+    idle_seconds: 60
+    deadline_seconds: 1800
+    # Minimum age of unreferenced objects before they may be removed.
+    gc_grace_hours: 48
+
+# The public origin serves downloads and automation callbacks.
+# Keep both private key files outside the project. Set APIV3_BUILD_APP_KEY_FILE
+# and, when enabling GitHub Releases, APIV3_RELEASE_APP_KEY_FILE.
+# release:
+#   public_base_url: https://api.example.org
+#   build_app:
+#     id: 123456
+#     slug: sample-build
+#   release_app:
+#     id: 654321
+#     slug: sample-release

@@ -1,0 +1,8 @@
+[workspace]
+members = ["backend", "signer", "signer/tests/mock"]
+default-members = ["backend", "signer"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+incremental = false

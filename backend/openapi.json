@@ -1,0 +1,1724 @@
+{
+    "schemas": {
+        "PublicProject": {
+            "type": "object",
+            "properties": {
+                "organization": {
+                    "type": "object",
+                    "properties": {
+                        "slug": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    },
+                    "required": ["slug", "name"]
+                },
+                "project": {
+                    "type": "object",
+                    "properties": {
+                        "slug": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "defaultLocale": {
+                            "type": "string"
+                        },
+                        "supportedLocales": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": ["slug", "name", "defaultLocale", "supportedLocales"]
+                },
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "slug": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["slug", "name"]
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "platform": {
+                                "type": "string",
+                                "enum": ["windows", "linux", "macos"]
+                            },
+                            "arch": {
+                                "type": "string",
+                                "enum": ["x64", "arm64", "universal"]
+                            },
+                            "packageFormat": {
+                                "type": "string"
+                            },
+                            "delivery": {
+                                "type": "string",
+                                "enum": ["direct", "package_repo"]
+                            },
+                            "label": {
+                                "type": ["string", "null"]
+                            }
+                        },
+                        "required": ["platform", "arch", "packageFormat", "delivery", "label"]
+                    }
+                }
+            },
+            "required": ["organization", "project", "channels", "targets"]
+        },
+        "Problem": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "integer"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "instance": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "requestId": {
+                    "type": "string"
+                },
+                "errors": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string"
+                            },
+                            "message": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["path", "message"]
+                    }
+                }
+            },
+            "required": ["type", "title", "status", "code"]
+        },
+        "PublicAnnouncementList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/components/schemas/PublicAnnouncement"
+                    }
+                },
+                "nextCursor": {
+                    "type": ["string", "null"]
+                },
+                "requestedLocale": {
+                    "type": "string"
+                }
+            },
+            "required": ["items", "nextCursor", "requestedLocale"]
+        },
+        "PublicAnnouncement": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "bodyMarkdown": {
+                    "type": "string"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/components/schemas/AnnouncementAction"
+                    }
+                },
+                "locale": {
+                    "type": "string"
+                },
+                "fallbackUsed": {
+                    "type": "boolean"
+                },
+                "availableLocales": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "publishedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "pinned": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "id",
+                "title",
+                "bodyMarkdown",
+                "actions",
+                "locale",
+                "fallbackUsed",
+                "availableLocales",
+                "publishedAt",
+                "pinned"
+            ]
+        },
+        "AnnouncementAction": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                },
+                "url": {
+                    "type": "string",
+                    "format": "uri"
+                }
+            },
+            "required": ["label", "url"]
+        },
+        "PublicAnnouncementDetail": {
+            "allOf": [
+                {
+                    "$ref": "#/components/schemas/PublicAnnouncement"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "requestedLocale": {
+                            "type": "string"
+                        }
+                    },
+                    "required": ["requestedLocale"]
+                }
+            ]
+        },
+        "PublicLobbyStatus": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "$ref": "#/components/schemas/LobbyStatus"
+                },
+                "observedAt": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                },
+                "validUntil": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                },
+                "degradedReason": {
+                    "type": ["string", "null"]
+                },
+                "services": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/components/schemas/PublicLobbyService"
+                    }
+                }
+            },
+            "required": ["status", "observedAt", "validUntil", "degradedReason", "services"]
+        },
+        "LobbyStatus": {
+            "type": "string",
+            "enum": ["operational", "degraded", "unavailable", "maintenance", "unknown"]
+        },
+        "PublicLobbyService": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "critical": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["operational", "degraded", "unavailable", "maintenance", "unknown"]
+                },
+                "reason": {
+                    "type": ["string", "null"]
+                },
+                "observedAt": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                },
+                "validUntil": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                }
+            },
+            "required": ["slug", "name", "critical", "status", "reason", "observedAt", "validUntil"]
+        },
+        "LobbyHeartbeatReceipt": {
+            "type": "object",
+            "properties": {
+                "observedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "validUntil": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            },
+            "required": ["observedAt", "validUntil"]
+        },
+        "LobbyHeartbeat": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "$ref": "#/components/schemas/HeartbeatStatus"
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 200
+                }
+            },
+            "required": ["status"]
+        },
+        "HeartbeatStatus": {
+            "type": "string",
+            "enum": ["operational", "degraded", "unavailable"]
+        },
+        "SignedEnvelope": {
+            "type": "object",
+            "properties": {
+                "payloadType": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "string",
+                    "contentEncoding": "base64"
+                },
+                "signatures": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "keyid": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                            },
+                            "sig": {
+                                "type": "string",
+                                "contentEncoding": "base64"
+                            }
+                        },
+                        "required": ["keyid", "sig"]
+                    }
+                }
+            },
+            "required": ["payloadType", "payload", "signatures"]
+        },
+        "Delegation": {
+            "type": "object",
+            "properties": {
+                "roots": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "keyid": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                            },
+                            "algorithm": {
+                                "type": "string"
+                            },
+                            "spkiBase64": {
+                                "type": "string",
+                                "contentEncoding": "base64"
+                            }
+                        },
+                        "required": ["keyid", "algorithm", "spkiBase64"]
+                    }
+                },
+                "delegation": {
+                    "$ref": "#/components/schemas/SignedEnvelope"
+                }
+            },
+            "required": ["roots", "delegation"]
+        },
+        "ReleaseIndex": {
+            "type": "object",
+            "properties": {
+                "orgId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "projectId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "project": {
+                    "type": "string"
+                },
+                "channelId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "releaseId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "repositoryId": {
+                    "type": "integer"
+                },
+                "commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                },
+                "version": {
+                    "type": "string"
+                },
+                "versionCode": {
+                    "type": "integer"
+                },
+                "changes": {
+                    "type": "string"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                            },
+                            "bytes": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "platform": {
+                                "type": "string"
+                            },
+                            "arch": {
+                                "type": "string"
+                            },
+                            "format": {
+                                "type": "string"
+                            },
+                            "packageFormat": {
+                                "type": "string"
+                            },
+                            "url": {
+                                "type": "string",
+                                "format": "uri"
+                            },
+                            "mirrors": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "patches": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object"
+                                }
+                            },
+                            "repositories": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "repositoryPackages": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "sha256",
+                            "bytes",
+                            "platform",
+                            "arch",
+                            "format",
+                            "packageFormat",
+                            "url"
+                        ]
+                    }
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                            },
+                            "bytes": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "publish": {
+                                "type": "boolean"
+                            },
+                            "sparkle": {
+                                "type": "boolean"
+                            },
+                            "sparkleSignature": {
+                                "type": ["string", "null"]
+                            },
+                            "sparkleVersion": {
+                                "type": ["string", "null"]
+                            },
+                            "arch": {
+                                "type": ["string", "null"]
+                            }
+                        },
+                        "required": ["name", "sha256", "bytes", "publish"]
+                    }
+                }
+            },
+            "required": [
+                "orgId",
+                "projectId",
+                "project",
+                "channelId",
+                "channel",
+                "releaseId",
+                "repositoryId",
+                "commit",
+                "version",
+                "versionCode",
+                "changes",
+                "targets",
+                "files"
+            ]
+        }
+    },
+    "operations": [
+        {
+            "path": "/v3/health",
+            "method": "get",
+            "tag": "System",
+            "id": "getPublicHealth",
+            "summary": "公共 API 健康检查",
+            "parameters": [],
+            "success": {
+                "description": "服务正常",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["ok"]
+                                },
+                                "time": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                }
+                            },
+                            "required": ["status", "time"]
+                        }
+                    }
+                }
+            },
+            "errors": []
+        },
+        {
+            "path": "/v3/ready",
+            "method": "get",
+            "tag": "System",
+            "id": "getPublicReadiness",
+            "summary": "公共 API 就绪探针",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["read", "deployment"],
+                        "description": "部署检查要求 PostgreSQL、Redis 和对象存储均可用，默认检查读取服务。"
+                    },
+                    "required": false,
+                    "description": "部署检查要求 PostgreSQL、Redis 和对象存储均可用，默认检查读取服务。",
+                    "name": "scope",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "所有必需依赖就绪",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["ready", "degraded"]
+                                },
+                                "checks": {
+                                    "type": "object",
+                                    "properties": {
+                                        "postgres": {
+                                            "type": "string",
+                                            "enum": ["ok", "error"]
+                                        },
+                                        "redis": {
+                                            "type": "string",
+                                            "enum": ["ok", "skipped", "error"]
+                                        },
+                                        "storage": {
+                                            "type": "string",
+                                            "enum": ["ok", "skipped", "error"]
+                                        }
+                                    },
+                                    "required": ["postgres", "redis", "storage"]
+                                },
+                                "time": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                }
+                            },
+                            "required": ["status", "checks", "time"]
+                        }
+                    }
+                }
+            },
+            "errors": [503],
+            "degraded": {
+                "description": "部分依赖不可用",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["ready", "degraded"]
+                                },
+                                "checks": {
+                                    "type": "object",
+                                    "properties": {
+                                        "postgres": {
+                                            "type": "string",
+                                            "enum": ["ok", "error"]
+                                        },
+                                        "redis": {
+                                            "type": "string",
+                                            "enum": ["ok", "skipped", "error"]
+                                        },
+                                        "storage": {
+                                            "type": "string",
+                                            "enum": ["ok", "skipped", "error"]
+                                        }
+                                    },
+                                    "required": ["postgres", "redis", "storage"]
+                                },
+                                "time": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                }
+                            },
+                            "required": ["status", "checks", "time"]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "path": "/v3/{org}/{project}",
+            "method": "get",
+            "tag": "Projects",
+            "id": "getPublicProject",
+            "summary": "获取公开项目元数据",
+            "parameters": [],
+            "success": {
+                "description": "项目元数据",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/PublicProject"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/channels/{channel}/head",
+            "method": "get",
+            "tag": "Public Updates",
+            "id": "getSignedChannelHead",
+            "summary": "获取频道双签声明",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "公开更新元数据",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/SignedEnvelope"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/delegations/{file}",
+            "method": "get",
+            "tag": "Public Updates",
+            "id": "getChannelDelegation",
+            "summary": "按摘要获取根签名授权",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}\\.json$"
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "公开更新元数据",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Delegation"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/indexes/{file}",
+            "method": "get",
+            "tag": "Public Updates",
+            "id": "getReleaseIndex",
+            "summary": "按摘要获取不可变更新索引",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}\\.json$"
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "公开更新元数据",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ReleaseIndex"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/releases/{releaseId}/notes",
+            "method": "get",
+            "tag": "Releases",
+            "id": "getPublicReleaseNotes",
+            "summary": "获取本地化发布说明",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "required": true,
+                    "name": "releaseId",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 35
+                    },
+                    "required": false,
+                    "name": "locale",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "发布说明",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "releaseId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                },
+                                "version": {
+                                    "type": "string"
+                                },
+                                "versionCode": {
+                                    "type": "integer"
+                                },
+                                "requestedLocale": {
+                                    "type": "string"
+                                },
+                                "locale": {
+                                    "type": "string"
+                                },
+                                "fallbackUsed": {
+                                    "type": "boolean"
+                                },
+                                "availableLocales": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "notesMarkdown": {
+                                    "type": "string",
+                                    "description": "开头的 <summary> 元素包含已转义的纯文本更新描述，其后为详细更新日志。未填写发布说明时返回空字符串。"
+                                },
+                                "githubPublished": {
+                                    "type": "boolean",
+                                    "description": "是否已发布 GitHub Release"
+                                }
+                            },
+                            "required": [
+                                "releaseId",
+                                "version",
+                                "versionCode",
+                                "requestedLocale",
+                                "locale",
+                                "fallbackUsed",
+                                "availableLocales",
+                                "notesMarkdown",
+                                "githubPublished"
+                            ]
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/sparkle/{channel}/appcast.xml",
+            "method": "get",
+            "tag": "Sparkle",
+            "id": "getPublicSparkleAppcast",
+            "summary": "获取频道 Sparkle Appcast XML，Link 响应头提供 ML-DSA-87 和 RSA-4096 签名地址",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "required": false,
+                    "name": "release_id",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["x64", "arm64", "universal"]
+                    },
+                    "required": false,
+                    "name": "arch",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32,
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "required": false,
+                    "name": "package_format",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "Sparkle Appcast XML",
+                "content": {
+                    "application/xml": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/sparkle/publications/{file}",
+            "method": "get",
+            "tag": "Sparkle",
+            "id": "getPublicSparkleObject",
+            "summary": "获取不可变 Sparkle Appcast XML 或分离签名 (.mldsa / .rsa)",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}\\.xml(?:\\.mldsa|\\.rsa)?$"
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "不可变 XML 或签名原始字节",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/sparkle/notes/{releaseId}/{file}",
+            "method": "get",
+            "tag": "Sparkle",
+            "id": "getPublicSparkleReleaseNotesHtml",
+            "summary": "获取净化后的 Sparkle HTML 发布说明",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "required": true,
+                    "name": "releaseId",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string"
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "净化后的 HTML 发布说明",
+                "content": {
+                    "text/html": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/key.gpg",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptKeyBinary",
+            "summary": "获取 APT 二进制 OpenPGP 公钥环 (Signed-By)",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "required": false,
+                    "name": "sha256",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "二进制 OpenPGP 公钥环",
+                "content": {
+                    "application/pgp-keys": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/key.asc",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptKeyArmor",
+            "summary": "获取 APT ASCII-Armored OpenPGP 公钥环",
+            "parameters": [],
+            "success": {
+                "description": "Armored OpenPGP 公钥",
+                "content": {
+                    "text/plain": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/dists/{channel}/Release",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptRelease",
+            "summary": "获取 APT Release 元数据索引",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "APT Release 文件",
+                "content": {
+                    "text/plain": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/dists/{channel}/Release.gpg",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptReleaseGpg",
+            "summary": "获取 APT Release.gpg 分离 OpenPGP 签名",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "APT Release.gpg",
+                "content": {
+                    "application/pgp-signature": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/dists/{channel}/InRelease",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptInRelease",
+            "summary": "获取 APT InRelease 明文签名索引",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "APT InRelease",
+                "content": {
+                    "text/plain": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptByHash",
+            "summary": "获取 APT 不可变 by-hash 索引文件",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "required": true,
+                    "name": "component",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["binary-amd64", "binary-arm64"]
+                    },
+                    "required": true,
+                    "name": "binaryArch",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["SHA256", "SHA512"]
+                    },
+                    "required": true,
+                    "name": "algorithm",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{64}|[0-9a-f]{128})$"
+                    },
+                    "required": true,
+                    "name": "digest",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "不可变 Packages 索引文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/{file}",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptPackagesIndex",
+            "summary": "获取 APT Packages / Packages.gz / Packages.xz 索引",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "required": true,
+                    "name": "component",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["binary-amd64", "binary-arm64"]
+                    },
+                    "required": true,
+                    "name": "binaryArch",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["Packages", "Packages.gz", "Packages.xz"]
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "APT Packages 索引文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/deb/pool/{component}/{prefix}/{pkg}/{fileName}",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicAptPoolPackage",
+            "summary": "下载 APT 安装包",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "required": true,
+                    "name": "component",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9+._-]{1,8}$"
+                    },
+                    "required": true,
+                    "name": "prefix",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9+._-]{0,127}$"
+                    },
+                    "required": true,
+                    "name": "pkg",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._+-]{1,255}$"
+                    },
+                    "required": true,
+                    "name": "fileName",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "安装包文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503],
+            "download": true
+        },
+        {
+            "path": "/v3/{org}/{project}/rpm/key.asc",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicRpmKeyArmor",
+            "summary": "获取 RPM Armored OpenPGP 公钥环（含仓库元数据与包体签名公钥）",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "required": false,
+                    "name": "sha256",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "Armored OpenPGP 公钥",
+                "content": {
+                    "text/plain": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicRpmRepomd",
+            "summary": "获取 RPM repomd.xml 元数据入口",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["x86_64", "aarch64"]
+                    },
+                    "required": true,
+                    "name": "arch",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "RPM repomd.xml",
+                "content": {
+                    "application/xml": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/repomd.xml.asc",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicRpmRepomdAsc",
+            "summary": "获取 RPM repomd.xml.asc 单签 OpenPGP 签名",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["x86_64", "aarch64"]
+                    },
+                    "required": true,
+                    "name": "arch",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "RPM repomd.xml.asc",
+                "content": {
+                    "application/pgp-signature": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/rpm/{channel}/{arch}/repodata/{file}",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicRpmRepodataFile",
+            "summary": "获取不可变 RPM repodata 文件",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["x86_64", "aarch64"]
+                    },
+                    "required": true,
+                    "name": "arch",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._+-]{1,255}$"
+                    },
+                    "required": true,
+                    "name": "file",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "不可变 RPM repodata 文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/rpm/{channel}/{arch}/Packages/{fileName}",
+            "method": "get",
+            "tag": "Repositories",
+            "id": "getPublicRpmPackage",
+            "summary": "下载 RPM 安装包",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63
+                    },
+                    "required": true,
+                    "name": "channel",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["x86_64", "aarch64"]
+                    },
+                    "required": true,
+                    "name": "arch",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._+-]{1,255}$"
+                    },
+                    "required": true,
+                    "name": "fileName",
+                    "in": "path"
+                }
+            ],
+            "success": {
+                "description": "安装包文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503],
+            "download": true
+        },
+        {
+            "path": "/v3/{org}/{project}/announcements",
+            "method": "get",
+            "tag": "Announcements",
+            "id": "listPublicAnnouncements",
+            "summary": "列出当前公开公告",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "maxLength": 35
+                    },
+                    "required": false,
+                    "name": "locale",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                    },
+                    "required": false,
+                    "name": "channel",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "enum": ["windows", "linux", "macos"]
+                    },
+                    "required": false,
+                    "name": "platform",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32,
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "required": false,
+                    "name": "package",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "maxLength": 512
+                    },
+                    "required": false,
+                    "name": "cursor",
+                    "in": "query"
+                },
+                {
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "default": 20
+                    },
+                    "required": false,
+                    "name": "limit",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "公告列表",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/PublicAnnouncementList"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/announcements/{announcementId}",
+            "method": "get",
+            "tag": "Announcements",
+            "id": "getPublicAnnouncement",
+            "summary": "获取单条公开公告",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "required": true,
+                    "name": "announcementId",
+                    "in": "path"
+                },
+                {
+                    "schema": {
+                        "type": "string",
+                        "maxLength": 35
+                    },
+                    "required": false,
+                    "name": "locale",
+                    "in": "query"
+                }
+            ],
+            "success": {
+                "description": "公告详情",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/PublicAnnouncementDetail"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/lobby/status",
+            "method": "get",
+            "tag": "Lobby",
+            "id": "getPublicLobbyStatus",
+            "summary": "获取项目大厅聚合状态",
+            "parameters": [],
+            "success": {
+                "description": "大厅状态",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/PublicLobbyStatus"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 503]
+        },
+        {
+            "path": "/v3/{org}/{project}/lobby/services/{serviceSlug}/heartbeat",
+            "method": "post",
+            "tag": "Lobby",
+            "id": "submitLobbyHeartbeat",
+            "summary": "提交大厅服务心跳",
+            "parameters": [
+                {
+                    "schema": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                    },
+                    "required": true,
+                    "name": "serviceSlug",
+                    "in": "path"
+                }
+            ],
+            "request": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/LobbyHeartbeat"
+                        }
+                    }
+                }
+            },
+            "success": {
+                "description": "心跳已接收",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/LobbyHeartbeatReceipt"
+                        }
+                    }
+                }
+            },
+            "errors": [400, 404, 413, 429, 503, 401]
+        },
+        {
+            "path": "/v3/{org}/{project}/objects/{digest}/{name}",
+            "method": "get",
+            "id": "getPublishedObject",
+            "tag": "Public Updates",
+            "summary": "按 SHA-256 摘要下载已发布的文件",
+            "parameters": [
+                {
+                    "name": "digest",
+                    "in": "path",
+                    "required": true,
+                    "schema": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                    }
+                },
+                {
+                    "name": "name",
+                    "in": "path",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "success": {
+                "description": "完整文件",
+                "content": {
+                    "application/octet-stream": {
+                        "schema": {
+                            "type": "string",
+                            "format": "binary"
+                        }
+                    }
+                }
+            },
+            "download": true,
+            "errors": [400, 404, 503]
+        }
+    ]
+}

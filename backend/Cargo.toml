@@ -1,0 +1,60 @@
+[package]
+name = "apiv3"
+version = "0.1.0"
+edition = "2024"
+publish = false
+default-run = "apiv3-web"
+
+[features]
+demo = ["dep:tower"]
+
+[[bin]]
+name = "apiv3-demo"
+path = "src/bin/apiv3-demo.rs"
+required-features = ["demo"]
+
+[dependencies]
+tower = { version = "0.5", features = ["util"], optional = true }
+anyhow = "1"
+async-stream = "0.3"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query", "form", "matched-path"] }
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+croner = "5"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
+rusqlite = { version = "0.44", features=["backup","bundled"] }
+quick-xml = "0.43"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = "1"
+deadpool-postgres = "0.15"
+hex = "0.4"
+moka = { version = "0.12", features = ["future"] }
+openssl = "0.10"
+postgres-openssl = "0.5"
+prometheus = { version = "0.14", default-features = false }
+icu_locale = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+redis = { version = "1", default-features = false, features = ["tokio-rustls-comp", "connection-manager"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls", "stream"] }
+schemars = { version = "1", features = ["uuid1", "chrono04"] }
+secrecy = "0.10"
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tempfile = "3"
+rustix = { version = "1", features = ["fs", "process"] }
+rusty-s3 = "0.12"
+serde-saphyr = {version = "3", default-features = false, features = ["deserialize"]}
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs", "io-util", "process"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1", "with-chrono-0_4"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "compression-deflate", "fs"] }
+url = "2"
+uuid = { version = "1", features = ["v4","serde"] }
+webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation"] }
+
+[dev-dependencies]
+webauthn-authenticator-rs = { version = "0.6", default-features = false, features = ["softpasskey"] }
+tower = { version = "0.5", features = ["util"] }

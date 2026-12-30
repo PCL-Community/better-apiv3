@@ -29,21 +29,25 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
 const MAX_FRAME: usize = 1024 * 1024;
 
 // cryptoki reports C_FindObjectsFinal failures from Drop only via log::error!.
 struct ProviderErrors(AtomicBool);
+
 static ERRORS: ProviderErrors = ProviderErrors(AtomicBool::new(false));
 
 impl log::Log for ProviderErrors {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         metadata.level() == log::Level::Error
     }
+
     fn log(&self, record: &log::Record) {
         if self.enabled(record.metadata()) {
             self.0.store(true, Ordering::Relaxed);
         }
     }
+
     fn flush(&self) {}
 }
 
@@ -59,19 +63,23 @@ fn login(session: &Session, path: &Path) -> Result<()> {
         .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
         .open(path)?;
     let info = file.metadata()?;
+
     if !trusted(&info, 0o077) || !(1..=1025).contains(&info.len()) {
         return Err("invalid PIN file".into());
     }
+
     let mut secret = RawAuthPin::new(Box::new(vec![0u8; 1026]));
     let bytes = secret.expose_secret_mut();
     let n = file.read(bytes)?;
     if n == 0 || n != info.len() as usize {
         return Err("incomplete PIN file".into());
     }
+
     let len = n - usize::from(bytes[n - 1] == b'\n');
     if !(1..=1024).contains(&len) {
         return Err("invalid PIN size".into());
     }
+
     bytes.truncate(len);
     session.login_with_raw(UserType::User, &secret)?;
     Ok(())
@@ -109,6 +117,7 @@ fn sign(session: &Session, id: Vec<u8>, purpose: Purpose, data: &[u8]) -> Result
         Purpose::Ml | Purpose::FeedMl => (KeyType::ML_DSA, 4627),
         Purpose::Rsa | Purpose::FeedRsa => (KeyType::RSA, 512),
     };
+
     let mut query = vec![
         Attribute::Class(ObjectClass::PRIVATE_KEY),
         Attribute::Token(true),
@@ -116,20 +125,24 @@ fn sign(session: &Session, id: Vec<u8>, purpose: Purpose, data: &[u8]) -> Result
         Attribute::KeyType(key_type),
         Attribute::Id(id),
     ];
+
     if key_type == KeyType::ML_DSA {
         query.push(Attribute::ParameterSet(
             MlDsaParameterSetType::ML_DSA_87.into(),
         ));
     }
+
     let mut objects = session.iter_objects_with_cache_size(&query, NonZeroUsize::MIN)?;
     let key = objects.next().ok_or("missing key")??;
     if objects.next().is_some() {
         return Err("ambiguous key".into());
     }
+
     drop(objects);
     if ERRORS.0.load(Ordering::Relaxed) {
         return Err("object search failed".into());
     }
+
     let attrs = session.get_attributes(
         key,
         &[
@@ -140,6 +153,7 @@ fn sign(session: &Session, id: Vec<u8>, purpose: Purpose, data: &[u8]) -> Result
             AttributeType::AlwaysSensitive,
         ],
     )?;
+
     if attrs
         != [
             Attribute::Sign(true),
@@ -151,10 +165,12 @@ fn sign(session: &Session, id: Vec<u8>, purpose: Purpose, data: &[u8]) -> Result
     {
         return Err("invalid key attributes".into());
     }
+
     let sig = session.sign(&mechanism(purpose), key, data)?;
     if sig.len() != size {
         return Err("invalid signature size".into());
     }
+
     Ok(sig)
 }
 
@@ -170,6 +186,7 @@ fn use_token(
     if slots.len() > 1024 {
         return Err("unexpected slot count".into());
     }
+
     let mut selected = None;
     for slot in slots {
         if api
@@ -182,11 +199,13 @@ fn use_token(
             return Err("ambiguous token".into());
         }
     }
+
     let slot = selected.ok_or("no matching token")?;
     let info = api.get_mechanism_info(slot, mechanism(purpose).mechanism_type())?;
     if !info.hardware() || !info.sign() {
         return Err("missing hardware mechanism".into());
     }
+
     let session = api.open_ro_session_no_drop(slot)?;
     let result = login(&session, pin).and_then(|_| {
         let signature = sign(&session, id, purpose, data);
@@ -194,6 +213,7 @@ fn use_token(
         signature
     });
     session.close()?;
+
     result
 }
 
@@ -205,6 +225,7 @@ fn framed(data: &[u8]) -> bool {
     else {
         return false;
     };
+
     let Some(split) = rest.iter().position(|b| *b == b' ') else {
         return false;
     };
@@ -220,12 +241,14 @@ fn run() -> Result<()> {
             maximum: Some(0),
         },
     )?;
+
     log::set_logger(&ERRORS).map_err(|_| "cannot monitor provider")?;
     log::set_max_level(log::LevelFilter::Error);
     let args: Vec<_> = env::args().collect();
     let [_, algorithm, module, serial, id, pin] = args.as_slice() else {
         return Err("invalid arguments".into());
     };
+
     let purpose = match algorithm.as_str() {
         "ml-dsa-87" => Purpose::Ml,
         "rsa-4096-pss-sha512" => Purpose::Rsa,
@@ -234,6 +257,7 @@ fn run() -> Result<()> {
         "sparkle-ed25519" => Purpose::Archive,
         _ => return Err("unsupported algorithm".into()),
     };
+
     if !Path::new(module).is_absolute()
         || !trusted(&fs::metadata(module)?, 0o022)
         || !Path::new(pin).is_absolute()
@@ -243,6 +267,7 @@ fn run() -> Result<()> {
     {
         return Err("invalid device configuration".into());
     }
+
     let key = hex::decode(id)?;
     let limit = match purpose {
         Purpose::Ml | Purpose::Rsa => MAX_FRAME,
@@ -251,25 +276,31 @@ fn run() -> Result<()> {
     };
     let mut bytes = Vec::new();
     io::stdin().take(limit as u64 + 1).read_to_end(&mut bytes)?;
+
     let valid = match purpose {
         Purpose::Ml | Purpose::Rsa => framed(&bytes),
         Purpose::Archive => bytes.starts_with(b"PK\x03\x04"),
         Purpose::FeedMl | Purpose::FeedRsa => bytes.starts_with(b"<?xml "),
     };
+
     if bytes.len() > limit || !valid {
         return Err("invalid signing input".into());
     }
+
     if purpose == Purpose::FeedRsa {
         bytes = [FEED_DOMAIN, b"\0", &bytes].concat();
     }
+
     let api = Pkcs11::new(module)?;
     api.initialize(CInitializeArgs::new(CInitializeFlags::OS_LOCKING_OK))?;
     let result = use_token(&api, serial, key, Path::new(pin), purpose, &bytes);
     api.finalize()?;
+
     let signature = result?;
     if ERRORS.0.load(Ordering::Relaxed) {
         return Err("provider reported errors".into());
     }
+
     io::stdout().lock().write_all(&signature)?;
     Ok(())
 }
