@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
 
-vi.mock("@/infrastructure/env", () => ({
+vi.mock("@/infrastructure/config", () => ({
     getEnv: () => ({
         S3_ENDPOINT: "https://storage.invalid",
         S3_REGION: "test",
@@ -19,6 +19,7 @@ vi.mock("@aws-sdk/client-s3", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@aws-sdk/client-s3")>()),
     S3Client: class {
         send = send;
+        middlewareStack = { add: vi.fn() };
     },
 }));
 

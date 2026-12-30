@@ -1,8 +1,11 @@
 x-app: &app
     profiles: [app]
     env_file: .env.local
-    environment: &app-env
+    volumes:
+        - ./config.yaml:/etc/apiv3/config.yaml:ro,z
+    environment:
         NODE_ENV: production
+        APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
         DATABASE_URL: postgres://app:devpassword@postgres:5432/better_apiv3
         REDIS_URL: redis://redis:6379
         S3_ENDPOINT: http://seaweedfs:8333
@@ -47,9 +50,6 @@ services:
         build:
             context: .
             dockerfile: Dockerfile.worker
-        environment:
-            <<: *app-env
-            WORKER_METRICS_PORT: "9101"
 
     postgres:
         image: docker.io/library/postgres:18-alpine

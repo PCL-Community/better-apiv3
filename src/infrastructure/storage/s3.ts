@@ -1,4 +1,5 @@
-import { getEnv } from "@/infrastructure/env";
+import { DependencyGuard } from "@/infrastructure/http/dependency";
+import { getEnv } from "@/infrastructure/config";
 import {
     DeleteObjectCommand,
     GetObjectCommand,
@@ -44,11 +45,14 @@ function readConfig(): S3Config {
     };
 }
 
+const storage = new DependencyGuard(48);
 let client: S3Client | undefined;
 
 function createClient(): S3Client {
     const config = readConfig();
-    return new S3Client({
+    const instance = new S3Client({
+        maxAttempts: 2,
+        requestHandler: { connectionTimeout: 4000, socketTimeout: 60000 },
         region: config.region,
         endpoint: config.endpoint,
         forcePathStyle: config.forcePathStyle,
@@ -59,6 +63,26 @@ function createClient(): S3Client {
             secretAccessKey: config.secretAccessKey,
         },
     });
+    instance.middlewareStack.add(
+        (next) => async (args) =>
+            storage.run(
+                () => next(args),
+                (error) => {
+                    const meta = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata;
+                    return meta?.httpStatusCode !== undefined
+                        ? meta.httpStatusCode >= 500
+                        : error instanceof Error
+                              && [
+                                  "TimeoutError",
+                                  "NetworkingError",
+                                  "ETIMEDOUT",
+                                  "ECONNREFUSED",
+                              ].includes(error.name);
+                },
+            ),
+        { step: "initialize", name: "storageCapacity" },
+    );
+    return instance;
 }
 
 function getClient(): S3Client {
@@ -138,6 +162,7 @@ export async function readObjectBytes(input: {
 export async function readObjectStream(input: {
     bucket?: string;
     key: string;
+    abortSignal?: AbortSignal;
 }): Promise<ReadableStream<Uint8Array>> {
     const config = readConfig();
     const result = await getClient().send(
@@ -145,9 +170,13 @@ export async function readObjectStream(input: {
             Bucket: input.bucket ?? config.bucket,
             Key: input.key,
         }),
+        { abortSignal: input.abortSignal },
     );
     if (!result.Body) {
         throw new Error("S3 object has no body");
+    }
+    if (input.abortSignal && result.Body instanceof Readable) {
+        addAbortSignal(input.abortSignal, result.Body);
     }
     return result.Body.transformToWebStream();
 }
@@ -160,6 +189,7 @@ export async function putObject(input: {
     contentDisposition?: string;
     cacheControl?: string;
     ifNoneMatch?: boolean;
+    abortSignal?: AbortSignal;
 }): Promise<void> {
     const config = readConfig();
     const useConditionalWrite = Boolean(input.ifNoneMatch && getEnv().S3_CONDITIONAL_WRITE);
@@ -174,6 +204,7 @@ export async function putObject(input: {
                 CacheControl: input.cacheControl,
                 ...(useConditionalWrite ? { IfNoneMatch: "*" } : {}),
             }),
+            { abortSignal: input.abortSignal },
         );
     } catch (error) {
         if (useConditionalWrite && isPreconditionFailed(error)) {

@@ -1,6 +1,6 @@
 import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import { getOrganization } from "@/modules/organizations/service";

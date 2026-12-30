@@ -7,19 +7,18 @@ import {
     automationPlans as plans,
     projects,
 } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { detectArtifactFormat, validateArtifactFormat } from "@/infrastructure/storage/formats";
 import { cleanupPendingObjects } from "@/infrastructure/storage/pending";
 import { checkStorageQuota } from "@/infrastructure/storage/quota";
 import { getStorageBucket, putObject } from "@/infrastructure/storage/s3";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { Readable } from "node:stream";
+import { withUploadReservation, type UploadLease } from "@/infrastructure/storage/upload-capacity";
 import { pipeline } from "node:stream/promises";
 import {
     type AutomationSettings,
@@ -83,94 +82,39 @@ export async function verifyReceipt(
     }
 }
 
-async function withVerifiedFile(
-    body: ReadableStream<Uint8Array>,
-    file: FileInfo,
-    signal: AbortSignal,
-    store: (path: string) => Promise<void>,
-) {
-    const dir = await mkdtemp(join(tmpdir(), "release-file-"));
-    const path = join(dir, "part");
+async function verifyFile(body: ReadableStream<Uint8Array>, file: FileInfo, lease: UploadLease) {
     const hash = createHash("sha256");
     let count = 0;
     let header = Buffer.alloc(0);
-    try {
-        async function* checked() {
-            const reader = body.getReader();
-            try {
-                for (;;) {
-                    const { value, done } = await reader.read();
-                    if (done) {
-                        break;
-                    }
-                    count += value.length;
-                    if (count > file.bytes) {
-                        throw conflict("收到的文件过大");
-                    }
-                    if (header.length < 512) {
-                        header = Buffer.concat([header, value.subarray(0, 512 - header.length)]);
-                    }
-                    hash.update(value);
-                    yield value;
+    await pipeline(
+        Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+        async function* (source) {
+            for await (const chunk of source) {
+                await lease.received(chunk.length);
+                count += chunk.length;
+                if (header.length < 512) {
+                    header = Buffer.concat([header, chunk.subarray(0, 512 - header.length)]);
                 }
-            } finally {
-                await reader.cancel().catch(() => {});
+                hash.update(chunk);
+                yield chunk;
             }
-        }
-
-        await pipeline(checked(), createWriteStream(path, { flags: "wx", mode: 0o600 }), {
-            signal,
-        });
-        if (count !== file.bytes || hash.digest("hex") !== file.sha256) {
-            throw conflict("文件大小或 SHA-256 不匹配");
-        }
-        if (file.target) {
-            const format = detectArtifactFormat(file.name, header);
-            if (
-                !format
-                || file.target.format !== format
-                || validateArtifactFormat(file.target.packageFormat, format)
-            ) {
-                throw conflict("文件与更新格式不符");
-            }
-        }
-        await store(path);
-    } finally {
-        await rm(dir, { recursive: true, force: true });
+        },
+        createWriteStream(lease.path, { flags: "wx", mode: 0o600 }),
+        { signal: lease.signal },
+    );
+    lease.endRead();
+    if (count !== file.bytes || hash.digest("hex") !== file.sha256) {
+        throw conflict("文件大小或 SHA-256 不匹配");
     }
-}
-
-async function storeReservedFile(
-    path: string,
-    reserved: { id: string },
-    save: (tx: Tx) => Promise<void>,
-) {
-    let uploaded = false;
-    try {
-        await getDb().transaction(async (tx) => {
-            // The uncommitted delete keeps the reservation visible but locked during the PUT.
-            const [claim] = await tx
-                .delete(pending)
-                .where(eq(pending.id, reserved.id))
-                .returning({ key: pending.objectKey });
-            if (!claim) {
-                throw conflict("上传已过期");
-            }
-            await putObject({
-                bucket: getStorageBucket(),
-                key: claim.key,
-                body: createReadStream(path),
-                contentType: "application/octet-stream",
-                cacheControl: "public, max-age=31536000, immutable",
-            });
-            uploaded = true;
-            await save(tx);
-        });
-    } catch (error) {
-        if (uploaded) {
-            await cleanupPendingObjects([reserved]);
+    if (file.target) {
+        const format = detectArtifactFormat(file.name, header);
+        if (
+            !format
+            || file.target.format !== format
+            || validateArtifactFormat(file.target.packageFormat, format)
+        ) {
+            throw conflict("文件与更新格式不符");
         }
-        throw error;
     }
 }
 
@@ -191,8 +135,12 @@ export async function receiveFile(planId: string, req: Request) {
         throw ApiError.badRequest("INVALID_METADATA", "文件元数据格式错误");
     }
     const f = fileSchema.parse(input);
-    const env = getEnv();
-    if (String(f.bytes) !== req.headers.get("content-length") || f.bytes > env.UPLOAD_MAX_BYTES) {
+    const settings = getConfig();
+    const body = req.body;
+    if (
+        String(f.bytes) !== req.headers.get("content-length")
+        || f.bytes > settings.upload.maxFileSize
+    ) {
         throw ApiError.badRequest("INVALID_FILE_SIZE", "缺少文件长度或已超过大小上限");
     }
     const db = getDb();
@@ -312,24 +260,59 @@ export async function receiveFile(planId: string, req: Request) {
     if (await received(db)) {
         return;
     }
-    await withVerifiedFile(req.body, f, req.signal, async (path) => {
-        const reserved = await db.transaction(async (tx) => {
-            if (await checkActiveUpload(tx)) {
+    await withUploadReservation(
+        { projectId: a.projectId, planId, bytes: f.bytes, signal: req.signal },
+        async (lease) => {
+            const reserved = await db.transaction(async (tx) => {
+                if (await checkActiveUpload(tx)) {
+                    return;
+                }
+                const [row] = await tx
+                    .insert(pending)
+                    .values({
+                        projectId: a.projectId,
+                        objectKey,
+                        size: f.bytes,
+                        checkAt: lease.expiresAt,
+                    })
+                    .returning({ id: pending.id });
+                return row!;
+            });
+            if (!reserved) {
                 return;
             }
-            const [row] = await tx
-                .insert(pending)
-                .values({
-                    projectId: a.projectId,
-                    objectKey,
-                    size: f.bytes,
-                    checkAt: sql`now() + interval '15 minutes'`,
-                })
-                .returning({ id: pending.id });
-            return row!;
-        });
-        if (reserved) {
-            await storeReservedFile(path, reserved, save);
-        }
-    });
+            try {
+                lease.signal.throwIfAborted();
+                await verifyFile(body, f, lease);
+                const source = createReadStream(lease.path);
+                try {
+                    await putObject({
+                        bucket: getStorageBucket(),
+                        key: objectKey,
+                        body: source,
+                        contentType: "application/octet-stream",
+                        cacheControl: "public, max-age=31536000, immutable",
+                        abortSignal: lease.signal,
+                    });
+                } finally {
+                    source.destroy();
+                }
+                await db.transaction(async (tx) => {
+                    lease.signal.throwIfAborted();
+                    const [claim] = await tx
+                        .delete(pending)
+                        .where(eq(pending.id, reserved.id))
+                        .returning({ id: pending.id });
+                    if (!claim) {
+                        throw conflict("上传已过期");
+                    }
+                    await save(tx);
+                    lease.signal.throwIfAborted();
+                });
+            } catch (error) {
+                await cleanupPendingObjects([reserved]);
+                throw error;
+            }
+        },
+    );
 }

@@ -3,7 +3,7 @@ import { routePath } from "hono/route";
 import type { Logger } from "pino";
 
 import type { AuthSession } from "../auth/types";
-import { getEnv } from "../env";
+import { getEnv } from "../config";
 import { getMetrics, normalizeRoutePath } from "../metrics";
 import { ApiError } from "./errors";
 import { getLogger } from "./logger";
@@ -32,7 +32,7 @@ export function sanitizeRequestId(raw: string | null | undefined): string {
 }
 
 export function requestContext(options?: {
-    surface?: "public" | "admin";
+    surface?: "public" | "admin" | "machine";
 }): MiddlewareHandler<AppEnv> {
     const surface = options?.surface ?? "unknown";
     return async (c, next) => {

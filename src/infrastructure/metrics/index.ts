@@ -186,6 +186,16 @@ export type MetricsRegistry = {
     i18nFallbacksTotal: CounterMetric;
     sseActiveConnections: GaugeMetric;
     rateLimitRejectionsTotal: CounterMetric;
+    uploadReservedBytes: GaugeMetric;
+    uploadActive: GaugeMetric;
+    jobsOldestQueuedSeconds: GaugeMetric;
+    admissionActive: GaugeMetric;
+    admissionWaiting: GaugeMetric;
+    admissionRejectedTotal: CounterMetric;
+    admissionWaitSeconds: HistogramMetric;
+    emergencyRequestsTotal: CounterMetric;
+    emergencyDurationSeconds: HistogramMetric;
+    authDecisionsTotal: CounterMetric;
     dbPoolConnections: GaugeMetric;
     render(): string;
     reset(): void;
@@ -272,6 +282,45 @@ function createMetricsRegistry(): MetricsRegistry {
         "apiv3_rate_limit_rejections_total",
         "Total HTTP requests rejected by rate limiting",
     );
+    const uploadReservedBytes = new GaugeMetric(
+        "apiv3_upload_reserved_bytes",
+        "Temporary bytes reserved by active artifact uploads",
+    );
+    const uploadActive = new GaugeMetric("apiv3_upload_active", "Active artifact upload streams");
+    const jobsOldestQueuedSeconds = new GaugeMetric(
+        "apiv3_jobs_oldest_queued_seconds",
+        "Age of the oldest queued background job",
+    );
+    const admissionActive = new GaugeMetric(
+        "apiv3_admission_active",
+        "Work in progress by workload",
+    );
+    const admissionWaiting = new GaugeMetric(
+        "apiv3_admission_waiting",
+        "Work waiting for a free slot by workload",
+    );
+    const admissionRejectedTotal = new CounterMetric(
+        "apiv3_admission_rejected_total",
+        "Work refused or over the observed threshold by workload and reason",
+    );
+    const admissionWaitSeconds = new HistogramMetric(
+        "apiv3_admission_wait_seconds",
+        "Time waiting for admission in seconds",
+        [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+    );
+    const emergencyRequestsTotal = new CounterMetric(
+        "apiv3_emergency_requests_total",
+        "Emergency controls by response status",
+    );
+    const emergencyDurationSeconds = new HistogramMetric(
+        "apiv3_emergency_duration_seconds",
+        "Time to process an emergency request in seconds",
+        [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+    );
+    const authDecisionsTotal = new CounterMetric(
+        "apiv3_auth_decisions_total",
+        "Sign-in decisions by outcome",
+    );
     const dbPoolConnections = new GaugeMetric(
         "apiv3_db_pool_connections",
         "PostgreSQL connection pool counts by state",
@@ -296,6 +345,16 @@ function createMetricsRegistry(): MetricsRegistry {
         i18nFallbacksTotal,
         sseActiveConnections,
         rateLimitRejectionsTotal,
+        uploadReservedBytes,
+        uploadActive,
+        jobsOldestQueuedSeconds,
+        admissionActive,
+        admissionWaiting,
+        admissionRejectedTotal,
+        admissionWaitSeconds,
+        emergencyRequestsTotal,
+        emergencyDurationSeconds,
+        authDecisionsTotal,
         dbPoolConnections,
     ];
 
@@ -318,6 +377,16 @@ function createMetricsRegistry(): MetricsRegistry {
         i18nFallbacksTotal,
         sseActiveConnections,
         rateLimitRejectionsTotal,
+        uploadReservedBytes,
+        uploadActive,
+        jobsOldestQueuedSeconds,
+        admissionActive,
+        admissionWaiting,
+        admissionRejectedTotal,
+        admissionWaitSeconds,
+        emergencyRequestsTotal,
+        emergencyDurationSeconds,
+        authDecisionsTotal,
         dbPoolConnections,
         render(): string {
             const mem = process.memoryUsage();

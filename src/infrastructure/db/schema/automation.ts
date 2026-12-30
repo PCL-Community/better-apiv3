@@ -85,6 +85,8 @@ export const automationPlans = pgTable(
         revision: integer("revision").notNull(),
         state: text("state", { enum: planStates }).notNull(),
         approvedBy: text("approved_by"),
+        approvedAccessVersion: integer("approved_access_version"),
+        approvedPolicyVersion: integer("approved_policy_version"),
         approval: text("approval").notNull(),
         approvalKey: text("approval_key"),
         approvalSig: text("approval_sig"),

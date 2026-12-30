@@ -1,3 +1,4 @@
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import { redactEndpointUrl, splitMirrorEndpoint } from "@/infrastructure/crypto/secrets";
 import { getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
@@ -193,6 +194,7 @@ export async function createStorageMirror(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [mirror] = await tx
                 .insert(storageMirrors)
                 .values({
@@ -265,6 +267,7 @@ export async function updateStorageMirror(
 
     try {
         const updated = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [locked] = await tx
                 .select()
                 .from(storageMirrors)
@@ -392,6 +395,7 @@ export async function deleteStorageMirror(
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const [deleted] = await tx
             .delete(storageMirrors)
             .where(and(eq(storageMirrors.projectId, projectId), eq(storageMirrors.id, mirrorId)))

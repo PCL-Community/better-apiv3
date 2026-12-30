@@ -15,6 +15,7 @@ if (!/(^|[_-])test($|[_-])/i.test(testDbName)) {
     throw new Error(`Refusing to run tests against non-test database "${testDbName}"`);
 }
 process.env.DATABASE_URL = testDatabaseUrl;
+process.env.APIV3_CONFIG_FILE = resolve("tests/fixtures/vitest.yaml");
 
 export default defineConfig({
     resolve: {
@@ -30,9 +31,6 @@ export default defineConfig({
             NODE_ENV: "test",
             DATABASE_URL: testDatabaseUrl,
             S3_PUBLIC_BASE_URL: process.env.S3_PUBLIC_BASE_URL || "https://cdn.test",
-            SQV_PATH: resolve(process.cwd(), "tests/fixtures/shims/sqv"),
-            DPKG_DEB_PATH: resolve(process.cwd(), "tests/fixtures/shims/dpkg-deb"),
-            CREATEREPO_C_PATH: resolve(process.cwd(), "tests/fixtures/shims/createrepo_c"),
         },
         testTimeout: 20_000,
         hookTimeout: 30_000,

@@ -1,4 +1,3 @@
-import { deleteSessionsForUser } from "@/infrastructure/auth/session";
 import { getDb } from "@/infrastructure/db";
 import {
     accessRules,
@@ -18,7 +17,18 @@ import {
     type MemberAccess,
 } from "@/modules/access/queries";
 import { highestRole, type OrgRole } from "@/modules/access/roles";
-import { requireOrganizationRole } from "@/modules/access/service";
+import { notifyAccessChange, notifyRuleRemoved } from "@/modules/access/notifications";
+import {
+    bumpMemberAccess,
+    bumpOrganizationPolicy,
+    bumpRemovedGrants,
+    revokeOrphanSessions,
+} from "@/modules/access/versions";
+import {
+    requireOrganizationRole,
+    requireLockedOrganizationRole,
+    getOrganizationRole,
+} from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { and, eq } from "drizzle-orm";
 
@@ -62,11 +72,23 @@ export function toMemberDto(member: MemberAccess) {
 
 export async function listOrganizations(userId: string) {
     const rows = await listAccessibleOrganizations(getDb(), userId);
-    return rows.map((row) => toOrganizationDto(row.organization, row.role));
+    const results = [];
+    for (const row of rows) {
+        const role = row.refresh
+            ? await getOrganizationRole(userId, row.organization.id)
+            : row.role;
+        if (role) {
+            results.push(toOrganizationDto(row.organization, role));
+        }
+    }
+    return results;
 }
 
 export async function getOrganization(userId: string, organizationId: string) {
-    const { role } = await requireOrganizationRole(userId, organizationId, "viewer");
+    const role = await getOrganizationRole(userId, organizationId);
+    if (!role) {
+        throw ApiError.notFound("ORGANIZATION_NOT_FOUND", "组织不存在");
+    }
     const [organization] = await getDb()
         .select()
         .from(organizations)
@@ -90,6 +112,7 @@ export async function updateOrganization(
     const { role } = await requireOrganizationRole(userId, organizationId, "owner", db);
 
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
         const [row] = await tx
             .update(organizations)
             .set({ name: input.name, updatedAt: new Date() })
@@ -117,9 +140,16 @@ export async function updateOrganization(
 }
 
 export async function listMembers(userId: string, organizationId: string) {
-    await requireOrganizationRole(userId, organizationId, "viewer");
+    const role = await getOrganizationRole(userId, organizationId);
+    if (!role) {
+        throw ApiError.notFound("ORGANIZATION_NOT_FOUND", "组织不存在");
+    }
     const rows = await listOrganizationAccess(getDb(), organizationId);
-    return rows.map(toMemberDto);
+    return rows.map((member) =>
+        toMemberDto(
+            role === "owner" || member.userId === userId ? member : { ...member, email: "" },
+        ),
+    );
 }
 
 export async function updateMember(
@@ -142,13 +172,8 @@ export async function updateMember(
         throw ApiError.notFound("USER_NOT_FOUND", "成员不存在");
     }
 
-    const { nextDisabledAt } = await db.transaction(async (tx) => {
-        await tx
-            .select({ id: organizations.id })
-            .from(organizations)
-            .where(eq(organizations.id, organizationId))
-            .for("update")
-            .limit(1);
+    await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
 
         const explicit = await getExplicitMembership(tx, organizationId, targetUserId);
         const grants = await getRoleGrants(tx, organizationId, targetUserId);
@@ -216,15 +241,14 @@ export async function updateMember(
             requestId,
         });
 
-        return { nextDisabledAt: computedDisabledAt };
+        await bumpOrganizationPolicy(tx, organizationId);
+        await bumpMemberAccess(tx, organizationId, targetUserId, nextEffectiveRole);
+        if (computedDisabledAt) {
+            await revokeOrphanSessions(tx, [targetUserId]);
+        }
     });
 
-    if (nextDisabledAt) {
-        const accessible = await listAccessibleOrganizations(db, targetUserId);
-        if (accessible.length === 0) {
-            await deleteSessionsForUser(targetUserId);
-        }
-    }
+    notifyAccessChange(targetUserId, organizationId);
 
     const members = await listOrganizationAccess(db, organizationId);
     const member = members.find((item) => item.userId === targetUserId);
@@ -274,6 +298,8 @@ export async function createAccessRule(
         input.kind === "github_team" ? input.githubTeamSlug?.trim().toLowerCase() : null;
 
     const rule = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
+        await bumpOrganizationPolicy(tx, organizationId);
         const [created] = await tx
             .insert(accessRules)
             .values({
@@ -322,13 +348,8 @@ export async function deleteAccessRule(
     const db = getDb();
     await requireOrganizationRole(userId, organizationId, "owner", db);
 
-    const affectedUserIds = await db.transaction(async (tx) => {
-        await tx
-            .select({ id: organizations.id })
-            .from(organizations)
-            .where(eq(organizations.id, organizationId))
-            .for("update")
-            .limit(1);
+    await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
 
         const grantRows = await tx
             .select({ userId: organizationRoleGrants.userId })
@@ -364,15 +385,12 @@ export async function deleteAccessRule(
             requestId,
         });
 
-        return [...new Set(grantRows.map((row) => row.userId))];
+        await bumpOrganizationPolicy(tx, organizationId);
+        const affected = grantRows.map(({ userId }) => userId);
+        await bumpRemovedGrants(tx, organizationId, affected);
+        await revokeOrphanSessions(tx, affected);
     });
-
-    for (const affectedUserId of affectedUserIds) {
-        const accessible = await listAccessibleOrganizations(db, affectedUserId);
-        if (accessible.length === 0) {
-            await deleteSessionsForUser(affectedUserId);
-        }
-    }
+    notifyRuleRemoved(organizationId);
 }
 
 export async function addMember(
@@ -399,12 +417,7 @@ export async function addMember(
     }
 
     await db.transaction(async (tx) => {
-        await tx
-            .select({ id: organizations.id })
-            .from(organizations)
-            .where(eq(organizations.id, organizationId))
-            .for("update")
-            .limit(1);
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
 
         const explicit = await getExplicitMembership(tx, organizationId, target.id);
         const grants = await getRoleGrants(tx, organizationId, target.id);
@@ -441,10 +454,18 @@ export async function addMember(
             action: "organization.member_added",
             targetType: "user",
             targetId: target.id,
-            metadata: { githubId: input.githubId, role: input.role },
+            metadata: {
+                githubId: input.githubId,
+                role: input.role,
+                previousRole: currentRole,
+                nextRole: nextEffectiveRole,
+            },
             requestId,
         });
+        await bumpOrganizationPolicy(tx, organizationId);
+        await bumpMemberAccess(tx, organizationId, target.id, nextEffectiveRole);
     });
+    notifyAccessChange(target.id, organizationId);
 
     const members = await listOrganizationAccess(db, organizationId);
     const member = members.find((item) => item.userId === target.id);

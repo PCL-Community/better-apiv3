@@ -4,7 +4,7 @@ import { JobError } from "../lib/errors";
 
 export async function processMirrorObject(
     payload: Record<string, unknown>,
-    lease: { jobId: string; generation: number },
+    lease: { jobId: string; generation: number; signal?: AbortSignal },
 ) {
     const objectKey = String(payload.objectKey ?? "");
     const mirrorId = String(payload.mirrorId ?? "");
@@ -22,6 +22,10 @@ export async function processMirrorObject(
                 "MIRROR_STATE_NOT_FOUND",
                 "MIRROR_DISABLED",
                 "MIRROR_SYNC_SUPERSEDED",
+                "MIRROR_URL_NOT_HTTPS",
+                "MIRROR_HTTP_STATUS_401",
+                "MIRROR_HTTP_STATUS_403",
+                "MIRROR_APPROVAL_REVOKED",
             ].includes(message);
             throw new JobError(message, message, retryable);
         }

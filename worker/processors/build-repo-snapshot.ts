@@ -8,10 +8,10 @@ import {
     repoPublications,
 } from "@/infrastructure/db/schema";
 import type { RepoFormat } from "@/infrastructure/db/schema/enums";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { getMetrics } from "@/infrastructure/metrics";
 import { repoSnapshotFileKey } from "@/infrastructure/storage/keys";
-import { getStorageBucket, putObject, readObjectStream } from "@/infrastructure/storage/s3";
+import { getStorageBucket, putObject } from "@/infrastructure/storage/s3";
 import { recordAudit } from "@/modules/audit/service";
 import {
     type AptSnapshotPackage,
@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { JobError } from "../lib/errors";
-import { downloadWebStreamToFile } from "../lib/streams";
+import { downloadPackage } from "../lib/streams";
 
 export async function processBuildRepoSnapshot(context: {
     organizationId: string;
@@ -35,6 +35,7 @@ export async function processBuildRepoSnapshot(context: {
     packageIds: string[];
     publicationId: string;
 }): Promise<Record<string, unknown>> {
+    const signal = AbortSignal.timeout(getConfig().upload.timeout * 1_000);
     const payload = context.payload;
     const channelId = String(payload.channelId ?? "");
     const format = payload.format === "apt" || payload.format === "rpm" ? payload.format : null;
@@ -159,7 +160,10 @@ export async function processBuildRepoSnapshot(context: {
             unsignedSha256 = builtApt.releaseSha256;
             files = builtApt.files;
         } else {
-            const expiryDays = Math.max(config.aptValidUntilDays, getEnv().MANIFEST_EXPIRY_DAYS);
+            const expiryDays = Math.max(
+                config.aptValidUntilDays,
+                getConfig().distribution.manifestExpiry,
+            );
             validUntil = new Date(now.getTime() + expiryDays * 86_400_000);
             const downloadDir = await mkdtemp(join(tmpdir(), "apiv3-rpmbuild-"));
             try {
@@ -174,11 +178,13 @@ export async function processBuildRepoSnapshot(context: {
                         );
                     }
                     const localPath = join(downloadDir, `${i}-${pkg.fileName}`);
-                    const stream = await readObjectStream({
-                        bucket: getStorageBucket(),
+                    await downloadPackage({
                         key: pkg.objectKey,
+                        path: localPath,
+                        expectedBytes: pkg.verifiedSize!,
+                        expectedSha256: pkg.verifiedSha256!,
+                        signal,
                     });
-                    await downloadWebStreamToFile(stream, localPath);
                     rpmInputs.push({ fileName: pkg.fileName, localFilePath: localPath });
                 }
 
@@ -215,6 +221,7 @@ export async function processBuildRepoSnapshot(context: {
                 bucket: getStorageBucket(),
                 key: objectKey,
                 body: file.content,
+                abortSignal: signal,
                 contentType: file.contentType,
                 cacheControl: file.isImmutable ? "public, max-age=31536000, immutable" : "no-cache",
             });

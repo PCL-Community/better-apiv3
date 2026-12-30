@@ -84,6 +84,7 @@ async function resolveActiveRepoPointer(input: {
         cacheable: ns !== null,
         key: cacheKey,
         ttlSeconds: 30,
+        staleGraceSeconds: 0,
         loader: async () => {
             const db = getDb();
             const proj = await loadPublicRepoProject(input.org, input.project, input.format);

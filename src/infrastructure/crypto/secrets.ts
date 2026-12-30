@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 const CIPHER_ALGO = "aes-256-gcm";

@@ -1,8 +1,10 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
 import { getMetrics } from "@/infrastructure/metrics";
 import { getRedis } from "@/infrastructure/redis";
+import { isIP } from "node:net";
+import { requestScope } from "./admission";
 import type { Context, MiddlewareHandler } from "hono";
 
 type LocalBucket = {
@@ -28,42 +30,56 @@ const localBuckets = (globalForRateLimit.__betterApiv3RateLimits ??= new Map<
 >());
 
 function isRateLimitEnabled(): boolean {
-    const env = getEnv();
-    return env.RATE_LIMIT_ENABLED === undefined ? env.NODE_ENV !== "test" : env.RATE_LIMIT_ENABLED;
+    return getConfig().rateLimit.enabled;
 }
 
-function normalizeIp(raw: string | null | undefined): string | null {
-    const trimmed = raw?.trim();
-    return !trimmed || trimmed.length > 64
-        ? null
-        : /^[0-9a-fA-F:.,]+$/.test(trimmed)
-          ? trimmed
-          : null;
+function normalizeIp(raw?: string): string | null {
+    const ip = raw?.trim();
+    if (!ip || ip.length > 64) {
+        return null;
+    }
+    if (isIP(ip) === 4) {
+        return ip;
+    }
+    if (isIP(ip) !== 6 || ip.includes("%")) {
+        return null;
+    }
+    if (ip.toLowerCase().startsWith("::ffff:") && isIP(ip.slice(7)) === 4) {
+        return ip.slice(7);
+    }
+    return new URL("http://[" + ip + "]").hostname.slice(1, -1);
+}
+
+export function peerAddress(remoteAddress?: string, forwarded?: string) {
+    const peer = normalizeIp(remoteAddress);
+    if (!peer) {
+        return "unknown";
+    }
+    const trusted = getConfig().security.trustedProxies.some(
+        (value) => normalizeIp(value) === peer,
+    );
+    if (!trusted || !forwarded) {
+        return peer;
+    }
+    return normalizeIp(forwarded.split(",").at(-1)) ?? peer;
 }
 
 function clientIp(c: Context<AppEnv>): string {
-    const cfIp = normalizeIp(c.req.header("cf-connecting-ip"));
-    if (cfIp) {
-        return cfIp;
+    return (
+        requestScope.getStore()?.address
+        ?? peerAddress(c.env?.remoteAddress, c.req.header("x-forwarded-for"))
+    );
+}
+
+export async function enforceRate(bucket: string, key: string, limit: number, windowSeconds = 60) {
+    if (!isRateLimitEnabled()) {
+        return;
     }
-    const realIp = normalizeIp(c.req.header("x-real-ip"));
-    if (realIp) {
-        return realIp;
+    const result = await consumeRateLimit({ bucket, key, limit, windowSeconds });
+    if (!result.allowed) {
+        getMetrics().rateLimitRejectionsTotal.inc({ bucket });
+        throw ApiError.tooManyRequests(undefined, result.retryAfterSeconds);
     }
-    const forwarded = c.req.header("x-forwarded-for");
-    if (forwarded) {
-        const parts = forwarded
-            .split(",")
-            .map((part) => normalizeIp(part))
-            .filter((part): part is string => Boolean(part));
-        // Use the rightmost entry appended by the immediate trusted reverse proxy
-        // rather than the client-spoofable leftmost value.
-        const rightmost = parts[parts.length - 1];
-        if (rightmost) {
-            return rightmost;
-        }
-    }
-    return normalizeIp(c.env?.remoteAddress) ?? "unknown";
 }
 
 export async function consumeRateLimit(input: {

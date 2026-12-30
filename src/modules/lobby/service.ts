@@ -1,3 +1,4 @@
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import { getDb } from "@/infrastructure/db";
 import { isUniqueViolation } from "@/infrastructure/db/errors";
 import { lobbyServices, serviceCredentials } from "@/infrastructure/db/schema";
@@ -92,6 +93,7 @@ export async function createLobbyService(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [service] = await tx
                 .insert(lobbyServices)
                 .values({
@@ -153,6 +155,7 @@ export async function updateLobbyService(
     }
 
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const patch: Partial<typeof lobbyServices.$inferInsert> = { updatedAt: new Date() };
         if (input.name !== undefined) {
             patch.name = input.name;
@@ -204,6 +207,7 @@ export async function deleteLobbyService(
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const [deleted] = await tx
             .delete(lobbyServices)
             .where(and(eq(lobbyServices.projectId, projectId), eq(lobbyServices.id, serviceId)))
@@ -287,6 +291,7 @@ export async function createLobbyCredential(
     const tokenPrefix = token.slice(0, 12);
 
     const created = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const [credential] = await tx
             .insert(serviceCredentials)
             .values({
@@ -335,6 +340,7 @@ export async function revokeLobbyCredential(
     await requireProjectRole(userId, organizationId, projectId, "maintainer", db);
 
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const [credential] = await tx
             .update(serviceCredentials)
             .set({ revokedAt: new Date() })

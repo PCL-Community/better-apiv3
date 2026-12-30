@@ -1,5 +1,5 @@
 import { getPoolStats } from "@/infrastructure/db";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { getMetrics } from "@/infrastructure/metrics";
 import { timingSafeEqual } from "node:crypto";
 

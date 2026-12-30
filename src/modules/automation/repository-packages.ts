@@ -5,7 +5,7 @@ import {
     projectRepoConfigs,
     repoPackages,
 } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig, getEnv } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { repositorySource } from "@/modules/repositories/client-config";
 import { repositoryTrust } from "@/modules/repositories/client-trust";
@@ -31,7 +31,7 @@ export async function assertPackageUpgrade(format: "apt" | "rpm", current: strin
         }
     } else {
         const script = '%{lua:print(rpm.vercmp(os.getenv("NEXT_EVR"), os.getenv("CURRENT_EVR")))}';
-        const { stdout } = await run(getEnv().RPM_PATH, ["--eval", script], {
+        const { stdout } = await run(getConfig().tools.rpm, ["--eval", script], {
             ...options,
             env: { ...process.env, NEXT_EVR: next, CURRENT_EVR: current },
         });

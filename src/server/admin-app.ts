@@ -1,6 +1,9 @@
 import { isSessionAbsoluteExpired } from "@/infrastructure/auth/session";
 import type { AuthSession } from "@/infrastructure/auth/types";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
+import { adminAdmission, adminQuotas, boundedJson } from "@/infrastructure/http/admin-guards";
+import { isEmergencyAction } from "@/infrastructure/http/admission";
+import { createSecurityRoutes, requireStepUp } from "@/modules/security/routes";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import {
     type AppEnv,
@@ -38,6 +41,7 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
 
     app.use("*", requestContext({ surface: "admin" }));
     app.use("*", secureHeaders());
+    app.use("*", adminAdmission);
     app.use("*", async (c, next) => {
         const session = await getSession(c.req.raw.headers);
         if (!session) {
@@ -56,12 +60,17 @@ export function createAdminApp({ getSession }: { getSession: SessionGetter }) {
         "*",
         rateLimitMiddleware({
             bucket: "admin_write",
-            limit: () => getEnv().RATE_LIMIT_ADMIN_WRITE_RPM,
+            limit: () => getConfig().rateLimit.adminWrite,
             keyExtractor: (c) => c.get("session").user.id,
-            skip: (c) => SAFE_METHODS.has(c.req.method),
+            skip: (c) =>
+                SAFE_METHODS.has(c.req.method) || isEmergencyAction(c.req.method, c.req.path),
         }),
     );
 
+    app.use("*", adminQuotas);
+    app.use("*", boundedJson);
+    app.use("*", requireStepUp());
+    app.route("/security", createSecurityRoutes());
     app.route("/organizations", createOrganizationRoutes());
     app.route("/organizations", createAuditRoutes());
     app.route("/organizations", createProjectRoutes());

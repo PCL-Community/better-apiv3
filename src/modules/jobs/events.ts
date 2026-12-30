@@ -1,4 +1,9 @@
-import { getEnv } from "@/infrastructure/env";
+import { getE2ESession } from "@/infrastructure/auth/e2e";
+import { isSessionAbsoluteExpired } from "@/infrastructure/auth/session";
+import { getDb } from "@/infrastructure/db";
+import { session } from "@/infrastructure/db/schema";
+import { and, eq, gt } from "drizzle-orm";
+import { getConfig, getEnv } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
@@ -118,13 +123,13 @@ export function subscribeJobEvents(jobId: string, onEvent: Listener): () => void
 }
 
 export function acquireSseSlot(userId: string): () => void {
-    const env = getEnv();
+    const settings = getConfig();
     const state = getState();
     const currentUser = state.userConnections.get(userId) ?? 0;
 
     if (
-        state.globalConnections >= env.SSE_MAX_GLOBAL_CONNECTIONS
-        || currentUser >= env.SSE_MAX_USER_CONNECTIONS
+        state.globalConnections >= settings.events.maxConnections
+        || currentUser >= settings.events.maxConnectionsPerUser
     ) {
         throw ApiError.tooManyRequests("实时事件连接数已达上限，请稍后重试", 5);
     }
@@ -158,4 +163,32 @@ export async function closeJobEventSubscriber(): Promise<void> {
     const sub = state.subscriber;
     state.subscriber = null;
     await sub.quit().catch(() => undefined);
+}
+
+const checkingSessions = new Map<string, Promise<boolean>>();
+
+export function isLiveSession(userId: string, sessionId: string) {
+    const key = JSON.stringify([userId, sessionId]);
+    const active = checkingSessions.get(key);
+    if (active) {
+        return active;
+    }
+    const e2e = getE2ESession();
+    if (e2e?.user.id === userId && e2e.session.id === sessionId) {
+        return Promise.resolve(true);
+    }
+    const check = getDb()
+        .select({ createdAt: session.createdAt })
+        .from(session)
+        .where(
+            and(
+                eq(session.id, sessionId),
+                eq(session.userId, userId),
+                gt(session.expiresAt, new Date()),
+            ),
+        )
+        .then(([current]) => !!current && !isSessionAbsoluteExpired(current))
+        .finally(() => checkingSessions.delete(key));
+    checkingSessions.set(key, check);
+    return check;
 }

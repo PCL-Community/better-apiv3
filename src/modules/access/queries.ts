@@ -1,5 +1,6 @@
 import type { Database } from "@/infrastructure/db";
 import {
+    accessRules,
     organizationMembers,
     organizationRoleGrants,
     organizations,
@@ -14,6 +15,7 @@ export type Organization = typeof organizations.$inferSelect;
 export type AccessibleOrganization = {
     organization: Organization;
     role: OrgRole;
+    refresh: boolean;
 };
 
 export type MemberAccess = {
@@ -100,11 +102,23 @@ export async function listAccessibleOrganizations(
         .select({
             organization: organizations,
             role: organizationRoleGrants.role,
+            verifiedAt: organizationRoleGrants.verifiedAt,
+            kind: accessRules.kind,
         })
         .from(organizationRoleGrants)
         .innerJoin(organizations, eq(organizationRoleGrants.organizationId, organizations.id))
+        .innerJoin(
+            accessRules,
+            and(
+                eq(organizationRoleGrants.ruleId, accessRules.id),
+                eq(accessRules.organizationId, organizations.id),
+                eq(organizationRoleGrants.role, accessRules.role),
+                eq(accessRules.enabled, true),
+            ),
+        )
         .where(eq(organizationRoleGrants.userId, userId));
 
+    const needsRefresh = new Set<string>();
     const merged = new Map<string, { organization: Organization; roles: OrgRole[] }>();
 
     for (const row of explicitRows) {
@@ -117,6 +131,9 @@ export async function listAccessibleOrganizations(
     }
 
     for (const row of grantRows) {
+        if (row.kind !== "github_user" && Date.now() - row.verifiedAt.getTime() >= 300_000) {
+            needsRefresh.add(row.organization.id);
+        }
         if (disabledOrgIds.has(row.organization.id)) {
             continue;
         }
@@ -131,6 +148,7 @@ export async function listAccessibleOrganizations(
     return [...merged.values()]
         .map((entry) => ({
             organization: entry.organization,
+            refresh: needsRefresh.has(entry.organization.id),
             role: highestRole(entry.roles) as OrgRole,
         }))
         .sort((a, b) => a.organization.name.localeCompare(b.organization.name, "zh-CN"));

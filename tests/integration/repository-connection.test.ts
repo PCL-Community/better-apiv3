@@ -1,4 +1,4 @@
-import * as env from "@/infrastructure/env";
+import * as env from "@/infrastructure/config";
 import { getBuildProfile } from "@/modules/automation/profile";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

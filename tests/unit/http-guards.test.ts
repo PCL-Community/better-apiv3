@@ -1,14 +1,19 @@
+import { boundedJson } from "@/infrastructure/http/admin-guards";
 import { problemResponse } from "@/infrastructure/http/errors";
 import { type AppEnv, originGuard, requestContext } from "@/infrastructure/http/middleware";
 import { rateLimitMiddleware, resetLocalRateLimits } from "@/infrastructure/http/rate-limit";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/infrastructure/env", () => ({
+vi.mock("@/infrastructure/config", () => ({
     getEnv: () => ({
         NODE_ENV: "test",
         APP_ORIGIN: "https://admin.example",
-        RATE_LIMIT_ENABLED: true,
+    }),
+    getConfig: () => ({
+        security: { trustedProxies: ["192.0.2.90"] },
+        rateLimit: { enabled: true },
+        logging: { level: "info" },
     }),
     isProduction: () => false,
 }));
@@ -24,6 +29,15 @@ describe("HTTP request guards", () => {
     afterEach(() => {
         vi.useRealTimers();
         resetLocalRateLimits();
+    });
+
+    it("accepts empty DELETE streams and requires JSON when a body is provided", async () => {
+        const app = createApp();
+        app.use(boundedJson);
+        app.delete("/", (c) => c.body(null, 204));
+        const empty = new Uint8Array(0);
+        expect((await app.request("/", { method: "DELETE", body: empty })).status).toBe(204);
+        expect((await app.request("/", { method: "DELETE", body: "text" })).status).toBe(415);
     });
 
     it("only accepts same-origin fetch metadata in place of an absent Origin", async () => {
@@ -62,7 +76,12 @@ describe("HTTP request guards", () => {
         const app = createApp();
         app.use(rateLimitMiddleware({ bucket: "public", limit: () => 1 }));
         app.get("/", (c) => c.text("ok"));
-        const read = (chain: string) => app.request("/", { headers: { "X-Forwarded-For": chain } });
+        const read = (chain: string) =>
+            app.request(
+                "/",
+                { headers: { "X-Forwarded-For": chain } },
+                { remoteAddress: "192.0.2.90" },
+            );
 
         expect((await read("192.0.2.1, 198.51.100.1")).status).toBe(200);
         const exhausted = await read("192.0.2.2, 198.51.100.1");

@@ -58,6 +58,7 @@ const statusTitles: Record<number, string> = {
     404: "资源不存在",
     409: "状态冲突",
     412: "前置条件失败",
+    415: "请求格式不支持",
     413: "请求体过大",
     428: "缺少前置条件",
     429: "请求过于频繁",
@@ -100,7 +101,7 @@ export function problemResponse(c: Context, error: unknown): Response {
     const requestId = c.get("requestId") as string | undefined;
     const instance = new URL(c.req.url).pathname;
 
-    if (apiError.status >= 500) {
+    if (apiError.status >= 500 && apiError.code !== "CAPACITY_EXCEEDED") {
         getLogger().error({ err: error, requestId, path: instance }, "unhandled request error");
     }
 

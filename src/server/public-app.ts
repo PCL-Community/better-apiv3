@@ -1,5 +1,6 @@
-import { getPool } from "@/infrastructure/db";
-import { getEnv } from "@/infrastructure/env";
+import { admit } from "@/infrastructure/http/admission";
+import { getPool, inDatabaseScope } from "@/infrastructure/db";
+import { getConfig } from "@/infrastructure/config";
 import { etagMatchesHeader } from "@/infrastructure/http/cache";
 import { ApiError, problemResponse, validationHook } from "@/infrastructure/http/errors";
 import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/http/middleware";
@@ -165,6 +166,19 @@ export function createPublicApp(options?: { compress?: boolean }) {
     }
     app.use("*", requestContext({ surface: "public" }));
     app.use("*", secureHeaders());
+    app.use("*", (c, next) => inDatabaseScope("public", next));
+    app.use(
+        "*",
+        admit((path) => {
+            if (path === "/v3/health" || path === "/v3/ready") {
+                return [{ group: "probe", max: 512 }];
+            }
+            if (path.endsWith("/heartbeat")) {
+                return [{ group: "heartbeat", max: 32 }];
+            }
+            return [{ group: "public", max: getConfig().concurrency.public }];
+        }),
+    );
     app.use(
         "*",
         cors({
@@ -215,7 +229,7 @@ export function createPublicApp(options?: { compress?: boolean }) {
         "*",
         rateLimitMiddleware({
             bucket: "public",
-            limit: () => getEnv().RATE_LIMIT_PUBLIC_RPM,
+            limit: () => getConfig().rateLimit.public,
             skip: (c) => c.req.path === "/v3/health" || c.req.path === "/v3/ready",
         }),
     );
@@ -233,12 +247,23 @@ export function createPublicApp(options?: { compress?: boolean }) {
 
     const probePostgres = createPostgresProbe();
     let readiness: ReturnType<typeof checkDependencies> | undefined;
+    let recent:
+        { checks: Awaited<ReturnType<typeof checkDependencies>>; until: number } | undefined;
     app.openapi(readyRoute, async (c) => {
         c.header("cache-control", "no-store");
-        readiness ??= checkDependencies(probePostgres).finally(() => {
-            readiness = undefined;
-        });
-        const checks = await readiness;
+        const checks =
+            recent && Date.now() < recent.until
+                ? recent.checks
+                : await (readiness ??= checkDependencies(probePostgres)
+                      .then((value) => {
+                          if (process.env.NODE_ENV === "production") {
+                              recent = { checks: value, until: Date.now() + 250 };
+                          }
+                          return value;
+                      })
+                      .finally(() => {
+                          readiness = undefined;
+                      }));
         const isReady =
             c.req.valid("query").scope === "deployment"
                 ? checks.postgres === "ok" && checks.redis === "ok" && checks.storage === "ok"

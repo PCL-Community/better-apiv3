@@ -1,3 +1,26 @@
+import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import type { sensitiveAction } from "@/modules/security/policy";
+import type { describeChange } from "@/modules/security/summary";
+
+export type ConfirmationRequest = {
+    options: PublicKeyCredentialRequestOptionsJSON;
+    action: NonNullable<ReturnType<typeof sensitiveAction>>;
+    labels: string[];
+    changes: Awaited<ReturnType<typeof describeChange>>;
+};
+
+type Confirm = (request: ConfirmationRequest) => Promise<string>;
+let confirm: Confirm | undefined;
+
+export function onConfirmation(callback: Confirm) {
+    confirm = callback;
+    return () => {
+        if (confirm === callback) {
+            confirm = undefined;
+        }
+    };
+}
+
 export type ApiProblem = {
     type: string;
     title: string;
@@ -23,6 +46,30 @@ export class ApiClientError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+        return await timedRequest<T>(path, init);
+    } catch (error) {
+        if (
+            !(error instanceof ApiClientError)
+            || error.status !== 428
+            || error.code !== "CONFIRM_ACTION"
+            || !error.problem
+            || !confirm
+            || !path.startsWith("/api/v3/")
+            || (init.body != null && typeof init.body !== "string")
+        ) {
+            throw error;
+        }
+        const headers = new Headers(init.headers);
+        init.signal?.throwIfAborted();
+        const proof = await confirm(error.problem as ApiProblem & ConfirmationRequest);
+        init.signal?.throwIfAborted();
+        headers.set("x-apiv3-step-up", proof);
+        return timedRequest<T>(path, { ...init, headers, redirect: "error" });
+    }
+}
+
+async function timedRequest<T>(path: string, init: RequestInit): Promise<T> {
     const deadline = new AbortController();
     const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
     const timer = setTimeout(() => deadline.abort(), 30_000);

@@ -21,7 +21,7 @@ import {
     sparklePublications,
     storageMirrors,
 } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { getLogger } from "@/infrastructure/http/logger";
 import { sparklePublicationKey } from "@/infrastructure/storage/keys";
 import { getStorageBucket, putObject, readObjectBytes } from "@/infrastructure/storage/s3";
@@ -670,7 +670,7 @@ async function prepareSparkle(
         const deploymentSequence = (last?.deploymentSequence ?? 0) + (renewal ? 0 : 1);
         const publishedAt = new Date();
         const expiresAt = new Date(
-            publishedAt.getTime() + getEnv().MANIFEST_EXPIRY_DAYS * 86400000,
+            publishedAt.getTime() + getConfig().distribution.manifestExpiry * 86400000,
         );
         const built = await buildSparkleXmlArtifacts({
             projectId: a.projectId,

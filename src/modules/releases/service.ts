@@ -1,6 +1,7 @@
 import { getDb } from "@/infrastructure/db";
 import {
     artifacts,
+    jobs,
     objectMirrorStates,
     projects,
     projectTargets,
@@ -8,8 +9,9 @@ import {
     storageMirrors,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
-import { createJob } from "@/modules/jobs/service";
+import { createJob, lockJobQueue } from "@/modules/jobs/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
@@ -218,7 +220,9 @@ export async function resyncArtifactMirror(
         throw ApiError.notFound("MIRROR_NOT_FOUND", "镜像不存在或未启用");
     }
     return db.transaction(async (tx) => {
-        await tx
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
+        await lockJobQueue(tx, projectId);
+        const [scheduled] = await tx
             .insert(objectMirrorStates)
             .values({
                 objectKey: artifact.objectKey,
@@ -231,13 +235,33 @@ export async function resyncArtifactMirror(
             })
             .onConflictDoUpdate({
                 target: [objectMirrorStates.objectKey, objectMirrorStates.mirrorId],
+                setWhere: sql`not exists(select 1 from ${jobs} active where active.id = ${objectMirrorStates.jobId}
+                    and active.state in ('queued', 'running'))`,
                 set: {
                     state: "pending",
                     errorCode: null,
                     nextRetryAt: null,
                     updatedAt: new Date(),
                 },
-            });
+            })
+            .returning({ key: objectMirrorStates.objectKey });
+        if (!scheduled) {
+            const [active] = await tx
+                .select({ job: jobs })
+                .from(objectMirrorStates)
+                .innerJoin(jobs, eq(jobs.id, objectMirrorStates.jobId))
+                .where(
+                    and(
+                        eq(jobs.projectId, projectId),
+                        eq(objectMirrorStates.objectKey, artifact.objectKey),
+                        eq(objectMirrorStates.mirrorId, mirrorId),
+                    ),
+                );
+            if (!active) {
+                throw ApiError.conflict("MIRROR_SYNC_CHANGED", "镜像状态已更新，请重试");
+            }
+            return active.job;
+        }
         const job = await createJob(tx, {
             organizationId,
             projectId,

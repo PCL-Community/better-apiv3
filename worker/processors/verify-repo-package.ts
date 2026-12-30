@@ -8,18 +8,15 @@ import {
     signingKeys,
 } from "@/infrastructure/db/schema";
 import { detectRepoPackageFormat } from "@/infrastructure/storage/formats";
-import { getStorageBucket, readObjectStream } from "@/infrastructure/storage/s3";
+import { getConfig } from "@/infrastructure/config";
 import { recordAudit } from "@/modules/audit/service";
 import { inspectDebPackage, inspectRpmPackage } from "@/modules/repositories/package-inspector";
 import { mapTargetToRepo } from "@/modules/repositories/service";
 import { and, eq } from "drizzle-orm";
-import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { downloadPackage } from "../lib/streams";
 import { JobError } from "../lib/errors";
 
 export async function admitRepoPackage(input: {
@@ -138,35 +135,15 @@ async function verifyPackage(pkg: typeof repoPackages.$inferSelect) {
     const workDir = await mkdtemp(join(tmpdir(), "apiv3-repoverify-"));
     const filePath = join(workDir, pkg.format === "apt" ? "package.deb" : "package.rpm");
     try {
-        const stream = await readObjectStream({ bucket: getStorageBucket(), key: pkg.objectKey });
-        const sha256 = createHash("sha256");
-        const sha512 = createHash("sha512");
-        let head = Buffer.alloc(0);
-        let size = 0;
-        await pipeline(
-            Readable.fromWeb(stream as never),
-            async function* (source: AsyncIterable<Uint8Array>) {
-                for await (const chunk of source) {
-                    size += chunk.byteLength;
-                    if (size > pkg.declaredSize) {
-                        throw new Error("软件包大小超过声明值");
-                    }
-                    if (head.length < 512) {
-                        head = Buffer.concat([head, chunk.subarray(0, 512 - head.length)]);
-                    }
-                    sha256.update(chunk);
-                    sha512.update(chunk);
-                    yield chunk;
-                }
-            },
-            createWriteStream(filePath),
-        );
-        if (
-            size !== pkg.declaredSize
-            || sha256.digest("hex") !== pkg.declaredSha256
-            || detectRepoPackageFormat(pkg.fileName, head) !== pkg.format
-        ) {
-            throw new Error("软件包大小、摘要或格式与构建记录不符");
+        const { size, head, sha512 } = await downloadPackage({
+            key: pkg.objectKey,
+            path: filePath,
+            expectedBytes: pkg.declaredSize,
+            expectedSha256: pkg.declaredSha256,
+            signal: AbortSignal.timeout(getConfig().upload.timeout * 1_000),
+        });
+        if (detectRepoPackageFormat(pkg.fileName, head) !== pkg.format) {
+            throw new Error("软件包格式与构建记录不符");
         }
         const args = { filePath, allowedPackageNames: config.allowedPackageNames };
         const inspected =
@@ -203,7 +180,7 @@ async function verifyPackage(pkg: typeof repoPackages.$inferSelect) {
                   });
         const controlMetadata = {
             ...inspected.controlMetadata,
-            sha512: sha512.digest("hex"),
+            sha512,
             fileCount: inspected.fileCount,
             uncompressedBytes: inspected.uncompressedBytes,
         };

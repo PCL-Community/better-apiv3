@@ -48,7 +48,6 @@ jobs:
             S3_SECRET_ACCESS_KEY: devsecret
             S3_FORCE_PATH_STYLE: "true"
             S3_PUBLIC_BASE_URL: https://cdn.e2e.test
-            MANIFEST_EXPIRY_DAYS: "30"
             GITHUB_CLIENT_ID: ci-client-id
             GITHUB_CLIENT_SECRET: ci-client-secret
             BOOTSTRAP_OWNER_GITHUB_ID: "116699482"
@@ -71,6 +70,9 @@ jobs:
 
             - name: Install dependencies
               run: bun install --frozen-lockfile
+
+            - name: Check the deployment configuration
+              run: bun run config:check --config config.example.yaml
 
             - name: Start SeaweedFS
               run: |

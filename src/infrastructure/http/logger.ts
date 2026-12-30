@@ -1,6 +1,6 @@
 import pino, { type Logger } from "pino";
 
-import { getEnv, isProduction } from "../env";
+import { getConfig, getEnv, isProduction } from "../config";
 
 const globalForLogger = globalThis as typeof globalThis & {
     __betterApiv3Logger?: Logger;
@@ -8,7 +8,7 @@ const globalForLogger = globalThis as typeof globalThis & {
 
 export function createLogger(): Logger {
     const env = getEnv();
-    const level = env.NODE_ENV === "test" ? "silent" : env.LOG_LEVEL;
+    const level = env.NODE_ENV === "test" ? "silent" : getConfig().logging.level;
 
     return pino({
         level,
@@ -19,6 +19,19 @@ export function createLogger(): Logger {
                 "res.headers.set-cookie",
                 "headers.authorization",
                 "headers.cookie",
+                "headers['x-apiv3-step-up']",
+                "headers['x-artifact-metadata']",
+                "req.headers['x-apiv3-step-up']",
+                "req.headers['x-artifact-metadata']",
+                "req.url",
+                "err.query",
+                "err.params",
+                "err.cause.params",
+                "req.body",
+                "query",
+                "body",
+                "passkey",
+                "session.token",
                 "accessToken",
                 "access_token",
                 "refreshToken",

@@ -9,6 +9,13 @@ web process access to a keyring, a signing socket, or any private key.
 
 ## Configuration
 
+Use the `tools` section of the [application YAML](../../config.example.yaml) to locate package
+verification and repository utilities. The defaults resolve `sqv`, `dpkg-deb`, `rpm`, `rpmkeys`,
+`createrepo_c` and `xz` on the process path. For nonstandard installations set `tools.sqv`,
+`tools.dpkgDeb`, `tools.rpm`, `tools.rpmkeys`, `tools.createrepoC` and `tools.xz` as needed. Use
+paths visible inside the relevant container. The signer executable is selected separately by
+`APIV3_DISTRIBUTION_SIGNER`.
+
 The adapter reads `/etc/apiv3/distribution.json`. Only an operator should be able to modify this
 file or replace the executable. Use actual project and channel UUIDs and the full fingerprints of
 the registered OpenPGP certificates. Omit unused destinations.

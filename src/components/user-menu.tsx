@@ -3,7 +3,7 @@
 import { useFlash } from "@/components/admin/flash";
 import { useMobileLayout } from "@/components/admin/use-mobile-layout";
 import { authClient } from "@/infrastructure/auth/client";
-import { BookIcon, SignOutIcon } from "@primer/octicons-react";
+import { BookIcon, ShieldLockIcon, SignOutIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Avatar } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -73,6 +73,12 @@ export function UserMenu({
                     <span className="gh-user-menu-email">{user.email}</span>
                 </div>
                 <ActionList style={{ minWidth: 220 }}>
+                    <ActionList.LinkItem href="/admin/security">
+                        <ActionList.LeadingVisual>
+                            <ShieldLockIcon />
+                        </ActionList.LeadingVisual>
+                        {t("accountSecurity")}
+                    </ActionList.LinkItem>
                     {mobile && (
                         <ActionList.LinkItem
                             href="/admin/docs"

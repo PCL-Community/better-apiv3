@@ -1,6 +1,6 @@
 import { ProjectPage } from "@/components/admin-page";
 import { requireServerSession } from "@/infrastructure/auth/server";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getOrganizationRole } from "@/modules/access/service";
 import { getBuildProfile } from "@/modules/automation/profile";
@@ -146,7 +146,32 @@ export async function RepositoryScreen({
             ]}
             title={title}
         >
-            {!format ? (
+            {format ? (
+                settings ? (
+                    <RepositorySettings
+                        key={format}
+                        format={format}
+                        canManage={canManage}
+                        path={`${path}/${format}`}
+                        base={`/api/v3/organizations/${orgId}/projects/${projectId}/repositories`}
+                        signerSettings={signerSettings}
+                        config={config}
+                    />
+                ) : (
+                    <RepositoriesManager
+                        key={projectId}
+                        organizationId={orgId}
+                        projectId={projectId}
+                        publicBase={publicBase}
+                        channels={channels}
+                        initialConfigs={configs}
+                        delivery={delivery}
+                        owner={role === "owner"}
+                        format={format}
+                        canManage={canManage}
+                    />
+                )
+            ) : (
                 <div className="gh-box gh-box-list">
                     {(["apt", "rpm"] as const).map((name) => (
                         <div
@@ -165,29 +190,6 @@ export async function RepositoryScreen({
                         </div>
                     ))}
                 </div>
-            ) : settings ? (
-                <RepositorySettings
-                    key={format}
-                    format={format}
-                    canManage={canManage}
-                    path={`${path}/${format}`}
-                    base={`/api/v3/organizations/${orgId}/projects/${projectId}/repositories`}
-                    signerSettings={signerSettings}
-                    config={config}
-                />
-            ) : (
-                <RepositoriesManager
-                    key={projectId}
-                    organizationId={orgId}
-                    projectId={projectId}
-                    publicBase={publicBase}
-                    channels={channels}
-                    initialConfigs={configs}
-                    delivery={delivery}
-                    owner={role === "owner"}
-                    format={format}
-                    canManage={canManage}
-                />
             )}
         </ProjectPage>
     );

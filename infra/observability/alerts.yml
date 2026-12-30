@@ -116,3 +116,46 @@ groups:
                 summary: "PostgreSQL pool clients waiting for connections"
                 description:
                     "{{ $value }} queries are queued waiting for a PostgreSQL pool connection."
+
+    - name: better-apiv3-capacity
+      interval: 30s
+      rules:
+          - alert: AdminEmergencyUnavailable
+            expr: sum(increase(apiv3_emergency_requests_total{status=~"5.."}[5m])) > 0
+            labels:
+                severity: critical
+                runbook: docs/runbooks/service-capacity.md
+            annotations:
+                summary: "An emergency control failed"
+                description:
+                    "Check database availability, locks and the final state of the affected
+                    operation."
+          - alert: SharedCapacityExhausted
+            expr: |
+                sum by (group) (rate(apiv3_admission_rejected_total{reason=~"capacity|queue_full|timeout"}[5m])) > 0.1
+            for: 5m
+            labels:
+                severity: warning
+                runbook: docs/runbooks/service-capacity.md
+            annotations:
+                summary: "Requests are waiting too long or being refused"
+                description:
+                    "Check active work, wait time and dependency latency for {{ $labels.group }}."
+          - alert: LoginDecisionsDenied
+            expr: sum(increase(apiv3_auth_decisions_total{outcome="denied"}[10m])) >= 30
+            for: 1m
+            labels:
+                severity: warning
+                runbook: docs/runbooks/account-security.md
+            annotations:
+                summary: "Repeated GitHub sign-in denials"
+                description: "Check recent membership rule changes and GitHub availability."
+          - alert: OldestQueuedJobDelayed
+            expr: max(apiv3_jobs_oldest_queued_seconds) > 600
+            for: 5m
+            labels:
+                severity: warning
+                runbook: docs/runbooks/service-capacity.md
+            annotations:
+                summary: "A queued job has waited over ten minutes"
+                description: "Inspect dispatch leases, Worker activity and storage health."

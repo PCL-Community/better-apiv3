@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 import { config as loadEnv } from "dotenv";
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 
 loadEnv({ path: ".env.local", quiet: true });
+process.env.APIV3_CONFIG_FILE = resolve("tests/fixtures/e2e.yaml");
 
 const port = 3100;
 const localChromium = process.env.PLAYWRIGHT_CHROMIUM_PATH ?? "/usr/bin/chromium-browser";

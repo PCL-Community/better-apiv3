@@ -17,4 +17,8 @@ policy version. Retain both signing ledgers. A signer can renew only its last ac
 while the previous head is valid. Publish a fresh release if that head has expired.
 
 Repository metadata and Sparkle feeds use the independent maintenance task described in the
-[distribution signing runbook](distribution-signer.md).
+[distribution signing runbook](distribution-signer.md). In the
+[application YAML](../../config.example.yaml), `distribution.manifestExpiry` defaults to `30d` and
+accepts whole days. Sparkle uses this lifetime. RPM uses the longer of this lifetime and the
+repository's `aptValidUntilDays`. APT uses the repository setting directly. Configure channel head
+lifetimes and renewal windows in the channel settings.

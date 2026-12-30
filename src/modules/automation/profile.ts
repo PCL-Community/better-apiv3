@@ -7,6 +7,7 @@ import {
     projectTargets,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
+import { requireLockedProjectRole, bumpOrganizationPolicy } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { CreateTargetSchema } from "@/modules/projects/schemas";
 import { eq } from "drizzle-orm";
@@ -374,6 +375,7 @@ export async function importProfile(
         throw repositoryError(error);
     });
     return getDb().transaction(async (tx) => {
+        await requireLockedProjectRole(tx, actorUserId, projectId, "owner", "update");
         const [project] = await tx
             .select()
             .from(projects)
@@ -426,6 +428,7 @@ export async function importProfile(
             target: buildProfiles.projectId,
             set: { profile },
         });
+        await bumpOrganizationPolicy(tx, organizationId);
         await recordAudit(tx, {
             organizationId,
             actorUserId,

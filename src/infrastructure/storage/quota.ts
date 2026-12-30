@@ -6,7 +6,7 @@ import {
     releases,
     repoPackages,
 } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { sql } from "drizzle-orm";
 
@@ -37,7 +37,7 @@ export async function checkStorageQuota(
         select coalesce((select sum(size) from owned), 0) +
                coalesce((select sum(size) from pending), 0) as total
     `);
-    if (Number(rows[0]?.total ?? 0) + size > getEnv().PROJECT_MAX_STORAGE_BYTES) {
+    if (Number(rows[0]?.total ?? 0) + size > getConfig().project.maxStorage) {
         throw new ApiError(413, "PROJECT_STORAGE_QUOTA_EXCEEDED", "项目存储配额已满");
     }
 }

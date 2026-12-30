@@ -1,7 +1,17 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+    copyFile,
+    link,
+    lstat,
+    mkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    rm,
+    statfs,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -69,10 +79,27 @@ export async function buildRpmSnapshotMetadata(input: {
             .slice()
             .sort((a, b) => a.fileName.localeCompare(b.fileName));
         for (const pkg of sortedPackages) {
-            await copyFile(pkg.localFilePath, join(packagesDir, pkg.fileName));
+            const dest = join(packagesDir, pkg.fileName);
+            try {
+                await link(pkg.localFilePath, dest);
+            } catch (error) {
+                if (
+                    !["EPERM", "EXDEV", "ENOTSUP"].includes(
+                        (error as NodeJS.ErrnoException).code ?? "",
+                    )
+                ) {
+                    throw error;
+                }
+                const disk = await statfs(packagesDir);
+                const source = await lstat(pkg.localFilePath);
+                if (source.size + getConfig().upload.reservedDiskSpace > disk.bavail * disk.bsize) {
+                    throw new Error("Insufficient free space for RPM snapshot");
+                }
+                await copyFile(pkg.localFilePath, dest);
+            }
         }
 
-        const createrepoBin = getEnv().CREATEREPO_C_PATH;
+        const createrepoBin = getConfig().tools.createrepoC;
         await execFileAsync(
             createrepoBin,
             [
@@ -92,12 +119,25 @@ export async function buildRpmSnapshotMetadata(input: {
         );
 
         const repodataDir = join(workDir, "repodata");
-        const repomdBytes = await readFile(join(repodataDir, "repomd.xml"));
+        let remainingBytes = 128 * 1024 * 1024;
+        const readMetadata = async (name: string) => {
+            const path = join(repodataDir, name);
+            const info = await lstat(path);
+            if (!info.isFile() || info.size > remainingBytes) {
+                throw new Error("Invalid or oversized RPM snapshot metadata");
+            }
+            remainingBytes -= info.size;
+            return readFile(path);
+        };
+        const repomdBytes = await readMetadata("repomd.xml");
         const repomdText = repomdBytes.toString("utf8");
         const hrefs = parseRepomdLocationHrefs(repomdText);
 
         const files: BuiltRepoFile[] = [];
         const entries = await readdir(repodataDir);
+        if (entries.length > 1024) {
+            throw new Error("Too many RPM metadata files");
+        }
         const entrySet = new Set(entries);
         for (const href of hrefs) {
             const rel = href.slice("repodata/".length);
@@ -110,7 +150,7 @@ export async function buildRpmSnapshotMetadata(input: {
             if (name === "repomd.xml") {
                 continue;
             }
-            const content = await readFile(join(repodataDir, name));
+            const content = await readMetadata(name);
             files.push({
                 logicalPath: `repodata/${name}`,
                 content,

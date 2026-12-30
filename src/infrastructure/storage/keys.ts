@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 
 export function safeFileName(fileName: string): string {
     const base = fileName.split(/[\\/]/).pop() ?? "artifact";

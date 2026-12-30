@@ -85,6 +85,7 @@ export async function updateJobQueueMetrics(): Promise<void> {
             state: jobs.state,
             kind: jobs.kind,
             count: sql<number>`count(*)::int`,
+            oldest: sql<number>`greatest(0, extract(epoch from (now() - min(${jobs.updatedAt}))))::int`,
         })
         .from(jobs)
         .where(
@@ -94,6 +95,9 @@ export async function updateJobQueueMetrics(): Promise<void> {
         .groupBy(jobs.state, jobs.kind);
 
     metrics.jobsQueueDepth.clear();
+    metrics.jobsOldestQueuedSeconds.set(
+        Math.max(0, ...result.filter((row) => row.state === "queued").map((row) => row.oldest)),
+    );
     for (const row of result) {
         metrics.jobsQueueDepth.set(row.count, { state: row.state, kind: row.kind });
     }

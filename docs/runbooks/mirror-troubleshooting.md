@@ -21,15 +21,18 @@
 2. Check common failure modes:
     - **FTPS/SFTP authentication or TLS error**: Verify endpoint host/port/TLS mode and update
       mirror credentials.
-    - **Atomic upload verification failure (`MIRROR_SIZE_MISMATCH` / `MIRROR_HASH_MISMATCH`)**: The
-      worker uploads to a temporary `.tmp.*` path, reads back size + SHA-256, and only renames into
-      place on match. Repeated mismatches indicate storage corruption or proxy truncation on the
-      remote mirror.
-    - **HTTP pull mirror timeout (`10s` HEAD timeout)**: Confirm origin reachability from the mirror
-      CDN and validate `publicBaseUrl`.
+    - **Atomic upload verification failure (`MIRROR_SIZE_MISMATCH` / `MIRROR_HASH_MISMATCH`)**. The
+      worker uploads to a temporary path, checks the transfer and renames the file after
+      verification. Required mirrors and automated build artifacts always get a readback check. For
+      other FTPS and SFTP objects, `mirror.verifyReadback` and `mirror.maxReadbackSize` control
+      readback. Check the remote storage and any proxies for corruption or truncation.
+    - **HTTP pull mirror timeout**. The worker verifies the size and SHA-256 of a full HTTPS
+      download with a five-minute deadline, subject to the remaining job time. Confirm origin
+      reachability from the mirror CDN and validate `publicBaseUrl`.
 3. Retry behavior:
     - Transient failures are retried automatically by the worker maintenance loop
-      (`retryDueMirrorStates`) with exponential backoff up to `MIRROR_MAX_RETRIES`.
+      (`retryDueMirrorStates`) with exponential backoff. Check `mirror.maxRetries` and
+      `mirror.timeout` in [config.yaml](../../config.example.yaml) before changing retry limits.
     - Hourly sampling (`sampleVerifyMirrorStates`) detects silent remote deletions/corruption and
       re-queues synchronization.
 4. Emergency bypass:

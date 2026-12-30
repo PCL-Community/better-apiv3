@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({

@@ -1,5 +1,5 @@
 import * as schema from "@/infrastructure/db/schema";
-import { getTestDatabaseUrl } from "@/infrastructure/env";
+import { getTestDatabaseUrl } from "@/infrastructure/config";
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";

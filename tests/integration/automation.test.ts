@@ -1,3 +1,4 @@
+import * as runtime from "@/infrastructure/config";
 import { getDb } from "@/infrastructure/db";
 import {
     automationChannels,
@@ -7,7 +8,6 @@ import {
     releaseNotes,
     releases,
 } from "@/infrastructure/db/schema";
-import * as env from "@/infrastructure/env";
 import { ApiError } from "@/infrastructure/http/errors";
 import { checkStorageQuota } from "@/infrastructure/storage/quota";
 import * as storage from "@/infrastructure/storage/s3";
@@ -23,6 +23,7 @@ import {
     publicationHistory,
     releasePlans,
 } from "@/modules/automation/service";
+import { updateMember } from "@/modules/organizations/service";
 import { createPublicApp } from "@/server/public-app";
 import { eq } from "drizzle-orm";
 import { SignJWT } from "jose";
@@ -80,6 +81,14 @@ const channelPath = "/v3/sample/app/channels/preview/head";
 const target = { platform: "windows", arch: "x64", packageFormat: "portable" } as const;
 let channelId: string;
 let targetId: string;
+
+function limitStorage(maxStorage: number) {
+    const config = runtime.getConfig();
+    return vi.spyOn(runtime, "getConfig").mockReturnValue({
+        ...config,
+        project: { ...config.project, maxStorage },
+    });
+}
 
 function settings() {
     return {
@@ -478,6 +487,27 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
         });
     });
 
+    it("does not dispatch a revoked approval after the publisher regains access", async () => {
+        await createUser({ id: "second", name: "Second", email: "second@example.test" });
+        await addMember({ organizationId, userId: "second", role: "owner" });
+        expect((await post(`/${channelId}`, settings(), "PUT")).status).toBe(200);
+        const approval = await proposal("1.2.3");
+        const { id } = JSON.parse(approval);
+        expect((await publishApproval(approval)).status).toBe(200);
+        await updateMember("second", organizationId, "owner", { role: "viewer" }, null);
+        await updateMember("second", organizationId, "owner", { role: "owner" }, null);
+        await automationTick();
+        expect(github.dispatch).not.toHaveBeenCalled();
+        expect(await releasePlans(projectId, { id })).toMatchObject([
+            { state: "failed", retryable: false },
+        ]);
+        expect((await post(`/${channelId}/plans/${id}/retry`, {})).status).toBe(409);
+        const fresh = await proposal("1.2.3");
+        expect((await publishApproval(fresh)).status).toBe(200);
+        await automationTick();
+        expect(github.dispatch).toHaveBeenCalledTimes(1);
+    });
+
     it("converts a draft to one release and isolates a retry from its failed build", async () => {
         expect(
             (
@@ -554,10 +584,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
         await automationTick();
         const { metadata, put, key, file } = await buildUpload(approval);
         const { id } = JSON.parse(approval) as { id: string };
-        vi.spyOn(env, "getEnv").mockReturnValue({
-            ...env.getEnv(),
-            PROJECT_MAX_STORAGE_BYTES: file.length,
-        });
+        limitStorage(file.length);
         const upload = storage.putObject;
         vi.spyOn(storage, "putObject").mockImplementationOnce(async (input) => {
             await upload(input);
@@ -598,10 +625,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
             };
             const first = await publish();
             await automationTick();
-            vi.spyOn(env, "getEnv").mockReturnValue({
-                ...env.getEnv(),
-                PROJECT_MAX_STORAGE_BYTES: first.upload.file.length,
-            });
+            limitStorage(first.upload.file.length);
             expect((await first.upload.put(first.upload.metadata)).status).toBe(200);
             if (action === "cancel") {
                 expect((await post(`/${channelId}/plans/${first.id}/cancel`, {})).status).toBe(200);
@@ -788,18 +812,12 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
             expect((await machine.request(packagePath, { headers: auth(0) })).status).toBe(200);
             expect((await put("{")).status).toBe(400);
             expect((await put(metadata, Buffer.alloc(file.length))).status).toBe(409);
-            const limits = vi.spyOn(env, "getEnv").mockReturnValue({
-                ...env.getEnv(),
-                PROJECT_MAX_STORAGE_BYTES: file.length - 1,
-            });
+            const limits = limitStorage(file.length - 1);
             expect((await put(metadata)).status).toBe(413);
             limits.mockRestore();
             expect((await put(metadata)).status).toBe(200);
             expect((await put(metadata)).status).toBe(200);
-            const quota = vi.spyOn(env, "getEnv").mockReturnValue({
-                ...env.getEnv(),
-                PROJECT_MAX_STORAGE_BYTES: file.length + 1,
-            });
+            const quota = limitStorage(file.length + 1);
             await expect(checkStorageQuota(getDb(), projectId, 1)).resolves.toBeUndefined();
             await expect(checkStorageQuota(getDb(), projectId, 2)).rejects.toMatchObject({
                 code: "PROJECT_STORAGE_QUOTA_EXCEEDED",
@@ -1064,6 +1082,7 @@ describe.skipIf(!process.env.S3_ENDPOINT)("channel release automation", () => {
                     signedHead: { ...current!.signedHead!, payload: expiredPayload },
                 })
                 .where(eq(automationChannels.channelId, channelId));
+            expect((await publicApi.request(channelPath)).status).toBe(503);
             await automationTick();
             expect(await channelSettings(projectId, channelId)).toMatchObject([
                 { busy: false, lastError: "HEAD_EXPIRED" },

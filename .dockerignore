@@ -6,6 +6,9 @@ node_modules
 coverage
 .env
 .env.*
+/stack.env
+/migrator.url
+/config.yaml
 dist-worker
 scripts/demo
 signer

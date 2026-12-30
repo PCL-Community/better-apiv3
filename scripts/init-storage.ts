@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import {
     CreateBucketCommand,
     HeadBucketCommand,

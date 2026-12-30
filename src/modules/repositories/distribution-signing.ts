@@ -1,5 +1,5 @@
+import { getEnv } from "@/infrastructure/config";
 import { execFile } from "node:child_process";
-import { isAbsolute } from "node:path";
 import { z } from "zod";
 
 const sparkleResponse = z.strictObject({
@@ -35,8 +35,8 @@ async function sign(
             | { destination: "sparkle"; required: { keyId: string; scheme: string }[] }
         ),
 ) {
-    const executable = process.env.APIV3_DISTRIBUTION_SIGNER;
-    if (!executable || !isAbsolute(executable)) {
+    const executable = getEnv().APIV3_DISTRIBUTION_SIGNER;
+    if (!executable) {
         throw new Error("需要配置 APIV3_DISTRIBUTION_SIGNER 的绝对路径");
     }
     if (request.bytes.length > 2 * 1024 * 1024) {

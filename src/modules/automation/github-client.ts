@@ -1,10 +1,13 @@
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
+import { operationSignal } from "@/infrastructure/http/admission";
+import { DependencyGuard } from "@/infrastructure/http/dependency";
 import { SignJWT } from "jose";
 import { createPrivateKey } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { GitHubError, invalidCredentials } from "./github-errors";
 
+const remoteReads = new DependencyGuard(24);
 const identity = z.strictObject({
     appId: z.int().positive(),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,99}$/),
@@ -37,19 +40,26 @@ export async function githubRequest(
     body?: unknown,
     signal?: AbortSignal,
 ): Promise<unknown> {
-    const timeout = AbortSignal.timeout(25_000);
-    const r = await fetch(`https://api.github.com${path}`, {
-        method,
-        headers: { ...headers(token), "content-type": "application/json" },
-        redirect: "error",
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-    if (!r.ok) {
-        await r.body?.cancel();
-        throw new GitHubError(r.status);
-    }
-    return r.status === 204 ? null : r.json();
+    const timeout = operationSignal(25_000);
+    const run = async () => {
+        const r = await fetch(`https://api.github.com${path}`, {
+            method,
+            headers: { ...headers(token), "content-type": "application/json" },
+            redirect: "error",
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!r.ok) {
+            await r.body?.cancel();
+            throw new GitHubError(r.status);
+        }
+        return r.status === 204 ? null : r.json();
+    };
+    return method === "GET"
+        ? remoteReads.run(run, (error) =>
+              error instanceof GitHubError ? error.status >= 500 : !timeout.aborted,
+          )
+        : run();
 }
 
 export async function readApps() {

@@ -3,7 +3,7 @@ import { CopyButton } from "@/components/admin/copy-button";
 import { EmptyState } from "@/components/admin/empty-state";
 import { OrganizationTable } from "@/components/admin/organization-table";
 import { requireServerSession } from "@/infrastructure/auth/server";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { listOrganizations } from "@/modules/organizations/service";
 
 import type { Metadata } from "next";

@@ -1,6 +1,6 @@
 import { closeDatabase, getDb } from "@/infrastructure/db";
 import { account, organizationMembers, organizations, user } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { recordAudit } from "@/modules/audit/service";
 
 import { and, eq } from "drizzle-orm";

@@ -1,7 +1,11 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+
+const MAX_PACKAGES_BYTES = 64 * 1024 * 1024;
+const compressGzip = promisify(gzip);
 
 export type AptSnapshotPackage = {
     packageName: string;
@@ -40,8 +44,8 @@ export function aptPoolRelativePath(
     return `pool/${component}/${aptPoolPrefix(packageName)}/${packageName}/${fileName}`;
 }
 
-function deterministicGzip(input: Buffer): Buffer {
-    const gz = Buffer.from(gzipSync(input, { level: 9 }));
+async function deterministicGzip(input: Buffer): Promise<Buffer> {
+    const gz = await compressGzip(input, { level: 9 });
     // Zero out MTIME bytes [4..7] and normalize OS flag [9] = Unix (0x03) for reproducibility.
     if (gz.length >= 10) {
         gz[4] = 0;
@@ -54,7 +58,7 @@ function deterministicGzip(input: Buffer): Buffer {
 }
 
 async function compressXz(input: Buffer): Promise<Buffer> {
-    const xzBin = getEnv().XZ_PATH;
+    const xzBin = getConfig().tools.xz;
     return new Promise((resolve, reject) => {
         const child = spawn(xzBin, ["-c", "--check=crc32", "-6"], {
             stdio: ["pipe", "pipe", "pipe"],
@@ -66,8 +70,27 @@ async function compressXz(input: Buffer): Promise<Buffer> {
             reject(new Error("xz compression timed out"));
         }, 30_000);
 
-        child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-        child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+        let outputBytes = 0;
+        let errorBytes = 0;
+        child.stdout.on("data", (chunk: Buffer) => {
+            outputBytes += chunk.length;
+            if (outputBytes > MAX_PACKAGES_BYTES * 1.1) {
+                child.kill("SIGKILL");
+                reject(new Error("xz output exceeds metadata size limit"));
+            } else {
+                stdoutChunks.push(chunk);
+            }
+        });
+        child.stderr.on("data", (chunk: Buffer) => {
+            errorBytes += chunk.length;
+            if (errorBytes <= 64 * 1024) {
+                stderrChunks.push(chunk);
+            }
+        });
+        child.stdin.on("error", (error) => {
+            child.kill("SIGKILL");
+            reject(error);
+        });
         child.on("error", (err) => {
             clearTimeout(timer);
             reject(err);
@@ -200,14 +223,22 @@ export async function buildAptSnapshotMetadata(input: {
                     || a.fileName.localeCompare(b.fileName)
                     || a.verifiedSha256.localeCompare(b.verifiedSha256),
             );
+        let size = 0;
         const packagesText =
             archPackages.length > 0
                 ? `${archPackages
-                      .map((pkg) => formatAptStanza(pkg, input.component))
+                      .map((pkg) => {
+                          const stanza = formatAptStanza(pkg, input.component);
+                          size += Buffer.byteLength(stanza) + 2;
+                          if (size > MAX_PACKAGES_BYTES) {
+                              throw new Error("APT metadata exceeds size limit");
+                          }
+                          return stanza;
+                      })
                       .join("\n\n")}\n`
                 : "";
         const rawBuf = Buffer.from(packagesText, "utf8");
-        const gzBuf = deterministicGzip(rawBuf);
+        const gzBuf = await deterministicGzip(rawBuf);
         const xzBuf = await compressXz(rawBuf);
 
         const binBase = `${input.component}/binary-${arch}`;

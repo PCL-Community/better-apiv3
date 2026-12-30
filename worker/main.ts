@@ -1,5 +1,5 @@
 import { closeDatabase, getPool } from "@/infrastructure/db";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv, initializeConfig } from "@/infrastructure/config";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
 import { closeRedis } from "@/infrastructure/redis";
@@ -26,6 +26,7 @@ import { runHourlyMaintenanceTick, runMaintenanceTick } from "./processors/maint
 import { processMirrorObject } from "./processors/mirror-object";
 
 const QUEUE_NAME = "better-apiv3-jobs";
+const { config: settings } = initializeConfig("worker");
 const logger = getLogger();
 const workerId = `${hostname()}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -144,15 +145,17 @@ async function main(): Promise<void> {
     let stopping = false;
 
     const metricsServer =
-        env.WORKER_METRICS_PORT > 0
-            ? startMetricsServer(env.WORKER_METRICS_PORT, connection)
+        settings.worker.metricsPort > 0
+            ? startMetricsServer(settings.worker.metricsPort, connection)
             : null;
 
     const dispatchLoop = (async () => {
         while (!stopping) {
             try {
                 await recoverStaleJobs();
-                const dispatches = await takeDispatchBatch();
+                const waiting = await queue.getWaitingCount();
+                const available = Math.min(10, settings.worker.concurrency - waiting);
+                const dispatches = available > 0 ? await takeDispatchBatch(available) : [];
                 for (const dispatch of dispatches) {
                     try {
                         await queue.add("job", dispatch, {
@@ -170,7 +173,7 @@ async function main(): Promise<void> {
                         await releaseDispatch({
                             jobId: dispatch.jobId,
                             generation: dispatch.generation,
-                            retryDelayMs: 30_000,
+                            retryDelayMs: 20_000 + Math.floor(Math.random() * 10_000),
                         });
                     }
                 }
@@ -194,6 +197,9 @@ async function main(): Promise<void> {
             }
             const startedAt = Date.now();
             const abortController = new AbortController();
+            const deadline = setTimeout(() => {
+                abortController.abort(new JobError("MIRROR_TIMEOUT", "镜像同步超时", true));
+            }, settings.mirror.timeout * 1000);
             const heartbeat = setInterval(
                 () => {
                     void heartbeatJob({ jobId, generation, workerId })
@@ -219,10 +225,14 @@ async function main(): Promise<void> {
                             );
                         });
                 },
-                Math.min(15_000, Math.floor((env.JOB_LEASE_SECONDS * 1000) / 3)),
+                Math.min(15_000, Math.floor((settings.worker.jobLease * 1000) / 3)),
             );
             try {
-                const result = await processMirrorObject(job.payload, { jobId, generation });
+                const result = await processMirrorObject(job.payload, {
+                    jobId,
+                    generation,
+                    signal: abortController.signal,
+                });
                 abortController.signal.throwIfAborted();
                 if (await isCancellationRequested({ jobId, generation })) {
                     throw new CancelledJobError();
@@ -237,7 +247,10 @@ async function main(): Promise<void> {
                     outcome: "succeeded",
                 });
                 logger.info({ jobId, generation, kind: job.kind }, "job succeeded");
-            } catch (error) {
+            } catch (cause) {
+                const error = abortController.signal.aborted
+                    ? abortController.signal.reason
+                    : cause;
                 const durationSec = (Date.now() - startedAt) / 1000;
                 if (error instanceof CancelledJobError) {
                     if (!(await markJobCancelled({ jobId, generation }))) {
@@ -290,12 +303,13 @@ async function main(): Promise<void> {
                 });
                 logger.error({ err: error, jobId, generation }, "job crashed");
             } finally {
+                clearTimeout(deadline);
                 clearInterval(heartbeat);
             }
         },
         {
             connection,
-            concurrency: env.WORKER_CONCURRENCY,
+            concurrency: settings.worker.concurrency,
         },
     );
 
@@ -303,15 +317,33 @@ async function main(): Promise<void> {
         logger.error({ err: error }, "bullmq worker error");
     });
 
-    // Run initial maintenance pass shortly after boot, then every 60s
-    void runMaintenanceTick();
-    const maintenanceTimer = setInterval(() => {
-        void runMaintenanceTick();
-    }, 60_000);
-
-    const hourlyMaintenanceTimer = setInterval(() => {
-        void runHourlyMaintenanceTick();
-    }, 60 * 60_000);
+    const scheduleMaintenance = (
+        tick: () => Promise<void>,
+        interval: number,
+        immediate = false,
+    ) => {
+        let pending: Promise<void> | undefined;
+        const run = () => {
+            if (pending || stopping) {
+                return;
+            }
+            pending = tick()
+                .catch((err) => logger.error({ err }, "maintenance tick failed"))
+                .finally(() => {
+                    pending = undefined;
+                });
+        };
+        const timer = setInterval(run, interval);
+        if (immediate) {
+            run();
+        }
+        return () => {
+            clearInterval(timer);
+            return pending;
+        };
+    };
+    const stopMaintenance = scheduleMaintenance(runMaintenanceTick, 60_000, true);
+    const stopHourlyMaintenance = scheduleMaintenance(runHourlyMaintenanceTick, 60 * 60_000);
 
     let automation: Promise<void> | undefined;
     const pollAutomations = () => {
@@ -331,9 +363,7 @@ async function main(): Promise<void> {
         logger.info({ signal }, "worker shutting down");
         stopping = true;
         clearInterval(automationTimer);
-        clearInterval(maintenanceTimer);
-        clearInterval(hourlyMaintenanceTimer);
-        await automation;
+        await Promise.all([automation, stopMaintenance(), stopHourlyMaintenance()]);
         if (metricsServer) {
             await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
         }

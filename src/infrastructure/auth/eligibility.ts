@@ -1,8 +1,25 @@
 import { type Database, getDb } from "@/infrastructure/db";
-import { accessRules, organizationRoleGrants, type OrgRole } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import {
+    accessRules,
+    account,
+    organizationAccessVersions,
+    organizationRoleGrants,
+    organizations,
+    type OrgRole,
+} from "@/infrastructure/db/schema";
+import { getConfig, getEnv } from "@/infrastructure/config";
 import { getLogger } from "@/infrastructure/http/logger";
-import { eq } from "drizzle-orm";
+import { ApiError } from "@/infrastructure/http/errors";
+import { notifyAccessChange } from "@/modules/access/notifications";
+import { getEffectiveRole, getRoleGrants } from "@/modules/access/queries";
+import {
+    bumpMemberAccess,
+    bumpOrganizationPolicy,
+    revokeOrphanSessions,
+} from "@/modules/access/versions";
+import { recordAudit } from "@/modules/audit/service";
+import { and, eq, inArray } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
 
 import { GitHubApiError, githubClient, type GitHubClient } from "./github";
 import { type AccessRule, evaluateRules, teamKey } from "./rules";
@@ -33,10 +50,7 @@ export type EligibilityDeps = {
 
 function allowedGitHubIds(): Set<string> {
     const env = getEnv();
-    const ids = (env.LOGIN_ALLOWED_GITHUB_IDS ?? "")
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
+    const ids = [...getConfig().security.login.allowedGitHubIds];
 
     if (env.BOOTSTRAP_OWNER_GITHUB_ID) {
         ids.push(env.BOOTSTRAP_OWNER_GITHUB_ID);
@@ -45,27 +59,103 @@ function allowedGitHubIds(): Set<string> {
     return new Set(ids);
 }
 
-async function syncRoleGrants(db: Database, userId: string, grants: RoleGrant[]): Promise<void> {
-    await db.transaction(async (tx) => {
-        await tx.delete(organizationRoleGrants).where(eq(organizationRoleGrants.userId, userId));
-        if (grants.length > 0) {
-            await tx
-                .insert(organizationRoleGrants)
-                .values(
-                    grants.map((grant) => ({
-                        organizationId: grant.organizationId,
-                        userId,
-                        ruleId: grant.ruleId,
-                        role: grant.role,
-                    })),
-                )
-                .onConflictDoNothing();
-        }
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function replaceGrants(
+    tx: Transaction,
+    organizationId: string,
+    userId: string,
+    grants: RoleGrant[],
+) {
+    const previous = await getRoleGrants(tx, organizationId, userId);
+    const previousRole = await getEffectiveRole(tx, organizationId, userId);
+    const changed = !isDeepStrictEqual(
+        new Map(previous.map((g) => [g.ruleId, g.role])),
+        new Map(grants.map((g) => [g.ruleId, g.role])),
+    );
+    const condition = and(
+        eq(organizationRoleGrants.organizationId, organizationId),
+        eq(organizationRoleGrants.userId, userId),
+    );
+    if (!changed) {
+        await tx.update(organizationRoleGrants).set({ verifiedAt: new Date() }).where(condition);
+        return false;
+    }
+    await tx.delete(organizationRoleGrants).where(condition);
+    if (grants.length) {
+        await tx
+            .insert(organizationRoleGrants)
+            .values(grants.map((grant) => ({ ...grant, userId })));
+    }
+    const nextRole = await getEffectiveRole(tx, organizationId, userId);
+    await bumpMemberAccess(tx, organizationId, userId, nextRole);
+    await bumpOrganizationPolicy(tx, organizationId);
+    await recordAudit(tx, {
+        organizationId,
+        action: "organization.grants_synced",
+        targetType: "user",
+        targetId: userId,
+        metadata: { previousRole, nextRole },
     });
+    return true;
 }
 
-async function loadRules(db: Database): Promise<AccessRule[]> {
-    return db.select().from(accessRules).where(eq(accessRules.enabled, true));
+async function loadRules(db: Pick<Database, "select">): Promise<AccessRule[]> {
+    return db
+        .select()
+        .from(accessRules)
+        .where(eq(accessRules.enabled, true))
+        .orderBy(accessRules.id);
+}
+
+async function syncRoleGrants(
+    db: Database,
+    userId: string,
+    grants: RoleGrant[],
+    rules?: AccessRule[],
+): Promise<void> {
+    const changed = await db.transaction(async (tx) => {
+        const previous = await tx
+            .selectDistinct({ id: organizationRoleGrants.organizationId })
+            .from(organizationRoleGrants)
+            .where(eq(organizationRoleGrants.userId, userId));
+        const ids = [
+            ...new Set([...previous.map((r) => r.id), ...grants.map((g) => g.organizationId)]),
+        ].sort();
+        if (ids.length) {
+            await tx
+                .select({ id: organizations.id })
+                .from(organizations)
+                .where(inArray(organizations.id, ids))
+                .orderBy(organizations.id)
+                .for("update");
+        }
+        if (rules && !isDeepStrictEqual(await loadRules(tx), rules)) {
+            throw new GitHubApiError(
+                503,
+                "ACCESS_RULES_CHANGED",
+                "登录规则已变更，请重新登录",
+                true,
+            );
+        }
+        const changed: string[] = [];
+        for (const id of ids) {
+            if (
+                await replaceGrants(
+                    tx,
+                    id,
+                    userId,
+                    grants.filter((g) => g.organizationId === id),
+                )
+            ) {
+                changed.push(id);
+            }
+        }
+        return changed;
+    });
+    for (const id of changed) {
+        notifyAccessChange(userId, id);
+    }
 }
 
 async function runBounded<T>(
@@ -91,6 +181,7 @@ async function collectFacts(
     githubUserId: string,
     githubLogin: string,
     whitelisted: boolean,
+    strict = false,
 ) {
     const orgMemberships = new Map<string, "active" | "pending" | null>();
     const teamMemberships = new Map<string, "active" | "pending" | null>();
@@ -114,7 +205,7 @@ async function collectFacts(
     }
 
     const handleRuleError = (error: unknown, target: string): null => {
-        if (error instanceof GitHubApiError && error.status === 401) {
+        if (strict || (error instanceof GitHubApiError && error.status === 401)) {
             throw error;
         }
         if (whitelisted || (error instanceof GitHubApiError && error.status === 403)) {
@@ -152,7 +243,7 @@ export async function checkLoginEligibility(
 ): Promise<EligibilityResult> {
     const db = deps.db ?? getDb();
     const github = deps.github ?? githubClient;
-    const env = getEnv();
+    const { ruleCombinator } = getConfig().security.login;
 
     const user = await github.getUser(input.token);
     if (user.id !== input.githubId) {
@@ -169,7 +260,7 @@ export async function checkLoginEligibility(
     const whitelisted = allowedGitHubIds().has(input.githubId);
 
     if (rules.length === 0) {
-        await syncRoleGrants(db, input.userId, []);
+        await syncRoleGrants(db, input.userId, [], rules);
         return {
             allowed: whitelisted,
             reason: whitelisted ? null : "尚未配置登录准入规则，请联系管理员",
@@ -186,7 +277,7 @@ export async function checkLoginEligibility(
         user.login,
         whitelisted,
     );
-    const { allowedByRules, evaluated } = evaluateRules(rules, facts, env.LOGIN_RULE_COMBINATOR);
+    const { allowedByRules, evaluated } = evaluateRules(rules, facts, ruleCombinator);
 
     const roles: RoleGrant[] = evaluated
         .filter(
@@ -200,7 +291,7 @@ export async function checkLoginEligibility(
         }));
 
     const allowed = whitelisted || allowedByRules;
-    await syncRoleGrants(db, input.userId, allowed ? roles : []);
+    await syncRoleGrants(db, input.userId, allowed ? roles : [], rules);
 
     if (allowed) {
         return {
@@ -214,10 +305,125 @@ export async function checkLoginEligibility(
     return {
         allowed: false,
         reason:
-            env.LOGIN_RULE_COMBINATOR === "all"
+            ruleCombinator === "all"
                 ? "GitHub 组织或 Team 资格不满足全部登录规则"
                 : "当前 GitHub 账号不在允许登录的名单中",
         githubLogin: user.login,
         roles: [],
     };
+}
+
+const pending = new Map<string, Promise<void>>();
+
+export function refreshOrganizationGrants(
+    db: Database,
+    organizationId: string,
+    userId: string,
+    policyVersion: number,
+    accessVersion: number,
+) {
+    const key = JSON.stringify([organizationId, userId, policyVersion, accessVersion]);
+    const running = pending.get(key);
+    if (running) {
+        return running;
+    }
+    const refresh = refreshGrants(db, organizationId, userId, policyVersion, accessVersion).finally(
+        () => pending.delete(key),
+    );
+    pending.set(key, refresh);
+    return refresh;
+}
+
+async function refreshGrants(
+    db: Database,
+    organizationId: string,
+    userId: string,
+    policyVersion: number,
+    accessVersion: number,
+) {
+    const rules = (
+        await db
+            .select({ rule: accessRules })
+            .from(organizationRoleGrants)
+            .innerJoin(accessRules, eq(organizationRoleGrants.ruleId, accessRules.id))
+            .where(
+                and(
+                    eq(organizationRoleGrants.organizationId, organizationId),
+                    eq(organizationRoleGrants.userId, userId),
+                    eq(accessRules.organizationId, organizationId),
+                    eq(accessRules.enabled, true),
+                ),
+            )
+    ).map((r) => r.rule);
+    if (!rules.length) {
+        return;
+    }
+    const [github] = await db
+        .select({ id: account.accountId, accountId: account.id })
+        .from(account)
+        .where(and(eq(account.userId, userId), eq(account.providerId, "github")))
+        .limit(1);
+    let grants: RoleGrant[] = [];
+    try {
+        if (!github) {
+            throw ApiError.unauthorized();
+        }
+        const { getAuth } = await import("./auth");
+        const { accessToken: token } = await getAuth().api.getAccessToken({
+            body: { accountId: github.accountId, userId },
+        });
+        if (!token) {
+            throw ApiError.unauthorized();
+        }
+        const profile = await githubClient.getUser(token);
+        if (profile.id === github.id) {
+            const facts = await collectFacts(
+                rules,
+                githubClient,
+                token,
+                github.id,
+                profile.login,
+                false,
+                true,
+            );
+            grants = evaluateRules(rules, facts, "any").evaluated.flatMap(({ rule, matched }) =>
+                matched && rule.role ? [{ organizationId, ruleId: rule.id, role: rule.role }] : [],
+            );
+        }
+    } catch {
+        throw ApiError.unavailable(
+            "GRANT_REFRESH_REQUIRED",
+            "暂时无法验证 GitHub 组织权限，请稍后重试或重新登录",
+        );
+    }
+    const changed = await db.transaction(async (tx) => {
+        const [org] = await tx
+            .select({ version: organizations.policyVersion })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .for("update");
+        if (org?.version !== policyVersion) {
+            return false;
+        }
+        const [member] = await tx
+            .select({ version: organizationAccessVersions.version })
+            .from(organizationAccessVersions)
+            .where(
+                and(
+                    eq(organizationAccessVersions.organizationId, organizationId),
+                    eq(organizationAccessVersions.userId, userId),
+                ),
+            );
+        if ((member?.version ?? 0) !== accessVersion) {
+            return false;
+        }
+        const updated = await replaceGrants(tx, organizationId, userId, grants);
+        if (updated && grants.length === 0) {
+            await revokeOrphanSessions(tx, [userId]);
+        }
+        return updated;
+    });
+    if (changed) {
+        notifyAccessChange(userId, organizationId);
+    }
 }

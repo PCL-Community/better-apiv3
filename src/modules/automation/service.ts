@@ -18,11 +18,13 @@ import {
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
 import { cleanupPendingObjects, releaseBuildFiles } from "@/infrastructure/storage/pending";
+import { requireLockedProjectRole, bumpOrganizationPolicy } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { CronExpressionParser } from "cron-parser";
-import { and, desc, eq, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max, notInArray, or, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { approvalRevoked } from "./authorization";
 import { currentDelegation, delegationInfo, projectPolicies } from "./delegations";
 import { validateDistribution } from "./distribution";
 import { draftMatch, staleDraft } from "./drafts";
@@ -230,6 +232,7 @@ export function releasePlans(projectId: string, filter?: { channelId?: string; i
             dispatched: sql<boolean>`${plans.runId} is not null`,
             channelName: channels.name,
             retryable: sql<boolean>`${plans.state} = 'failed' and ${plans.revision} = ${configs.revision}
+                and ${plans.error} is distinct from ${approvalRevoked}
                 and (${plans.scheduledCommit} is not null or ${releases.versionCommit} is null)
                 and not exists (select 1 from automation_plans newer
                     where newer.id = ${configs.currentId} and newer.created_at > ${plans.createdAt})
@@ -454,6 +457,7 @@ export async function configure(
         }
     }
     const pending = await getDb().transaction(async (tx) => {
+        await requireLockedProjectRole(tx, userId, projectId, "owner", "update");
         let removed: { id: string }[] = [];
         await tx
             .select({ id: projects.id })
@@ -570,6 +574,7 @@ export async function configure(
         } else {
             await tx.insert(configs).values({ channelId, settings: input, nextCheck: check });
         }
+        await bumpOrganizationPolicy(tx, info.orgId);
         await recordAudit(tx, {
             action: "automation.configure",
             actorUserId: userId,
@@ -860,6 +865,9 @@ export async function enqueue(
     }
     const pending: { id: string }[] = [];
     const result = await getDb().transaction(async (tx) => {
+        const access = manual
+            ? await requireLockedProjectRole(tx, manual.userId, manual.projectId, "maintainer")
+            : null;
         const [project] = await tx
             .select({ defaultLocale: projects.defaultLocale, locales: projects.supportedLocales })
             .from(projects)
@@ -979,7 +987,10 @@ export async function enqueue(
                         isNull(plans.publishedAt),
                         isNull(plans.preparation),
                         sql`jsonb_array_length(${plans.signatures}) = 0`,
-                        sql`(${plans.approval}::jsonb->>'expiresAt')::timestamptz <= now()`,
+                        or(
+                            eq(plans.error, approvalRevoked),
+                            sql`(${plans.approval}::jsonb->>'expiresAt')::timestamptz <= now()`,
+                        ),
                     ),
                 )
                 .for("update");
@@ -1026,6 +1037,8 @@ export async function enqueue(
             state: "queued",
             approval,
             approvedBy: manual?.userId,
+            approvedAccessVersion: access?.accessVersion,
+            approvedPolicyVersion: access?.policyVersion,
             approvalKey: manual?.approvalKey,
             approvalSig: manual?.approvalSig,
             scheduledCommit: manual ? null : a.commit,

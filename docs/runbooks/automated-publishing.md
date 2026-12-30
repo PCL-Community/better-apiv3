@@ -7,15 +7,16 @@ an operator or GitHub Release.
 
 ## Server setup
 
-1. Point the migrator at an empty PostgreSQL database and run `bun run db:migrate` to apply
-   `0000_initial.sql`. This schema has no upgrade path from the manual upload service. Point the web
-   server and worker at the new database and deploy them together. Set `DB_POOL_MAX` to at least 2
-   for the worker.
+1. For a new installation or a move from the manual upload service, point the migrator at an empty
+   PostgreSQL database. For an existing automated publishing installation, back up its database
+   first. Run `bun run db:migrate` to apply the migrations. Point Web and Worker at the same
+   database and deploy them together. Set `database.worker.poolSize` to at least 2 in
+   [config.yaml](../../config.example.yaml) so that the scheduler can hold a lock while working.
 2. Give both processes access to the same S3 bucket. Configure `S3_PUBLIC_BASE_URL` as its HTTPS
    download prefix. The signers must be able to fetch `automation/{projectId}/{sha256}/{name}`
    without redirects. Size the web server's temporary disk, proxy request limit, timeouts,
-   `UPLOAD_MAX_BYTES` and `PROJECT_MAX_STORAGE_BYTES` for the largest release and retained builds.
-   Each incoming file is hashed in a private temporary directory before upload.
+   `upload.maxFileSize` and `project.maxStorage` for the largest file and all retained builds. Each
+   incoming file is hashed in a private temporary directory before upload.
 3. Register a [GitHub App](https://github.com/settings/apps/new) for builds with Actions read and
    write, Contents read-only and Metadata read-only. Set a homepage, disable webhooks and leave the
    callback and setup URLs blank. To publish GitHub Releases, register another App with Contents
@@ -26,7 +27,9 @@ an operator or GitHub Release.
 4. Set `AUTOMATION_GITHUB_APPS_FILE` to the absolute path of the App configuration file on both the
    web server and worker. The web server resolves commits when creating proposals. The worker checks
    schedules, starts workflows and manages publication. Without this setting, the automation poller
-   stays off. Keep release App key files accessible only to the worker.
+   stays off. Keep release App key files accessible only to the worker. The App credentials and
+   [distribution signer](distribution-signer.md) have separate configuration files. Keep their key
+   material out of the application YAML.
 
 For `compose.prod.example.yaml`, set `APIV3_BUILD_DIR` and `APIV3_RELEASE_DIR` to two dedicated,
 absolute host paths in the Compose environment. Put `apps.json` and `build.pem` in the build
@@ -98,29 +101,29 @@ file formats supported by the application.
 ```yaml
 version: 1
 build:
-  workflow: build.yml
-  reusableWorkflows: [ ]
-  followUps: [ notify.yml ]
-  versionFile: project.json
-  basePointer: /version/base
-  codePointer: /version/code
+    workflow: build.yml
+    reusableWorkflows: []
+    followUps: [notify.yml]
+    versionFile: project.json
+    basePointer: /version/base
+    codePointer: /version/code
 channels:
-  stable: stable
-  beta: beta
-  nightly: nightly
+    stable: stable
+    beta: beta
+    nightly: nightly
 platforms:
-  windows:
-    architectures: [ x64, arm64 ]
-    packages: [ portable, zip ]
-    direct: portable
-  linux:
-    architectures: [ x64, arm64 ]
-    packages: [ tar-gz, deb, rpm ]
-    direct: tar-gz
-  macos:
-    architectures: [ x64, arm64 ]
-    packages: [ macos-app, dmg ]
-    direct: macos-app
+    windows:
+        architectures: [x64, arm64]
+        packages: [portable, zip]
+        direct: portable
+    linux:
+        architectures: [x64, arm64]
+        packages: [tar-gz, deb, rpm]
+        direct: tar-gz
+    macos:
+        architectures: [x64, arm64]
+        packages: [macos-app, dmg]
+        direct: macos-app
 ```
 
 The example assumes a JSON file such as `{"version":{"base":"2.15.1","code":524}}`. Omit `followUps`

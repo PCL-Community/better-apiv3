@@ -271,7 +271,13 @@ describe("Sparkle integration", () => {
         const root = testSigners();
         const heads = testSigners();
         const roots = root.keys;
-        await db.update(automationChannels).set({ settings: { ...settings, keys: heads.keys } });
+        const operator = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const approvalKey = operator.publicKey
+            .export({ type: "spki", format: "der" })
+            .toString("base64");
+        await db
+            .update(automationChannels)
+            .set({ settings: { ...settings, keys: heads.keys, approvalKeys: [approvalKey] } });
         const register = async (revision: number) => {
             const payloadType = "application/vnd.apiv3.channel-policy.v1+json" as const;
             const payload = Buffer.from(
@@ -349,12 +355,19 @@ describe("Sparkle integration", () => {
         const version = "2.0.1";
         const versionCode = 201;
         await db.insert(releases).values({ ...release, id, version, versionCode });
+        const approval = JSON.stringify({ ...JSON.parse(plan.approval), id, version, versionCode });
         const prepared = {
             ...plan,
+            approvedBy: OWNER,
+            approvalKey,
+            approvalSig: sign("sha256", Buffer.from(approval), {
+                key: operator.privateKey,
+                dsaEncoding: "ieee-p1363",
+            }).toString("base64"),
             id,
             indexBytes: "{}",
             indexSha: sha256("{}"),
-            approval: JSON.stringify({ ...JSON.parse(plan.approval), id, version, versionCode }),
+            approval,
             preparation: config!.signedHead,
         };
         const head = headBytes(prepared, config!, Date.now());

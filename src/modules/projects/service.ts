@@ -16,10 +16,11 @@ import {
 import { ApiError } from "@/infrastructure/http/errors";
 import { DEFAULT_LOCALE, normalizeProjectLocale } from "@/infrastructure/i18n/locales";
 import type { OrgRole } from "@/modules/access/roles";
-import { requireOrganizationRole } from "@/modules/access/service";
+import { requireLockedOrganizationRole, requireOrganizationRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { preserveLegacyNotes, syncDefaultNotes } from "@/modules/releases/notes";
 import { and, eq, sql } from "drizzle-orm";
+import { cache } from "react";
 
 import {
     findLocaleInUse,
@@ -107,6 +108,8 @@ function validateLocaleConfig(defaultLocale: string, supportedLocales: readonly 
     return { defaultLocale: normalizedDefault, supportedLocales: normalizedSupported };
 }
 
+const projectForRender = cache(getProject);
+
 export async function requireProjectRole(
     userId: string,
     organizationId: string,
@@ -116,7 +119,10 @@ export async function requireProjectRole(
     lock?: "share" | "update",
 ): Promise<{ role: OrgRole; project: typeof projects.$inferSelect }> {
     const { role } = await requireOrganizationRole(userId, organizationId, requiredRole, db);
-    const project = await getProject(db, organizationId, projectId, lock);
+    const project =
+        requiredRole === "viewer" && !lock
+            ? await projectForRender(db, organizationId, projectId)
+            : await getProject(db, organizationId, projectId, lock);
     if (!project) {
         throw ApiError.notFound("PROJECT_NOT_FOUND", "项目不存在");
     }
@@ -156,6 +162,7 @@ export async function createProject(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [project] = await tx
                 .insert(projects)
                 .values({
@@ -227,7 +234,14 @@ export async function updateProject(
     const changesLocales =
         input.defaultLocale !== undefined || input.supportedLocales !== undefined;
     const db = getDb();
+    await requireOrganizationRole(userId, organizationId, changesLocales ? "maintainer" : "editor");
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(
+            tx,
+            userId,
+            organizationId,
+            changesLocales ? "maintainer" : "editor",
+        );
         const { project } = await requireProjectRole(
             userId,
             organizationId,
@@ -348,6 +362,7 @@ export async function createProjectTarget(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [target] = await tx
                 .insert(projectTargets)
                 .values({
@@ -410,6 +425,7 @@ export async function updateProjectTarget(
     }
 
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const [row] = await tx
             .update(projectTargets)
             .set({ label: input.label ?? null })
@@ -458,7 +474,9 @@ export async function deleteProjectTarget(
 ): Promise<void> {
     const db = getDb();
     try {
+        await requireOrganizationRole(userId, organizationId, "editor");
         await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             await requireProjectRole(userId, organizationId, projectId, "editor", tx, "update");
             const usage = await targetChannels(projectId, tx);
             const [source] = await tx
@@ -525,6 +543,7 @@ export async function createProjectChannel(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const [channel] = await tx
                 .insert(channels)
                 .values({
@@ -578,6 +597,7 @@ export async function updateProjectChannel(
     }
 
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const patch: Partial<typeof channels.$inferInsert> = { updatedAt: new Date() };
         if (input.name !== undefined) {
             patch.name = input.name;
@@ -617,7 +637,9 @@ export async function deleteProjectChannel(
 ): Promise<void> {
     const db = getDb();
     try {
+        await requireOrganizationRole(userId, organizationId, "editor");
         await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
             const { role } = await requireProjectRole(
                 userId,
                 organizationId,

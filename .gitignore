@@ -112,6 +112,10 @@ $RECYCLE.BIN/
 next-env.d.ts
 .vercel
 !.env.example
+/.env.prod
+/stack.env
+/migrator.url
+/config.yaml
 
 .next-e2e
 test-results

@@ -1,4 +1,4 @@
-import * as env from "@/infrastructure/env";
+import * as env from "@/infrastructure/config";
 import * as storage from "@/infrastructure/storage/s3";
 import { getSourceVersion, publishRelease, recoverFollowUp } from "@/modules/automation/github";
 import { sha256 } from "@/modules/automation/protocol";

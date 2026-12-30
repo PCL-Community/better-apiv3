@@ -1,4 +1,5 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
+import { AdmissionQueue } from "@/infrastructure/http/admission";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
 import { getMetrics } from "@/infrastructure/metrics";
@@ -159,6 +160,12 @@ type CacheRequest<T> = {
 
 type CacheResult<T> = { value: T; stale: boolean };
 
+const queues = globalThis as typeof globalThis & { __betterCacheLoads?: AdmissionQueue };
+function loadQueue() {
+    const limit = getConfig().cache.maxConcurrentLoads;
+    return (queues.__betterCacheLoads ??= new AdmissionQueue("cache_load", limit, limit * 2, 150));
+}
+
 const pendingLoads = new Map<string, Promise<CacheResult<unknown>>>();
 
 export async function getOrLoadCached<T>(input: CacheRequest<T>): Promise<CacheResult<T>> {
@@ -189,7 +196,7 @@ async function loadPublicValue<T>(
 ): Promise<CacheResult<T>> {
     const metrics = getMetrics();
     const l1 = getL1();
-    const graceSeconds = input.staleGraceSeconds ?? getEnv().PUBLIC_CACHE_STALE_GRACE_SECONDS;
+    const graceSeconds = input.staleGraceSeconds ?? getConfig().cache.staleGrace;
     const redis = input.cacheable === false ? null : getActiveRedis();
     if (redis) {
         try {
@@ -202,7 +209,14 @@ async function loadPublicValue<T>(
                     metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "hit_l2" });
                     return { value: parsed.value, stale: false };
                 }
-                if (now <= parsed.hardExpiresAt && input.isUsable?.(parsed.value) !== false) {
+                if (
+                    now
+                        <= Math.min(
+                            parsed.hardExpiresAt,
+                            parsed.softExpiresAt + graceSeconds * 1000,
+                        )
+                    && input.isUsable?.(parsed.value) !== false
+                ) {
                     stale = parsed;
                 }
             }
@@ -213,9 +227,9 @@ async function loadPublicValue<T>(
 
     metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "miss" });
     try {
-        let fresh = await input.loader();
+        let fresh = await loadQueue().run(input.loader);
         if (input.isUsable?.(fresh) === false) {
-            fresh = await input.loader();
+            fresh = await loadQueue().run(input.loader);
             if (!input.isUsable(fresh)) {
                 throw ApiError.unavailable("CACHE_VALUE_EXPIRED", "内容已过期，请稍后重试");
             }
@@ -250,7 +264,8 @@ async function loadPublicValue<T>(
             stale
             && Date.now() <= stale.hardExpiresAt
             && input.isUsable?.(stale.value) !== false
-            && isTransientInfraError(error)
+            && (isTransientInfraError(error)
+                || (error instanceof ApiError && error.code === "CAPACITY_EXCEEDED"))
         ) {
             metrics.publicCacheRequestsTotal.inc({ kind: input.kind, outcome: "stale_fallback" });
             getLogger().warn(

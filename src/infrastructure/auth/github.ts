@@ -1,3 +1,6 @@
+import { operationSignal } from "@/infrastructure/http/admission";
+import { DependencyGuard } from "@/infrastructure/http/dependency";
+const identityRequests = new DependencyGuard(32);
 const GITHUB_API = "https://api.github.com";
 const API_VERSION = "2026-03-10";
 const TIMEOUT_MS = 8_000;
@@ -35,7 +38,20 @@ export type GitHubClient = {
     ): Promise<MembershipState>;
 };
 
-async function githubFetch(token: string, path: string): Promise<Response> {
+async function githubFetch(token: string, path: string) {
+    try {
+        return await identityRequests.run(
+            () => fetchIdentity(token, path),
+            (error) => error instanceof GitHubApiError && error.status >= 500,
+        );
+    } catch (error) {
+        if (error instanceof GitHubApiError) {
+            throw error;
+        }
+        throw new GitHubApiError(503, "GITHUB_BUSY", "GitHub 身份核验暂时繁忙", true);
+    }
+}
+async function fetchIdentity(token: string, path: string): Promise<Response> {
     let response: Response;
     try {
         response = await fetch(`${GITHUB_API}${path}`, {
@@ -45,7 +61,7 @@ async function githubFetch(token: string, path: string): Promise<Response> {
                 "x-github-api-version": API_VERSION,
                 "user-agent": "better-apiv3",
             },
-            signal: AbortSignal.timeout(TIMEOUT_MS),
+            signal: operationSignal(TIMEOUT_MS),
             cache: "no-store",
         });
     } catch {

@@ -45,16 +45,11 @@ import {
     targetKey,
     verifyHead,
 } from "@/modules/automation/protocol";
-import { config as loadDotenv } from "dotenv";
 import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-
-if (process.env.NODE_ENV !== "production") {
-    loadDotenv({ quiet: true });
-}
 
 type Reader = Pick<Database, "select">;
 type FileRow = Pick<typeof automationFiles.$inferSelect, "name" | "objectKey" | "targetId"> & {

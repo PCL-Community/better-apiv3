@@ -14,6 +14,7 @@ import { getPublicBaseUrl } from "@/infrastructure/storage/s3";
 import { recordAudit } from "@/modules/audit/service";
 import { and, asc, eq } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
+import { requirePlanApproval } from "./authorization";
 import { currentDelegation } from "./delegations";
 import {
     fileSchema,
@@ -36,6 +37,17 @@ import {
     requireActiveBaseline,
     servingConfig,
 } from "./service";
+
+async function lockPendingApproval(tx: Pick<Database, "select">, id: string) {
+    const [row] = await tx
+        .select({ plan: plans, config: configs })
+        .from(plans)
+        .innerJoin(configs, eq(plans.channelId, configs.channelId))
+        .where(eq(plans.id, id));
+    if (row) {
+        await requirePlanApproval(row.plan, row.config, tx);
+    }
+}
 
 export async function planFiles(id: string) {
     return (
@@ -174,6 +186,7 @@ export async function prepareHead(plan: AutomationPlan, mirrors: Record<string, 
         }),
     });
     await getDb().transaction(async (tx) => {
+        await lockPendingApproval(tx, plan.id);
         const [config] = await tx
             .select()
             .from(configs)
@@ -324,6 +337,7 @@ export async function packageSigningTask(config: AutomationChannel, id: string) 
     ) {
         throw missing();
     }
+    await requirePlanApproval(plan, config);
     if (plan.state === "dispatching") {
         return null;
     }
@@ -412,6 +426,7 @@ export async function signingTask(config: AutomationChannel, keyid: string) {
     ) {
         return null;
     }
+    await requirePlanApproval(plan, config);
     const { baselineRelease, epoch, policyVersion } = parseApproval(plan.approval);
     if (epoch !== config.settings.epoch || policyVersion !== config.settings.policyVersion) {
         return null;
@@ -477,6 +492,7 @@ export async function acceptSignature(
     signature: Signature,
 ) {
     const activated = await getDb().transaction(async (tx) => {
+        await lockPendingApproval(tx, planId);
         const [saved] = await tx
             .select()
             .from(configs)
@@ -664,6 +680,7 @@ async function makeCurrent(
 
 export async function finishDistribution(p: AutomationPlan) {
     const activated = await getDb().transaction(async (tx) => {
+        await lockPendingApproval(tx, p.id);
         const [c] = await tx
             .select()
             .from(configs)

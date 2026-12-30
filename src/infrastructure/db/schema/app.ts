@@ -68,6 +68,21 @@ export const organizationMembers = pgTable(
     ],
 );
 
+export const organizationAccessVersions = pgTable(
+    "organization_access_versions",
+    {
+        organizationId: uuid("organization_id")
+            .notNull()
+            .references(() => organizations.id, { onDelete: "cascade" }),
+        userId: text("user_id")
+            .notNull()
+            .references(() => user.id, { onDelete: "cascade" }),
+        version: integer("version").default(1).notNull(),
+        publishRevokedAtVersion: integer("publish_revoked_at_version").default(0).notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.organizationId, table.userId] })],
+);
+
 export const accessRules = pgTable(
     "access_rules",
     {

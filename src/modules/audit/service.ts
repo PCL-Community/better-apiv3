@@ -3,8 +3,8 @@ import { auditLogs, user } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
 import { decodeCursor, encodeCursor } from "@/lib/cursor";
-import { requireOrganizationRole } from "@/modules/access/service";
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { getOrganizationRole } from "@/modules/access/service";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AuditLogListDto, AuditLogQueryInput } from "./schemas";
@@ -46,15 +46,54 @@ export async function recordAuditSafe(executor: AuditExecutor, input: AuditInput
     }
 }
 
+const visibleEvents: Record<string, readonly string[]> = {
+    "project.created": ["slug", "name"],
+    "project.updated": ["slug", "name"],
+    "project.channel_created": ["name"],
+    "project.channel_updated": ["name"],
+    "project.channel_deleted": ["name"],
+    "project.target_created": [],
+    "project.target_updated": [],
+    "project.target_deleted": [],
+    "announcement.created": [],
+    "announcement.updated": [],
+    "announcement.translation_updated": ["locale"],
+    "announcement.translation_copied": ["locale"],
+    "announcement.translation_deleted": ["locale"],
+    "announcement.published": [],
+    "announcement.archived": [],
+    "announcement.deleted": [],
+    "automation.queued": ["channelId", "version", "mode"],
+    "automation.cancel": [],
+    "automation.pause": [],
+    "automation.activate": ["channelId"],
+    "distribution.activated": [],
+};
+
+function visibleMetadata(action: string, metadata: Record<string, unknown>) {
+    return Object.fromEntries(
+        Object.entries(metadata).filter(
+            ([key, value]) => visibleEvents[action]?.includes(key) && typeof value === "string",
+        ),
+    );
+}
+
 export async function listOrganizationAuditLogs(
     userId: string,
     organizationId: string,
     query: AuditLogQueryInput,
 ): Promise<AuditLogListDto> {
     const db = getDb();
-    await requireOrganizationRole(userId, organizationId, "viewer", db);
+    const role = await getOrganizationRole(userId, organizationId, db);
+    if (!role) {
+        throw ApiError.notFound("ORGANIZATION_NOT_FOUND", "组织不存在");
+    }
+    const owner = role === "owner";
 
     const conditions = [eq(auditLogs.organizationId, organizationId)];
+    if (!owner) {
+        conditions.push(inArray(auditLogs.action, Object.keys(visibleEvents)));
+    }
     if (query.action) {
         conditions.push(eq(auditLogs.action, query.action));
     }
@@ -86,7 +125,7 @@ export async function listOrganizationAuditLogs(
             log: auditLogs,
             cursorTime: sql<string>`to_char(${auditLogs.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
             actorName: user.name,
-            actorEmail: user.email,
+            actorEmail: owner ? user.email : sql<null>`null`,
         })
         .from(auditLogs)
         .leftJoin(user, eq(auditLogs.actorUserId, user.id))
@@ -108,8 +147,8 @@ export async function listOrganizationAuditLogs(
             action: row.log.action,
             targetType: row.log.targetType,
             targetId: row.log.targetId,
-            metadata: row.log.metadata,
-            requestId: row.log.requestId,
+            metadata: owner ? row.log.metadata : visibleMetadata(row.log.action, row.log.metadata),
+            requestId: owner ? row.log.requestId : null,
             createdAt: row.log.createdAt.toISOString(),
         })),
         nextCursor:

@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -446,7 +446,7 @@ export async function verifyDetachedOpenPgpSignature(input: {
     if (input.certificates.length === 0) {
         return { valid: false, matchedCertificateFingerprint: null, reason: "NO_ACTIVE_KEYS" };
     }
-    const sqvPath = getEnv().SQV_PATH;
+    const sqvPath = getConfig().tools.sqv;
     return withSqvSandbox(
         input.certificates,
         async ({ dir, keyringPath, policyPath, fingerprintToCertKeyId }) => {
@@ -507,7 +507,7 @@ export async function verifyClearsignedInRelease(input: {
     if (input.certificates.length === 0) {
         return { valid: false, matchedCertificateFingerprint: null, reason: "NO_ACTIVE_KEYS" };
     }
-    const sqvPath = getEnv().SQV_PATH;
+    const sqvPath = getConfig().tools.sqv;
     return withSqvSandbox(
         input.certificates,
         async ({ dir, keyringPath, policyPath, fingerprintToCertKeyId }) => {

@@ -1,3 +1,4 @@
+import { getEnv } from "@/infrastructure/config";
 import { getDb } from "@/infrastructure/db";
 import {
     distributionJobs,
@@ -11,7 +12,6 @@ import { ApiError } from "@/infrastructure/http/errors";
 import { requireActiveRepoOpenPgpKeys } from "@/modules/repositories/service";
 import { requireActiveSparkleKeys } from "@/modules/sparkle/service";
 import { and, eq, inArray } from "drizzle-orm";
-import { isAbsolute } from "node:path";
 import type { AutomationSettings } from "./protocol";
 
 export async function listDistributionJobs(planId: string) {
@@ -45,7 +45,7 @@ export async function validateDistribution(projectId: string, settings: Automati
     if (!settings.repositories?.length && !settings.sparkle) {
         return;
     }
-    if (!isAbsolute(process.env.APIV3_DISTRIBUTION_SIGNER ?? "")) {
+    if (!getEnv().APIV3_DISTRIBUTION_SIGNER) {
         throw ApiError.conflict(
             "SIGNER_NOT_CONFIGURED",
             "尚未配置分发签名服务 APIV3_DISTRIBUTION_SIGNER",

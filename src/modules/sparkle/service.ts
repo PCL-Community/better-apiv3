@@ -1,3 +1,4 @@
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import { invalidateChannelSparkleCache } from "@/infrastructure/cache/public-cache";
 import { type Database, getDb } from "@/infrastructure/db";
 import {
@@ -18,7 +19,7 @@ import {
     sparkleSignatures,
     storageMirrors,
 } from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
 import { getMetrics } from "@/infrastructure/metrics";
 import { type ManifestScheme, verifyManifestSignature } from "@/infrastructure/signing/manifest";
@@ -211,6 +212,7 @@ export async function upsertSparkleConfig(
         ? input.enclosureBaseUrl.replace(/\/+$/, "")
         : null;
     const saved = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const [row] = await tx
             .insert(projectSparkleConfigs)
             .values({

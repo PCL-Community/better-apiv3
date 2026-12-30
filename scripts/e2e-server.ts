@@ -1,4 +1,4 @@
-import { getTestDatabaseUrl } from "@/infrastructure/env";
+import { getTestDatabaseUrl } from "@/infrastructure/config";
 import { type ChildProcess, spawn } from "node:child_process";
 
 const databaseUrl = getTestDatabaseUrl();

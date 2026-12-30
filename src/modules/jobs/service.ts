@@ -7,16 +7,93 @@ import {
     objectMirrorStates,
 } from "@/infrastructure/db/schema";
 import type { JobKind, JobState } from "@/infrastructure/db/schema/enums";
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { ApiError } from "@/infrastructure/http/errors";
+import { getMetrics } from "@/infrastructure/metrics";
+import { requireLockedOrganizationRole } from "@/modules/access/service";
+import { recordAudit } from "@/modules/audit/service";
 import { and, eq, ne, sql } from "drizzle-orm";
 
 import { publishJobUpdate } from "./events";
 
-export type JobExecutor = Pick<Database, "insert" | "update">;
+type JobTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type JobRequest = { projectId: string; jobId: string } & (
+    | { userId: string; organizationId: string; requestId?: string | null }
+    | { userId?: never; organizationId?: never; requestId?: never }
+);
+
+async function authorizeJob(tx: JobTx, input: JobRequest) {
+    if (input.userId !== undefined) {
+        await requireLockedOrganizationRole(tx, input.userId, input.organizationId, "editor");
+    }
+    const [job] = await tx
+        .select()
+        .from(jobs)
+        .where(
+            and(
+                eq(jobs.projectId, input.projectId),
+                eq(jobs.id, input.jobId),
+                input.organizationId !== undefined
+                    ? eq(jobs.organizationId, input.organizationId)
+                    : undefined,
+            ),
+        )
+        .for("update");
+    if (!job) {
+        throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
+    }
+    return job;
+}
+
+async function logJobAction(
+    tx: JobTx,
+    input: JobRequest,
+    job: Job,
+    action: "job.retry" | "job.cancel",
+) {
+    await recordAudit(tx, {
+        organizationId: job.organizationId,
+        actorUserId: input.userId,
+        action,
+        targetType: "job",
+        targetId: job.id,
+        metadata: { projectId: job.projectId, kind: job.kind, revision: job.revision },
+        requestId: input.requestId,
+    });
+}
+
+export async function lockJobQueue(tx: JobTx, projectId: string) {
+    await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${projectId}::text, 19476))`,
+    );
+}
+
+async function requireQueueCapacity(
+    tx: JobTx,
+    projectId: string,
+    payload: Record<string, unknown>,
+) {
+    const settings = getConfig();
+    await lockJobQueue(tx, projectId);
+    const [usage] = await tx
+        .select({
+            count: sql<number>`count(*)::int`,
+            bytes: sql<string>`coalesce(sum((${jobs.payload}->>'objectSize')::bigint), 0)`,
+        })
+        .from(jobs)
+        .where(and(eq(jobs.projectId, projectId), sql`${jobs.state} in ('queued', 'running')`));
+    if (
+        usage!.count >= settings.project.maxPendingJobs
+        || Number(usage!.bytes) + Number(payload.objectSize ?? 0)
+            > settings.project.maxPendingJobSize
+    ) {
+        getMetrics().admissionRejectedTotal.inc({ group: "mirror_queue", reason: "quota" });
+        throw ApiError.tooManyRequests("项目待同步的镜像任务已达上限，请稍后重试", 30);
+    }
+}
 
 async function transitionMirror(
-    tx: JobExecutor,
+    tx: JobTx,
     jobId: string,
     state: "pending" | "cancelled" | "failed",
     errorCode: string | null = null,
@@ -69,30 +146,41 @@ export function toJobDto(job: Job): JobDto {
     };
 }
 
-export async function createJob(
-    executor: JobExecutor,
-    input: {
-        organizationId: string;
-        projectId: string;
-        kind: JobKind;
-        payload: Record<string, unknown>;
-        createdBy?: string | null;
-        maxAttempts?: number;
-    },
+type CreateJobInput = {
+    organizationId: string;
+    projectId: string;
+    kind: JobKind;
+    payload: Record<string, unknown>;
+    createdBy?: string | null;
+    maxAttempts?: number;
+};
+
+export function createJob(
+    executor: Pick<Database, "transaction">,
+    input: CreateJobInput,
 ): Promise<Job> {
+    return executor.transaction(async (tx) => {
+        await requireQueueCapacity(tx, input.projectId, input.payload);
+        return insertJob(tx, input);
+    });
+}
+
+async function insertJob(executor: JobTx, input: CreateJobInput): Promise<Job> {
     const [job] = await executor
         .insert(jobs)
         .values({
             organizationId: input.organizationId,
             projectId: input.projectId,
             kind: input.kind,
-            payload: input.payload,
+            payload: input.createdBy
+                ? { ...input.payload, approvedBy: input.createdBy }
+                : input.payload,
             createdBy: input.createdBy ?? null,
             maxAttempts:
                 input.maxAttempts
                 ?? (input.kind === "mirror_object"
-                    ? getEnv().MIRROR_MAX_RETRIES
-                    : getEnv().JOB_MAX_ATTEMPTS),
+                    ? getConfig().mirror.maxRetries
+                    : getConfig().worker.maxAttempts),
         })
         .returning();
     if (!job) {
@@ -133,38 +221,48 @@ export async function getJobById(db: Database, jobId: string): Promise<Job | nul
     return job ?? null;
 }
 
+let lastOrganization: string | null = null;
+
 export async function takeDispatchBatch(
     limit = 10,
 ): Promise<Array<{ jobId: string; generation: number }>> {
-    const result = await getDb().execute(sql`
-        WITH due AS (SELECT d.job_id, d.dispatch_generation, d.next_dispatch_at
-                     FROM job_dispatches d
-                              JOIN jobs j ON j.id = d.job_id
-                     WHERE d.next_dispatch_at <= now()
-                       AND d.dispatched_at IS NULL
-                       AND j.state = 'queued'
-                       AND d.dispatch_generation = (SELECT max(latest.dispatch_generation)
-                                                    FROM job_dispatches latest
-                                                    WHERE latest.job_id = d.job_id)
-                     ORDER BY d.next_dispatch_at, d.job_id
+    const result = await getDb().execute<{
+        jobId: string;
+        generation: number;
+        organizationId: string;
+    }>(sql`
+        WITH ranked AS (
+            SELECT d.job_id, d.dispatch_generation, j.organization_id,
+                row_number() over (
+                    partition by j.organization_id
+                    order by d.next_dispatch_at + least(j.attempt, 10) * interval '1 second', d.job_id
+                ) as turn,
+                j.organization_id <= ${lastOrganization}::uuid as rotated
+            FROM job_dispatches d
+            JOIN jobs j ON j.id = d.job_id
+            WHERE d.next_dispatch_at <= now()
+              AND d.dispatched_at IS NULL
+              AND j.state = 'queued'
+              AND d.dispatch_generation = (SELECT max(dispatch_generation)
+                                            FROM job_dispatches WHERE job_id = d.job_id)
+        ), due AS (
+            SELECT r.*
+            FROM ranked r
+            JOIN job_dispatches d USING (job_id, dispatch_generation)
+            WHERE d.dispatched_at IS NULL
+            ORDER BY r.turn, r.rotated, r.organization_id
             LIMIT ${limit}
-            FOR
-        UPDATE OF d SKIP LOCKED
-            ), claimed AS (
-        UPDATE job_dispatches d
-        SET dispatched_at = now()
-        FROM due
-        WHERE d.job_id = due.job_id
-          AND d.dispatch_generation = due.dispatch_generation
-            RETURNING d.job_id
-            , d.dispatch_generation
-            , d.next_dispatch_at
-            )
-        SELECT job_id AS "jobId", dispatch_generation AS generation
-        FROM claimed
-        ORDER BY next_dispatch_at, job_id
+            FOR UPDATE OF d SKIP LOCKED
+        ), claimed AS (
+            UPDATE job_dispatches d SET dispatched_at = now()
+            FROM due WHERE d.job_id = due.job_id AND d.dispatch_generation = due.dispatch_generation
+            RETURNING d.job_id, d.dispatch_generation, due.organization_id, due.turn, due.rotated
+        )
+        SELECT job_id AS "jobId", dispatch_generation AS generation, organization_id AS "organizationId"
+        FROM claimed ORDER BY turn, rotated, organization_id
     `);
-    return result.rows as Array<{ jobId: string; generation: number }>;
+    lastOrganization = result.rows.at(-1)?.organizationId ?? lastOrganization;
+    return result.rows.map(({ jobId, generation }) => ({ jobId, generation }));
 }
 
 export async function releaseDispatch(dispatch: {
@@ -222,6 +320,21 @@ export async function recoverStaleJobs(limit = 10): Promise<number> {
         for (const row of rows) {
             const cancelled = Boolean(row.cancel_requested_at);
             const exhausted = row.attempt >= row.max_attempts;
+            if (row.state === "queued" && !cancelled && !exhausted) {
+                // Reuse the BullMQ ID if the original delivery has not been picked up yet.
+                await tx
+                    .update(jobDispatches)
+                    .set({ dispatchedAt: null, nextDispatchAt: new Date() })
+                    .where(
+                        and(
+                            eq(jobDispatches.jobId, row.id),
+                            sql`${jobDispatches.dispatchGeneration} =
+                            (select max(dispatch_generation) from job_dispatches where job_id = ${row.id})`,
+                        ),
+                    );
+                recovered++;
+                continue;
+            }
             await transitionMirror(
                 tx,
                 row.id,
@@ -302,7 +415,7 @@ export async function claimJob(input: {
     workerId: string;
 }): Promise<Job | null> {
     const db = getDb();
-    const leaseSeconds = getEnv().JOB_LEASE_SECONDS;
+    const leaseSeconds = getConfig().worker.jobLease;
     const claimed = await db.transaction(async (tx) => {
         const [job] = await tx
             .update(jobs)
@@ -366,7 +479,7 @@ export async function heartbeatJob(input: {
     generation: number;
     workerId: string;
 }): Promise<boolean> {
-    const leaseSeconds = getEnv().JOB_LEASE_SECONDS;
+    const leaseSeconds = getConfig().worker.jobLease;
     const result = await getDb()
         .update(jobs)
         .set({
@@ -507,7 +620,8 @@ export async function failJob(input: {
                 )
                 .limit(1);
             const generation = (latest?.generation ?? 0) + 1;
-            const delay = Math.min(30_000 * 2 ** Math.max(0, job.attempt - 1), 30 * 60_000);
+            const backoff = Math.min(30_000 * 2 ** Math.max(0, job.attempt - 1), 30 * 60_000);
+            const delay = Math.round(backoff * (0.75 + Math.random() * 0.25));
             await tx
                 .update(jobs)
                 .set({
@@ -560,16 +674,12 @@ export async function failJob(input: {
     return changed;
 }
 
-export async function cancelJob(input: { projectId: string; jobId: string }): Promise<JobDto> {
+export async function cancelJob(input: JobRequest): Promise<JobDto> {
     const db = getDb();
     const updated = await db.transaction(async (tx) => {
-        const [job] = await tx
-            .select()
-            .from(jobs)
-            .where(and(eq(jobs.projectId, input.projectId), eq(jobs.id, input.jobId)))
-            .for("update");
-        if (!job) {
-            throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
+        const job = await authorizeJob(tx, input);
+        if (job.cancelRequestedAt && (job.state === "cancelled" || job.state === "running")) {
+            return job;
         }
         if (["succeeded", "failed", "cancelled"].includes(job.state)) {
             throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务已结束，不能取消");
@@ -591,23 +701,17 @@ export async function cancelJob(input: { projectId: string; jobId: string }): Pr
             throw ApiError.conflict("JOB_NOT_CANCELLABLE", "任务状态已变化");
         }
         await transitionMirror(tx, job.id, "cancelled", "MIRROR_CANCELLED");
+        await logJobAction(tx, input, job, "job.cancel");
         return row;
     });
     publishJobUpdate(updated.id);
     return toJobDto(updated);
 }
 
-export async function retryJob(input: { projectId: string; jobId: string }): Promise<JobDto> {
+export async function retryJob(input: JobRequest): Promise<JobDto> {
     const db = getDb();
     const dto = await db.transaction(async (tx) => {
-        const [job] = await tx
-            .select()
-            .from(jobs)
-            .where(and(eq(jobs.projectId, input.projectId), eq(jobs.id, input.jobId)))
-            .for("update");
-        if (!job) {
-            throw ApiError.notFound("JOB_NOT_FOUND", "任务不存在");
-        }
+        const job = await authorizeJob(tx, input);
         if (job.state !== "failed" && job.state !== "cancelled") {
             throw ApiError.conflict("JOB_NOT_RETRYABLE", "只有失败或取消的任务可以重试");
         }
@@ -621,6 +725,8 @@ export async function retryJob(input: { projectId: string; jobId: string }): Pro
             )
             .limit(1);
         const generation = (latest?.generation ?? 0) + 1;
+        await requireQueueCapacity(tx, job.projectId, job.payload);
+        await transitionMirror(tx, job.id, "pending");
         const [updated] = await tx
             .update(jobs)
             .set({
@@ -628,6 +734,7 @@ export async function retryJob(input: { projectId: string; jobId: string }): Pro
                 stage: null,
                 progress: null,
                 maxAttempts: Math.max(job.maxAttempts, job.attempt + 1),
+                payload: input.userId ? { ...job.payload, approvedBy: input.userId } : job.payload,
                 cancelRequestedAt: null,
                 errorCode: null,
                 errorMessage: null,
@@ -642,7 +749,7 @@ export async function retryJob(input: { projectId: string; jobId: string }): Pro
         if (!updated) {
             throw new Error("Failed to retry job");
         }
-        await transitionMirror(tx, job.id, "pending");
+        await logJobAction(tx, input, job, "job.retry");
         await tx.insert(jobDispatches).values({
             jobId: job.id,
             dispatchGeneration: generation,

@@ -17,7 +17,7 @@ RUN bun run worker:build
 FROM docker.io/library/node:24-trixie-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-ENV WORKER_METRICS_PORT=9101
+RUN printf 'worker:\n  metricsPort: 9101\n' > /app/config.yaml
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates bsdiff dpkg rpm createrepo-c sqv xz-utils gzip \
     && rm -rf /var/lib/apt/lists/* \

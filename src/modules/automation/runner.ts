@@ -9,6 +9,7 @@ import {
 import { ApiError } from "@/infrastructure/http/errors";
 import { getLogger } from "@/infrastructure/http/logger";
 import { cleanupPendingObjects, releaseBuildFiles } from "@/infrastructure/storage/pending";
+import { requireLockedProjectRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,7 @@ import {
     recoverFollowUp,
     runComplete,
 } from "./github";
+import { requirePlanApproval, approvalRevoked } from "./authorization";
 import { parseApproval, sha256 } from "./protocol";
 import {
     activationPending,
@@ -43,7 +45,15 @@ import { finishDistribution, planFiles, prepareHead, renewHead } from "./signing
 const after = (seconds: number) => new Date(Date.now() + 1000 * seconds);
 
 function reason(e: unknown) {
-    if (e instanceof ApiError && ["SIGNATURE_TIMEOUT", "BASELINE_ROTATING"].includes(e.code)) {
+    if (
+        e instanceof ApiError
+        && [
+            "SIGNATURE_TIMEOUT",
+            "BASELINE_ROTATING",
+            approvalRevoked,
+            "GRANT_REFRESH_REQUIRED",
+        ].includes(e.code)
+    ) {
         return e.code;
     }
     return e instanceof ApiError || e instanceof GitHubError
@@ -70,6 +80,9 @@ async function advance(p: AutomationPlan) {
     if (config.revision !== p.revision) {
         throw conflict("频道设置已修改");
     }
+    if (p.state !== "dispatching") {
+        await requirePlanApproval(p, config);
+    }
     if (p.state === "signing") {
         throw ApiError.conflict("SIGNATURE_TIMEOUT", "等待签名超时");
     }
@@ -86,7 +99,20 @@ async function advance(p: AutomationPlan) {
             if (a.publishGithub) {
                 await checkReleaseAccess(settings);
             }
-            const started = await update({ state: "dispatching", nextTick: after(90) }).returning();
+            const started = await db.transaction(async (tx) => {
+                await requirePlanApproval(p, config, tx);
+                return tx
+                    .update(plans)
+                    .set({ state: "dispatching", error: null, nextTick: after(90) })
+                    .where(
+                        and(
+                            eq(plans.id, p.id),
+                            eq(plans.state, "queued"),
+                            eq(plans.revision, config.revision),
+                        ),
+                    )
+                    .returning({ id: plans.id });
+            });
             if (started.length === 0) {
                 return;
             }
@@ -166,6 +192,7 @@ async function advance(p: AutomationPlan) {
                 return;
             }
             if (settings.github && !p.githubPublishedAt) {
+                await requirePlanApproval(p, config);
                 await publishRelease(
                     settings,
                     a,
@@ -232,6 +259,7 @@ async function runFollowUps() {
                 }
                 task.runId = run;
             } else {
+                await requirePlanApproval(plan, await readConfig(plan.channelId), undefined, true);
                 task.request = randomUUID();
                 task.state = "running";
                 await save(after(90));
@@ -378,6 +406,20 @@ async function tick() {
                             ),
                         );
                 }
+                if (updated.length && e instanceof ApiError && e.code === approvalRevoked) {
+                    await recordAudit(tx, {
+                        organizationId: parseApproval(p.approval).orgId,
+                        action: "automation.approval_revoked",
+                        targetType: "release",
+                        targetId: p.id,
+                        metadata: {
+                            stage: p.state,
+                            approvedBy: p.approvedBy,
+                            runId: p.runId,
+                            externalId: p.externalId,
+                        },
+                    });
+                }
                 if (updated.length && terminal && !p.publishedAt) {
                     await tx.update(releases).set({ state: "failed" }).where(eq(releases.id, p.id));
                 }
@@ -393,7 +435,7 @@ async function tick() {
 export async function automationTick() {
     const pool = getPool();
     if (pool.options.max === 1) {
-        throw new Error("Release automation requires DB_POOL_MAX >= 2");
+        throw new Error("Release automation requires database.worker.poolSize >= 2");
     }
     const session = await pool.connect();
     let discard = true;
@@ -429,6 +471,7 @@ export async function controlPlan(
     userId: string,
 ) {
     const pending = await getDb().transaction(async (tx) => {
+        await requireLockedProjectRole(tx, userId, projectId, "maintainer");
         let removed: { id: string }[] = [];
         if (command === "retry" || command === "cancel") {
             await tx
@@ -524,6 +567,7 @@ export async function controlPlan(
         } else {
             if (
                 p.state !== "failed"
+                || p.error === approvalRevoked
                 || p.revision !== c.revision
                 || !c.settings.enabled
                 || (p.publishedAt && c.currentId !== p.id)

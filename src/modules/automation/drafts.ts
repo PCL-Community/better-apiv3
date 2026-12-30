@@ -1,3 +1,4 @@
+import { requireLockedProjectRole } from "@/modules/access/service";
 import { getDb } from "@/infrastructure/db";
 import { channels, projects, releaseDrafts } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
@@ -37,8 +38,13 @@ export function draftMatch(projectId: string, id: string, revision: number) {
 
 export const staleDraft = () => ApiError.conflict("DRAFT_STALE", "草稿已变更或已发布，请刷新页面");
 
-export async function saveDraft(projectId: string, input: z.infer<typeof draftInput>) {
+export async function saveDraft(
+    userId: string,
+    projectId: string,
+    input: z.infer<typeof draftInput>,
+) {
     return getDb().transaction(async (tx) => {
+        await requireLockedProjectRole(tx, userId, projectId, "maintainer");
         const [project] = await tx
             .select({ locales: projects.supportedLocales })
             .from(projects)

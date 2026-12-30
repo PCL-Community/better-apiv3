@@ -1,4 +1,5 @@
 import { clearPublicL1Cache } from "@/infrastructure/cache/public-cache";
+import * as runtime from "@/infrastructure/config";
 import { getDb } from "@/infrastructure/db";
 import {
     automationChannels,
@@ -11,7 +12,6 @@ import {
     repoPackages,
     repoPublications,
 } from "@/infrastructure/db/schema";
-import * as env from "@/infrastructure/env";
 import { encodeOpenPgpArmor, inspectOpenPgpPublicKey } from "@/infrastructure/signing/openpgp";
 import { repoPackageKey } from "@/infrastructure/storage/keys";
 import { checkStorageQuota } from "@/infrastructure/storage/quota";
@@ -671,9 +671,10 @@ describe.skipIf(!process.env.S3_ENDPOINT)("APT/RPM repository integration", () =
             .set({ state: "retired", deleteAfterAt: new Date(0) })
             .where(eq(repoPackages.id, id));
         const upload = () => checkStorageQuota(getDb(), PROJECT_ID, 1024);
-        const settings = vi.spyOn(env, "getEnv").mockReturnValue({
-            ...env.getEnv(),
-            PROJECT_MAX_STORAGE_BYTES: 1024,
+        const config = runtime.getConfig();
+        const settings = vi.spyOn(runtime, "getConfig").mockReturnValue({
+            ...config,
+            project: { ...config.project, maxStorage: 1024 },
         });
         try {
             await expect(upload()).rejects.toMatchObject({

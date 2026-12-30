@@ -1,4 +1,4 @@
-import { getEnv } from "@/infrastructure/env";
+import { getConfig } from "@/infrastructure/config";
 import { execFile } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -198,7 +198,7 @@ export async function inspectDebPackage(input: {
     expectedRepoArch: "amd64" | "arm64";
     allowedPackageNames: string[];
 }): Promise<InspectedRepoPackage> {
-    const dpkgDeb = getEnv().DPKG_DEB_PATH;
+    const dpkgDeb = getConfig().tools.dpkgDeb;
     const { stdout: controlRaw } = await runTool(dpkgDeb, ["--field", input.filePath]);
     const fields = parseDebControlStanza(controlRaw);
 
@@ -335,8 +335,8 @@ export async function inspectRpmPackage(input: {
     trustedKeys: Array<{ fingerprint: string; publicKeyArmor: string }>;
     requirePackageSig: boolean;
 }): Promise<InspectedRepoPackage> {
-    const env = getEnv();
-    const { stdout: metaOut } = await runTool(env.RPM_PATH, [
+    const settings = getConfig();
+    const { stdout: metaOut } = await runTool(settings.tools.rpm, [
         "-qp",
         "--nosignature",
         "--nodigest",
@@ -397,7 +397,7 @@ export async function inspectRpmPackage(input: {
         );
     }
 
-    const { stdout: fileListOut } = await runTool(env.RPM_PATH, [
+    const { stdout: fileListOut } = await runTool(settings.tools.rpm, [
         "-qp",
         "--nosignature",
         "--nodigest",
@@ -434,13 +434,13 @@ export async function inspectRpmPackage(input: {
                 const key = input.trustedKeys[i]!;
                 const keyPath = join(workDir, `key-${i}.asc`);
                 await writeFile(keyPath, key.publicKeyArmor, "utf8");
-                await runTool(env.RPMKEYS_PATH, ["--dbpath", dbPath, "--import", keyPath]);
+                await runTool(settings.tools.rpmkeys, ["--dbpath", dbPath, "--import", keyPath]);
             }
 
             let checksigOut: string;
             try {
                 const res = await execFileAsync(
-                    env.RPMKEYS_PATH,
+                    settings.tools.rpmkeys,
                     [
                         "--dbpath",
                         dbPath,

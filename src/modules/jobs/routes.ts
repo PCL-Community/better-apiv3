@@ -1,12 +1,14 @@
 import { getDb } from "@/infrastructure/db";
 import { ApiError } from "@/infrastructure/http/errors";
 import type { AppEnv } from "@/infrastructure/http/middleware";
+import { enforceRate } from "@/infrastructure/http/rate-limit";
 import { errorResponses } from "@/infrastructure/http/schemas";
+import { watchAccess } from "@/modules/access/notifications";
 import { requireProjectRole } from "@/modules/projects/service";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 
-import { acquireSseSlot, subscribeJobEvents } from "./events";
+import { acquireSseSlot, isLiveSession, subscribeJobEvents } from "./events";
 import { JobParamsSchema, type JobResponse, JobSchema } from "./schemas";
 import { cancelJob, getJob, retryJob, toJobDto } from "./service";
 
@@ -98,7 +100,13 @@ export function createJobRoutes() {
         const session = c.get("session");
         const { orgId, projectId, jobId } = c.req.valid("param");
         await requireProjectRole(session.user.id, orgId, projectId, "editor");
-        const job = await cancelJob({ projectId, jobId });
+        const job = await cancelJob({
+            projectId,
+            jobId,
+            organizationId: orgId,
+            userId: session.user.id,
+            requestId: c.get("requestId"),
+        });
         return c.json(job, 202);
     });
 
@@ -106,12 +114,19 @@ export function createJobRoutes() {
         const session = c.get("session");
         const { orgId, projectId, jobId } = c.req.valid("param");
         await requireProjectRole(session.user.id, orgId, projectId, "editor");
-        const job = await retryJob({ projectId, jobId });
+        const job = await retryJob({
+            projectId,
+            jobId,
+            organizationId: orgId,
+            userId: session.user.id,
+            requestId: c.get("requestId"),
+        });
         return c.json(job, 202);
     });
 
     app.openapi(eventsRoute, async (c) => {
         const session = c.get("session");
+        await enforceRate("sse_connect", session.user.id, 60);
         const { orgId, projectId, jobId } = c.req.valid("param");
         await requireProjectRole(session.user.id, orgId, projectId, "viewer");
         const db = getDb();
@@ -140,9 +155,28 @@ export function createJobRoutes() {
                 };
 
                 const unsubscribe = subscribeJobEvents(jobId, triggerWake);
-                stream.onAbort(() => {
+                let recheck = false;
+                const unwatch = watchAccess(session.user.id, orgId, () => {
+                    recheck = true;
                     triggerWake();
                 });
+                const abort = () => stream.abort();
+                c.req.raw.signal.addEventListener("abort", abort, { once: true });
+                stream.onAbort(() => {
+                    releaseSlot();
+                    triggerWake();
+                });
+                if (c.req.raw.signal.aborted) {
+                    abort();
+                }
+                const write = async (send: Promise<unknown>) => {
+                    const timer = setTimeout(abort, 15_000);
+                    try {
+                        await send;
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                };
 
                 const waitForNextSignal = (timeoutMs: number) => {
                     if (hasPendingWake || stream.aborted) {
@@ -161,36 +195,90 @@ export function createJobRoutes() {
                     });
                 };
 
+                const revoked = () =>
+                    write(
+                        stream.writeSSE({
+                            event: "revoked",
+                            data: JSON.stringify({ code: "ACCESS_REVOKED" }),
+                        }),
+                    );
                 try {
                     let lastRevision = 0;
                     let lastHeartbeat = Date.now();
                     while (!stream.aborted) {
                         const job = await getJob(db, projectId, jobId);
+                        if (
+                            recheck
+                            || !job
+                            || job.revision !== lastRevision
+                            || Date.now() - lastHeartbeat >= 15_000
+                        ) {
+                            recheck = false;
+                            try {
+                                if (!(await isLiveSession(session.user.id, session.session.id))) {
+                                    await revoked();
+                                    return;
+                                }
+                                await requireProjectRole(
+                                    session.user.id,
+                                    orgId,
+                                    projectId,
+                                    "viewer",
+                                );
+                            } catch (error) {
+                                if (error instanceof ApiError) {
+                                    if (error.status < 500) {
+                                        await revoked();
+                                    }
+                                    return;
+                                }
+                                throw error;
+                            }
+                            if (recheck || stream.aborted) {
+                                continue;
+                            }
+                        }
                         if (!job) {
-                            await stream.writeSSE({
-                                event: "error",
-                                data: JSON.stringify({ code: "JOB_NOT_FOUND" }),
-                            });
+                            await write(
+                                stream.writeSSE({
+                                    event: "error",
+                                    data: JSON.stringify({ code: "JOB_NOT_FOUND" }),
+                                }),
+                            );
                             return;
                         }
                         if (job.revision !== lastRevision) {
                             lastRevision = job.revision;
-                            await stream.writeSSE({
-                                event: "snapshot",
-                                id: String(job.revision),
-                                data: JSON.stringify(toJobDto(job) satisfies JobResponse),
-                            });
+                            const data = JSON.stringify(toJobDto(job) satisfies JobResponse);
+                            if (Buffer.byteLength(data) > 256 * 1024) {
+                                await write(
+                                    stream.writeSSE({
+                                        event: "error",
+                                        data: JSON.stringify({ code: "SNAPSHOT_TOO_LARGE" }),
+                                    }),
+                                );
+                                return;
+                            }
+                            await write(
+                                stream.writeSSE({
+                                    event: "snapshot",
+                                    id: String(job.revision),
+                                    data,
+                                }),
+                            );
                         }
                         if (["succeeded", "failed", "cancelled"].includes(job.state)) {
                             return;
                         }
                         if (Date.now() - lastHeartbeat >= 15_000) {
                             lastHeartbeat = Date.now();
-                            await stream.write(": ping\n\n");
+                            await write(stream.write(": ping\n\n"));
                         }
                         await waitForNextSignal(5_000);
                     }
                 } finally {
+                    c.req.raw.signal.removeEventListener("abort", abort);
+                    unwatch();
                     unsubscribe();
                     releaseSlot();
                 }

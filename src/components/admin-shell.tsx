@@ -1,6 +1,7 @@
 "use client";
 
 import { FlashProvider } from "@/components/admin/flash";
+import { ConfirmAction } from "@/components/admin/confirm-action";
 import { FishLogo } from "@/components/fish-logo";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { OrgNav } from "@/components/org-nav";
@@ -45,6 +46,7 @@ export function AdminShell({
 
     return (
         <FlashProvider>
+            <ConfirmAction />
             <header className="admin-topbar">
                 <div className="admin-topbar-context">
                     <Link

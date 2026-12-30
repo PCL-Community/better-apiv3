@@ -5,6 +5,7 @@ import type { SignatureScheme, SigningKeyUsage } from "@/infrastructure/db/schem
 import { ApiError } from "@/infrastructure/http/errors";
 import { parseSigningPublicKey } from "@/infrastructure/signing/manifest";
 import { inspectOpenPgpPublicKey } from "@/infrastructure/signing/openpgp";
+import { bumpOrganizationPolicy, requireLockedOrganizationRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -166,6 +167,8 @@ export async function createSigningKey(
 
     try {
         const created = await db.transaction(async (tx) => {
+            await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
+            await bumpOrganizationPolicy(tx, organizationId);
             const [row] = await tx
                 .insert(signingKeys)
                 .values({
@@ -215,6 +218,8 @@ export async function updateSigningKey(
     const db = getDb();
     await requireProjectRole(userId, organizationId, projectId, "owner", db);
     const updated = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "owner", "update");
+        await bumpOrganizationPolicy(tx, organizationId);
         if (!usage || usage === "rpm_package") {
             await tx
                 .select({ id: signingKeys.id })

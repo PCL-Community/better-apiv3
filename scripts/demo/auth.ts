@@ -1,6 +1,6 @@
+import { getEnv } from "@/infrastructure/config";
 import { getDb } from "@/infrastructure/db";
 import * as schema from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { testUtils } from "better-auth/plugins";

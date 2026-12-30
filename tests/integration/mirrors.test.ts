@@ -1,5 +1,13 @@
+import * as runtime from "@/infrastructure/config";
 import { getDb } from "@/infrastructure/db";
-import { automationPlans, jobs, objectMirrorStates, releases } from "@/infrastructure/db/schema";
+import {
+    artifacts,
+    automationPlans,
+    jobs,
+    objectMirrorStates,
+    organizationMembers,
+    releases,
+} from "@/infrastructure/db/schema";
 import {
     activateDistribution,
     prepareMirrorsForIndex,
@@ -14,6 +22,7 @@ import {
     retryJob,
 } from "@/modules/jobs/service";
 import { updateStorageMirror } from "@/modules/mirrors/service";
+import { resyncArtifactMirror } from "@/modules/releases/service";
 import {
     enqueueMirrorSync,
     retryDueMirrorStates,
@@ -104,6 +113,98 @@ describe("storage mirrors API", () => {
         expect(rows.map((row) => row.payload.mirrorId).sort()).toEqual(
             [first.id, second.id].sort(),
         );
+    });
+
+    it("rolls back mirror reservations when the project exceeds its pending byte allowance", async () => {
+        const project = await createProject({ organizationId: ORG_ID, slug: "bytes" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        await addMirror({ ...scope, name: "first" });
+        await addMirror({ ...scope, name: "second" });
+        const config = runtime.getConfig();
+        const limits = vi.spyOn(runtime, "getConfig").mockReturnValue({
+            ...config,
+            project: { ...config.project, maxPendingJobSize: 7 },
+        });
+        try {
+            await expect(
+                enqueueMirrorSync(getDb(), {
+                    ...scope,
+                    objectKey: "example.bin",
+                    objectSize: 4,
+                    objectSha256: sha256("data"),
+                }),
+            ).rejects.toMatchObject({ status: 429 });
+            expect(await getDb().select().from(jobs)).toHaveLength(0);
+            expect(await getDb().select().from(objectMirrorStates)).toHaveLength(0);
+        } finally {
+            limits.mockRestore();
+        }
+    });
+
+    it("stops a queued manual transfer when the editor no longer has access", async () => {
+        const project = await createProject({ organizationId: ORG_ID, slug: "manual" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const mirror = await addMirror({ ...scope, name: "manual" });
+        await enqueueMirrorSync(getDb(), {
+            ...scope,
+            objectKey: "example.bin",
+            objectSize: 4,
+            objectSha256: sha256("data"),
+            createdBy: EDITOR,
+        });
+        await getDb()
+            .update(organizationMembers)
+            .set({ disabledAt: new Date() })
+            .where(eq(organizationMembers.userId, EDITOR));
+        await expect(transfer("example.bin", mirror.id)).rejects.toThrow("MIRROR_APPROVAL_REVOKED");
+    });
+
+    it("coalesces simultaneous resync clicks without replacing an active lease", async () => {
+        const db = getDb();
+        const project = await createProject({ organizationId: ORG_ID, slug: "resync" });
+        const scope = { organizationId: ORG_ID, projectId: project.id };
+        const mirror = await addMirror({ ...scope, name: "resync" });
+        const target = await addTarget({
+            ...scope,
+            platform: "windows",
+            arch: "x64",
+            packageFormat: "portable",
+        });
+        const releaseId = randomUUID();
+        const artifactId = randomUUID();
+        await db
+            .insert(releases)
+            .values({ ...scope, id: releaseId, version: "1.2.3", versionCode: 123 });
+        await db.insert(artifacts).values({
+            ...scope,
+            id: artifactId,
+            releaseId,
+            targetId: target.id,
+            format: "single_file",
+            fileName: "example.exe",
+            objectKey: "example.exe",
+            size: 4,
+            sha256: sha256("data"),
+        });
+        const submit = () =>
+            resyncArtifactMirror(
+                EDITOR,
+                ORG_ID,
+                project.id,
+                releaseId,
+                artifactId,
+                mirror.id,
+                null,
+            );
+        const [first, second] = await Promise.all([submit(), submit()]);
+        expect(first.id).toBe(second.id);
+        const lease = { jobId: first.id, generation: 1, workerId: "test" };
+        await claimJob(lease);
+        expect(await submit()).toMatchObject({ id: first.id, state: "running" });
+        expect(await db.select().from(objectMirrorStates)).toMatchObject([
+            { generation: 1, jobId: first.id },
+        ]);
+        expect(await db.select().from(jobs)).toHaveLength(1);
     });
 
     it("cancels queued transfers on disable and schedules a fresh check on enable", async () => {

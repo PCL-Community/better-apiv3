@@ -1,3 +1,4 @@
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import {
     getNamespaceVersion,
     getOrLoadCached,
@@ -226,7 +227,9 @@ export async function createProjectAnnouncement(
     const endsAt = parseDate(input.endsAt) ?? null;
     validateTimeWindow(startsAt, endsAt);
 
+    await requireProjectRole(userId, organizationId, projectId, "editor");
     const created = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         await requireProjectRole(userId, organizationId, projectId, "editor", tx, "share");
         await assertKnownChannels(tx, projectId, input.scopeChannels);
         const [announcement] = await tx
@@ -288,7 +291,9 @@ async function saveAnnouncement(
     input: Omit<UpdateAnnouncementInput, "rowVersion"> & { rowVersion?: number },
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
+    await requireProjectRole(userId, organizationId, projectId, "editor");
     const detail = await getDb().transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const { project, current } = await lockAnnouncement(
             tx,
             userId,
@@ -441,7 +446,9 @@ export async function publishProjectAnnouncement(
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
     const db = getDb();
+    await requireProjectRole(userId, organizationId, projectId, "maintainer");
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const { project, current } = await lockAnnouncement(
             tx,
             userId,
@@ -518,6 +525,7 @@ export async function archiveProjectAnnouncement(
     assertRowVersion(current.announcement.rowVersion, rowVersion);
 
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const [updated] = await tx
             .update(announcements)
             .set({
@@ -569,6 +577,7 @@ export async function deleteProjectAnnouncement(
     await requireProjectRole(userId, organizationId, projectId, "editor", db);
 
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const [deleted] = await tx
             .delete(announcements)
             .where(
@@ -642,7 +651,9 @@ export async function copyDefaultAnnouncementTranslation(
     requestId: string | null,
 ): Promise<AnnouncementDetailDto> {
     const db = getDb();
+    await requireProjectRole(userId, organizationId, projectId, "editor");
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const { project, current } = await lockAnnouncement(
             tx,
             userId,
@@ -752,7 +763,9 @@ export async function deleteAnnouncementTranslation(
     rowVersion?: number,
 ): Promise<void> {
     const db = getDb();
+    await requireProjectRole(userId, organizationId, projectId, "editor");
     await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "editor");
         const { project, current } = await lockAnnouncement(
             tx,
             userId,

@@ -1,9 +1,10 @@
 import { getDb } from "@/infrastructure/db";
 import * as schema from "@/infrastructure/db/schema";
-import { getEnv } from "@/infrastructure/env";
+import { getEnv } from "@/infrastructure/config";
 import { getLogger } from "@/infrastructure/http/logger";
 import { SESSION_COOKIE_PREFIX } from "@/lib/browser-settings";
-import { recordAuditSafe } from "@/modules/audit/service";
+import { getMetrics } from "@/infrastructure/metrics";
+import { type AuditInput, recordAuditSafe } from "@/modules/audit/service";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
@@ -14,6 +15,23 @@ import { GitHubApiError } from "./github";
 
 function requestIdFromContext(ctx: { headers?: Headers } | null): string | null {
     return ctx?.headers?.get("x-request-id") ?? null;
+}
+
+const denied = new Map<string, number>();
+
+async function recordDenial(db: ReturnType<typeof getDb>, event: AuditInput) {
+    getMetrics().authDecisionsTotal.inc({ outcome: "denied" });
+    const key = JSON.stringify([event.actorUserId, event.metadata?.reason]);
+    const now = Date.now();
+    if ((denied.get(key) ?? 0) > now) {
+        return;
+    }
+    denied.delete(key);
+    if (denied.size >= 2048) {
+        denied.delete(denied.keys().next().value!);
+    }
+    denied.set(key, now + 60000);
+    await recordAuditSafe(db, event);
 }
 
 function createAuth() {
@@ -55,6 +73,7 @@ function createAuth() {
         },
         advanced: {
             cookiePrefix: SESSION_COOKIE_PREFIX,
+            ipAddress: { ipAddressHeaders: ["x-apiv3-client-ip"] },
             useSecureCookies: env.NODE_ENV === "production",
             defaultCookieAttributes: {
                 httpOnly: true,
@@ -86,7 +105,7 @@ function createAuth() {
                         const requestId = requestIdFromContext(ctx);
 
                         if (!githubAccount?.accessToken) {
-                            await recordAuditSafe(db, {
+                            await recordDenial(db, {
                                 actorUserId: session.userId,
                                 action: "auth.login_denied",
                                 targetType: "session",
@@ -111,7 +130,7 @@ function createAuth() {
                             });
 
                             if (!result.allowed) {
-                                await recordAuditSafe(db, {
+                                await recordDenial(db, {
                                     actorUserId: session.userId,
                                     action: "auth.login_denied",
                                     targetType: "session",
@@ -133,7 +152,7 @@ function createAuth() {
                             }
 
                             if (error instanceof GitHubApiError) {
-                                await recordAuditSafe(db, {
+                                await recordDenial(db, {
                                     actorUserId: session.userId,
                                     action: "auth.login_denied",
                                     targetType: "session",
@@ -160,6 +179,7 @@ function createAuth() {
                         }
                     },
                     after: async (session, ctx) => {
+                        getMetrics().authDecisionsTotal.inc({ outcome: "success" });
                         await recordAuditSafe(db, {
                             actorUserId: session.userId,
                             action: "auth.login_succeeded",
@@ -174,11 +194,13 @@ function createAuth() {
     });
 }
 
-let authInstance: ReturnType<typeof createAuth> | undefined;
-
+const instances = new WeakMap<ReturnType<typeof getDb>, ReturnType<typeof createAuth>>();
 export function getAuth(): ReturnType<typeof createAuth> {
-    if (!authInstance) {
-        authInstance = createAuth();
+    const db = getDb();
+    let auth = instances.get(db);
+    if (!auth) {
+        auth = createAuth();
+        instances.set(db, auth);
     }
-    return authInstance;
+    return auth;
 }

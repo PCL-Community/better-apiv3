@@ -1,9 +1,28 @@
 # Production reference deployment stack for better-apiv3.
-# Copy to compose.prod.yaml and supply secrets via your secret manager or .env.prod.
+# Copy config.example.yaml to config.yaml alongside compose.prod.yaml.
+# Use --env-file stack.env for Compose variables and .env.prod for application credentials.
+# Set APIV3_REPO to the source directory when deploying outside the checkout.
 services:
+    setup:
+        profiles: [setup]
+        build:
+            context: ${APIV3_REPO:-.}
+            dockerfile: Dockerfile
+            target: setup
+        user: bun
+        volumes:
+            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
+        env_file:
+            - .env.prod
+        environment:
+            NODE_ENV: production
+            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
+            S3_CONDITIONAL_WRITE: "true"
+        command: ["bun", "run", "config:check"]
+
     web:
         build:
-            context: .
+            context: ${APIV3_REPO:-.}
             dockerfile: Dockerfile
         image: better-apiv3-web:latest
         restart: unless-stopped
@@ -12,6 +31,7 @@ services:
             - /tmp:size=64m,noexec,nosuid,nodev
         volumes:
             - webscratch:/var/tmp/apiv3
+            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
             - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
         security_opt:
             - no-new-privileges:true
@@ -23,13 +43,10 @@ services:
             - .env.prod
         environment:
             NODE_ENV: production
+            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
             TMPDIR: /var/tmp/apiv3
-            AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
             PORT: "3000"
             HOSTNAME: "0.0.0.0"
-            DB_POOL_MAX: "20"
-            DB_STATEMENT_TIMEOUT_MS: "15000"
-            RATE_LIMIT_ENABLED: "true"
             S3_CONDITIONAL_WRITE: "true"
         depends_on:
             postgres:
@@ -58,7 +75,7 @@ services:
 
     worker:
         build:
-            context: .
+            context: ${APIV3_REPO:-.}
             dockerfile: Dockerfile.worker
         image: better-apiv3-worker:latest
         restart: unless-stopped
@@ -67,6 +84,7 @@ services:
             - /tmp:size=64m,noexec,nosuid,nodev
         volumes:
             - workerscratch:/var/tmp/apiv3
+            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
             - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
             - ${APIV3_RELEASE_DIR:?Set APIV3_RELEASE_DIR}:/run/credentials/release:ro,Z
         security_opt:
@@ -79,11 +97,8 @@ services:
             - .env.prod
         environment:
             NODE_ENV: production
+            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
             TMPDIR: /var/tmp/apiv3
-            AUTOMATION_GITHUB_APPS_FILE: /run/credentials/build/apps.json
-            DB_POOL_MAX: "10"
-            DB_STATEMENT_TIMEOUT_MS: "30000"
-            WORKER_METRICS_PORT: "9101"
             S3_CONDITIONAL_WRITE: "true"
         depends_on:
             postgres:
@@ -140,7 +155,7 @@ services:
             [
                 "sh",
                 "-c",
-                "printf 'requirepass %s\\n' \"$REDIS_PASSWORD\" | redis-server - --appendonly yes
+                "printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" | redis-server - --appendonly yes
                 --maxmemory 512mb --maxmemory-policy noeviction",
             ]
         volumes:

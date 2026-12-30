@@ -1,3 +1,4 @@
+import { requireLockedOrganizationRole } from "@/modules/access/service";
 import { invalidateChannelRepoCache } from "@/infrastructure/cache/public-cache";
 import { getDb } from "@/infrastructure/db";
 import {
@@ -265,6 +266,7 @@ export async function upsertRepoConfig(
     const dedupedNames = Array.from(new Set(input.allowedPackageNames));
     const now = new Date();
     const row = await db.transaction(async (tx) => {
+        await requireLockedOrganizationRole(tx, userId, organizationId, "maintainer");
         const [saved] = await tx
             .insert(projectRepoConfigs)
             .values({

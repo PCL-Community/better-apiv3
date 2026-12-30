@@ -61,8 +61,8 @@ bun run demo
 ```
 
 Open the [project overview](http://127.0.0.1:3468/preview) once the URL appears in the terminal. The
-first run builds a separate Next.js image and seeds the demo. No GitHub login, local database or
-`.env.local` configuration is needed. Podman downloads missing base images on the first run.
+first run builds a separate Next.js image and seeds the demo. No GitHub login, local database,
+`.env.local` or `config.yaml` is needed. Podman downloads missing base images on the first run.
 
 - [Repository setup guide](http://127.0.0.1:3468/preview?guide=1)
 - [Simulated GitHub installation](http://127.0.0.1:3468/preview?github=1)
@@ -80,19 +80,68 @@ The Podman volumes `better-apiv3-demo-postgres` and `better-apiv3-demo-assets` p
 sample files across restarts. Keep the corresponding Podman secrets `better-apiv3-demo-password` and
 `better-apiv3-demo-mirror` with the volumes.
 
-Only the web gateway listens on the host, at `127.0.0.1:3468`. The app, PostgreSQL and Redis share
-an isolated network namespace without external networking. GitHub responses are simulated. Package
-downloads show a notice. The release worker stays off. The API reference pages load Scalar from
-jsDelivr in the browser. Anyone with access to the loopback port can open the sample owner account,
-so use fictitious data and keep the port local.
+The demo image uses its own [settings](scripts/demo/config.yaml). Only the web gateway listens on
+the host, at `127.0.0.1:3468`. The app, PostgreSQL and Redis share an isolated network namespace
+without external networking. GitHub responses are simulated. Package downloads show a notice. The
+release worker stays off. The API reference pages load Scalar from jsDelivr in the browser. Anyone
+with access to the loopback port can open the sample owner account, so use fictitious data and keep
+the port local.
+
+### Configure the application
+
+Keep connection details, credentials and deployment paths in the [environment](.env.example).
+`APP_ORIGIN` is the public browser origin. `BETTER_AUTH_URL` defaults to that origin. Worker
+requires `REDIS_URL`.
+
+Web, Worker and the administration tools read operational settings from `config.yaml` in their
+working directory. Without that file, they use built-in defaults. To use a different file, set
+`APIV3_CONFIG_FILE` in the service environment. An explicitly selected file must exist.
+
+Use the [annotated example](config.example.yaml) as a reference. It includes separate production
+database budgets for Web and Worker. A local file can contain just the settings you want to change.
+For example, to cap individual uploads at 1 GiB and allow up to 20 minutes per transfer, save the
+following as `config.yaml`.
+
+```yaml
+upload:
+    maxFileSize: 1GiB
+    timeout: 20m
+```
+
+Use whole numbers with units for sizes (`B`, `KiB`, `MiB`, `GiB`, `TiB`) and durations (`ms`, `s`,
+`m`, `h`, `d`). A duration must fit the precision of its setting. For example, `worker.jobLease`
+takes whole seconds. Configure these settings only in YAML. Remove any corresponding tuning
+variables from existing environments and move their values into the file.
+
+Unknown keys, duplicate keys and invalid units fail validation. Write nested settings directly,
+without YAML aliases. After installing dependencies, validate the configuration from the repository
+root. The checks run locally without starting the services or connecting to the database.
+
+```bash
+# Check a YAML file without supplying credentials. The file must exist.
+bun run config:check --file-only --config config.example.yaml
+
+# Check the application environment and YAML for both processes.
+bun run config:check
+
+# Check a single service using an explicit path.
+bun run config:check --service worker --config ./config.yaml
+```
+
+The `--service` option accepts `web` or `worker`. The `--config` option selects a file for the check
+only. Restart affected processes after changing their settings.
 
 ### Run the full stack with Compose
 
 Copy `.env.example` to `.env.local` if you don't already have one. Set `BETTER_AUTH_SECRET`,
 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `BOOTSTRAP_OWNER_GITHUB_ID`. Configure
-`MIRROR_CREDENTIAL_KEY` for mirrors and `S3_PUBLIC_BASE_URL` for public downloads.
+`MIRROR_CREDENTIAL_KEY` for mirrors and `S3_PUBLIC_BASE_URL` for public downloads. The `app` profile
+mounts `./config.yaml` read-only at `/etc/apiv3/config.yaml` in Setup, Web and Worker. Create it
+beside `compose.yaml` before starting the stack and keep `worker.metricsPort` at 9101 for the
+container health check.
 
 ```bash
+test -f config.yaml || cp config.example.yaml config.yaml
 docker compose --profile app up -d --build
 curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://localhost:3000/v3/ready
 ```
@@ -113,6 +162,9 @@ Run `docker compose --profile app down` to stop the stack and keep the data volu
 
 ### Run Web and Worker on the host
 
+Starting only the infrastructure services requires no YAML file. Host processes can use the built-in
+defaults or an optional local `config.yaml`.
+
 ```bash
 # 1. Start local PostgreSQL, Redis, and SeaweedFS
 bun run infra:up
@@ -122,8 +174,9 @@ cp .env.example .env.local
 # Populate BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
 # BOOTSTRAP_OWNER_GITHUB_ID, MIRROR_CREDENTIAL_KEY, and S3_PUBLIC_BASE_URL
 
-# 3. Install dependencies, apply database migrations, and initialize the S3 bucket
+# 3. Install dependencies, validate settings, and initialize the database and S3 bucket
 bun install
+bun run config:check
 bun run db:migrate
 bun run storage:init
 
@@ -156,6 +209,10 @@ Production container definitions and operational assets are included in the repo
 - **Database hardening**: `infra/postgres/prod-roles.sql` (least-privilege `apiv3_app` runtime role
   separated from `apiv3_migrator`)
 - **Observability**: `infra/observability/` (Prometheus scrape/alert rules and Grafana dashboards)
+
+For the production Compose template, copy `config.example.yaml` to `config.yaml` alongside the
+Compose file. Review the settings and follow the [deployment runbook](docs/runbooks/deployment.md)
+before starting either service.
 
 The production web server uses one Node.js process and one port. Run `bun run build` then
 `bun run start` to use the same entry point as the web image. Hono handles canonical `GET` and
@@ -201,10 +258,14 @@ standalone Sparkle feeds use the [distribution signer](docs/runbooks/distributio
 
 ## Security & Access Control
 
+See [Account security](docs/runbooks/account-security.md) for device sessions, passkey enrollment
+and recovery. See [Service capacity](docs/runbooks/service-capacity.md) for trusted client
+addresses, overload handling, database reservations and rollout checks.
+
 - **Authentication**: GitHub OAuth with PKCE S256; implicit email-based account linking is disabled.
-- **Sign-in Eligibility**: Enforced in Better Auth `databaseHooks.session.create.before` against
-  `BOOTSTRAP_OWNER_GITHUB_ID`, `LOGIN_ALLOWED_GITHUB_IDS`, and organization `access_rules`
-  (combinator configurable via `LOGIN_RULE_COMBINATOR=any|all`).
+- **Sign-in Eligibility**: Better Auth checks `BOOTSTRAP_OWNER_GITHUB_ID`,
+  `security.login.allowedGitHubIds` and organization access rules before creating a session. Set
+  `security.login.ruleCombinator` in YAML to `any` or `all` to control rule matching.
 - **Role Resolution**: Effective role is the highest privilege across explicit
   `organization_members` assignments and dynamic `organization_role_grants` synced from GitHub
   rules.
@@ -223,6 +284,7 @@ standalone Sparkle feeds use the [distribution signer](docs/runbooks/distributio
 | `bun run build` / `start`                        | Build and run the production web server                   |
 | `bun run worker`                                 | Start the BullMQ background worker in development         |
 | `bun run worker:build` / `worker:start`          | Bundle and run the production worker                      |
+| `bun run config:check`                           | Validate YAML and the Web and Worker environments         |
 | `bun run typecheck`                              | Run TypeScript type checking (`tsc --noEmit`)             |
 | `bun run lint`                                   | Run ESLint across the repository                          |
 | `bun run test`                                   | Run Vitest unit and integration tests                     |
@@ -238,6 +300,12 @@ standalone Sparkle feeds use the [distribution signer](docs/runbooks/distributio
 | `bun run infra:up` / `infra:down` / `infra:logs` | Manage local Podman infrastructure services               |
 
 ## Testing
+
+Set `TEST_DATABASE_URL` to an isolated database whose name contains a separate `test` segment. Both
+suites reset this database. Vitest uses [its own YAML](tests/fixtures/vitest.yaml) with rate
+limiting disabled and local tool fixtures. Playwright starts Web and Worker using
+[the E2E settings](tests/fixtures/e2e.yaml). Both suites select their fixture explicitly, so edits
+to a local `config.yaml` do not change the test limits.
 
 ```bash
 # Unit and integration tests (resets TEST_DATABASE_URL and applies migrations)
@@ -257,7 +325,7 @@ S3-backed publishing and release artifact tests additionally require Redis, Seaw
 src/
   app/                      Next.js App Router pages and thin route handlers
   components/               GitHub Primer admin shell, navigation, dialogs, and shared UI
-  infrastructure/           Environment, DB, Better Auth, HTTP, i18n, storage, and Redis adapters
+  infrastructure/           Configuration, DB, Better Auth, HTTP, i18n, storage, and Redis adapters
   modules/                  Domain modules (access, organizations, projects, announcements,
                             lobby, mirrors, releases, publishing, jobs, audit)
   server/                   Hono public/admin applications and OpenAPI composition

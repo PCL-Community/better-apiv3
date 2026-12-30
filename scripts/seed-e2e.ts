@@ -13,7 +13,7 @@ import {
     releaseDrafts,
     user,
 } from "@/infrastructure/db/schema";
-import { getTestDatabaseUrl } from "@/infrastructure/env";
+import { getTestDatabaseUrl } from "@/infrastructure/config";
 
 async function seed(db: ReturnType<typeof createDatabase>): Promise<void> {
     await db

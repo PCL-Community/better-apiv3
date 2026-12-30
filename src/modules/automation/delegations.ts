@@ -10,6 +10,7 @@ import {
     sparklePublications,
 } from "@/infrastructure/db/schema";
 import { ApiError } from "@/infrastructure/http/errors";
+import { bumpOrganizationPolicy, requireLockedProjectRole } from "@/modules/access/service";
 import { recordAudit } from "@/modules/audit/service";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
@@ -179,6 +180,8 @@ export async function registerDelegation(
     const canonical = JSON.stringify(bundle);
     const hash = sha256(canonical);
     return getDb().transaction(async (tx) => {
+        const access = await requireLockedProjectRole(tx, userId, projectId, "owner", "update");
+        await bumpOrganizationPolicy(tx, access.organizationId);
         const [project] = await tx
             .select()
             .from(projects)

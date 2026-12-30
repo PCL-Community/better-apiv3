@@ -1,3 +1,5 @@
+import { getOrLoadCached } from "@/infrastructure/cache/public-cache";
+import { cacheMaxAgeUntil } from "@/infrastructure/http/cache";
 import { getDb } from "@/infrastructure/db";
 import {
     automationChannels,
@@ -12,9 +14,12 @@ import {
 import { ApiError, problemResponse } from "@/infrastructure/http/errors";
 import { type AppEnv, requestContext, secureHeaders } from "@/infrastructure/http/middleware";
 import { errorResponses } from "@/infrastructure/http/schemas";
+import { requireLockedProjectRole } from "@/modules/access/service";
 import { requireProjectRole } from "@/modules/projects/service";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq, isNotNull } from "drizzle-orm";
+import { admit, requestScope } from "@/infrastructure/http/admission";
+import { enforceRate } from "@/infrastructure/http/rate-limit";
 import { bodyLimit } from "hono/body-limit";
 import { currentDelegation, registerDelegation, registration } from "./delegations";
 import { draftInput, draftMatch, saveDraft, staleDraft } from "./drafts";
@@ -53,7 +58,6 @@ const uuid = z.uuid();
 
 export function createAutomationAdminRoutes() {
     const app = new OpenAPIHono<AppEnv>();
-    app.use(`${prefix}/*`, bodyLimit({ maxSize: 512 * 1024 }));
     app.use(`${prefix}/*`, async (c, next) => {
         await requireProjectRole(
             c.get("session").user.id,
@@ -103,22 +107,31 @@ export function createAutomationAdminRoutes() {
     app.post(`${prefix}/drafts`, async (c) =>
         c.json(
             await saveDraft(
+                c.get("session").user.id,
                 uuid.parse(c.req.param("projectId")),
                 draftInput.parse(await c.req.json()),
             ),
         ),
     );
     app.delete(`${prefix}/drafts/:id`, async (c) => {
-        const rows = await getDb()
-            .delete(releaseDrafts)
-            .where(
-                draftMatch(
-                    uuid.parse(c.req.param("projectId")),
-                    uuid.parse(c.req.param("id")),
-                    z.coerce.number().int().positive().parse(c.req.query("revision")),
-                ),
-            )
-            .returning();
+        const rows = await getDb().transaction(async (tx) => {
+            await requireLockedProjectRole(
+                tx,
+                c.get("session").user.id,
+                uuid.parse(c.req.param("projectId")),
+                "maintainer",
+            );
+            return tx
+                .delete(releaseDrafts)
+                .where(
+                    draftMatch(
+                        uuid.parse(c.req.param("projectId")),
+                        uuid.parse(c.req.param("id")),
+                        z.coerce.number().int().positive().parse(c.req.query("revision")),
+                    ),
+                )
+                .returning();
+        });
         if (!rows.length) {
             throw staleDraft();
         }
@@ -195,7 +208,19 @@ export function createAutomationAdminRoutes() {
 
 export function createMachineApp() {
     const app = new OpenAPIHono<AppEnv>().basePath("/api/v3/automation");
-    app.use("*", requestContext({ surface: "admin" }));
+    app.use("*", requestContext({ surface: "machine" }));
+    app.use(
+        "*",
+        admit((path) =>
+            path.endsWith("/files")
+                ? [{ group: "upload", max: 32 }]
+                : [{ group: "machine", max: 32 }],
+        ),
+    );
+    app.use("*", async (c, next) => {
+        await enforceRate("machine_request", requestScope.getStore()?.address ?? "unknown", 2400);
+        return next();
+    });
     app.use("*", secureHeaders());
     app.use("*", async (c, next) => {
         c.header("cache-control", "no-store");
@@ -214,14 +239,16 @@ export function createMachineApp() {
     app.use("/signing/*", bodyLimit({ maxSize: 16 * 1024 }));
     app.get("/signing/:channelId/package/:id", async (c) => {
         const config = await readConfig(uuid.parse(c.req.param("channelId")));
-        signerId(config, c.req.header("authorization")!.slice(7));
+        const identity = signerId(config, c.req.header("authorization")!.slice(7));
+        await enforceRate("signing_read", config.channelId + ":" + identity, 480);
         const task = await packageSigningTask(config, uuid.parse(c.req.param("id")));
         return task ? c.json(task) : c.body(null, 204);
     });
     app.get("/signing/:channelId/delegation", async (c) => {
         const saved = await readConfig(uuid.parse(c.req.param("channelId")));
         const config = signerConfig(saved, c.req.raw.headers);
-        signerId(config, c.req.header("authorization")!.slice(7));
+        const identity = signerId(config, c.req.header("authorization")!.slice(7));
+        await enforceRate("signing_read", config.channelId + ":" + identity, 480);
         const [scope] = await getDb()
             .select()
             .from(channels)
@@ -254,7 +281,8 @@ export function createMachineApp() {
             await readConfig(uuid.parse(c.req.param("channelId"))),
             c.req.raw.headers,
         );
-        signerId(config, c.req.header("authorization")!.slice(7));
+        const identity = signerId(config, c.req.header("authorization")!.slice(7));
+        await enforceRate("signing_read", config.channelId + ":" + identity, 480);
         const receipt = await unsignedNightly(config, uuid.parse(c.req.param("id")));
         return receipt ? c.json(receipt) : c.body(null, 204);
     });
@@ -264,6 +292,7 @@ export function createMachineApp() {
             c.req.raw.headers,
         );
         const keyid = signerId(config, c.req.header("authorization")!.slice(7));
+        await enforceRate("signing_poll", config.channelId + ":" + keyid, 240);
         const task = await signingTask(config, keyid);
         return task ? c.json(task) : c.body(null, 204);
     });
@@ -308,30 +337,57 @@ const indexRoute = createRoute({
     responses,
 });
 
+function headValidity(payload: string) {
+    let expiry = NaN;
+    try {
+        const data = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+        expiry = Date.parse(data.expiresAt);
+    } catch {
+        throw ApiError.unavailable("HEAD_INVALID", "更新信息暂时不可用");
+    }
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+        throw ApiError.unavailable("HEAD_EXPIRED", "更新信息已过期，请稍后重试");
+    }
+    return new Date(expiry);
+}
+
 export function createAutomationPublicRoutes() {
     const app = new OpenAPIHono<AppEnv>();
     app.openapi(headRoute, async (c) => {
         const { org, project, channel } = c.req.valid("param");
-        const [row] = await getDb()
-            .select({
-                envelope: automationChannels.signedHead,
-                delegation: automationChannels.delegationSha,
-            })
-            .from(automationChannels)
-            .innerJoin(channels, eq(channels.id, automationChannels.channelId))
-            .innerJoin(projects, eq(projects.id, channels.projectId))
-            .innerJoin(organizations, eq(organizations.id, projects.organizationId))
-            .where(
-                and(
-                    eq(organizations.slug, org),
-                    eq(projects.slug, project),
-                    eq(channels.slug, channel),
-                ),
-            );
-        if (!row?.envelope) {
-            throw missing();
-        }
-        c.header("Cache-Control", "public, max-age=30, must-revalidate");
+        const { value: row } = await getOrLoadCached({
+            kind: "channel_head",
+            key: JSON.stringify(["head", org, project, channel]),
+            ttlSeconds: 1,
+            cacheable: false,
+            loader: async () => {
+                const [result] = await getDb()
+                    .select({
+                        envelope: automationChannels.signedHead,
+                        delegation: automationChannels.delegationSha,
+                    })
+                    .from(automationChannels)
+                    .innerJoin(channels, eq(channels.id, automationChannels.channelId))
+                    .innerJoin(projects, eq(projects.id, channels.projectId))
+                    .innerJoin(organizations, eq(organizations.id, projects.organizationId))
+                    .where(
+                        and(
+                            eq(organizations.slug, org),
+                            eq(projects.slug, project),
+                            eq(channels.slug, channel),
+                        ),
+                    );
+                if (!result?.envelope) {
+                    throw missing();
+                }
+                return { envelope: result.envelope, delegation: result.delegation };
+            },
+        });
+        const validUntil = headValidity(row.envelope.payload);
+        c.header(
+            "Cache-Control",
+            "public, max-age=" + cacheMaxAgeUntil(validUntil, new Date(), 30) + ", must-revalidate",
+        );
         if (row.delegation) {
             c.header("X-ApiV3-Delegation", row.delegation);
             c.header("ETag", `"${sha256(JSON.stringify(row.envelope) + row.delegation)}"`);
@@ -376,24 +432,33 @@ export function createAutomationPublicRoutes() {
     app.openapi(indexRoute, async (c) => {
         const { org, project, file } = c.req.valid("param");
         const hash = file.slice(0, 64);
-        const [row] = await getDb()
-            .select({ bytes: automationPlans.indexBytes })
-            .from(automationPlans)
-            .innerJoin(channels, eq(channels.id, automationPlans.channelId))
-            .innerJoin(projects, eq(projects.id, channels.projectId))
-            .innerJoin(organizations, eq(organizations.id, projects.organizationId))
-            .where(
-                and(
-                    eq(organizations.slug, org),
-                    eq(projects.slug, project),
-                    eq(automationPlans.indexSha, hash),
-                    isNotNull(automationPlans.publishedAt),
-                ),
-            );
-        if (!row?.bytes || sha256(row.bytes) !== hash) {
-            throw missing();
-        }
-        return new Response(row.bytes, {
+        const { value: bytes } = await getOrLoadCached({
+            kind: "release_index",
+            key: JSON.stringify(["index", org, project, hash]),
+            ttlSeconds: 60,
+            cacheable: false,
+            loader: async () => {
+                const [row] = await getDb()
+                    .select({ bytes: automationPlans.indexBytes })
+                    .from(automationPlans)
+                    .innerJoin(channels, eq(channels.id, automationPlans.channelId))
+                    .innerJoin(projects, eq(projects.id, channels.projectId))
+                    .innerJoin(organizations, eq(organizations.id, projects.organizationId))
+                    .where(
+                        and(
+                            eq(organizations.slug, org),
+                            eq(projects.slug, project),
+                            eq(automationPlans.indexSha, hash),
+                            isNotNull(automationPlans.publishedAt),
+                        ),
+                    );
+                if (!row?.bytes || sha256(row.bytes) !== hash) {
+                    throw missing();
+                }
+                return row.bytes;
+            },
+        });
+        return new Response(bytes, {
             headers: {
                 "Content-Type": "application/json",
                 "Cache-Control": "public, max-age=31536000, immutable",
