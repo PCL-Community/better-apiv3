@@ -7,63 +7,38 @@ an operator or GitHub Release.
 
 ## Server setup
 
-1. For a new installation or a move from the manual upload service, point the migrator at an empty
-   PostgreSQL database. For an existing automated publishing installation, back up its database
-   first. Run `bun run db:migrate` to apply the migrations. Point Web and Worker at the same
-   database and deploy them together. Set `database.worker.poolSize` to at least 2 in
-   [config.yaml](../../config.example.yaml) so that the scheduler can hold a lock while working.
-2. Give both processes access to the same S3 bucket. Configure `S3_PUBLIC_BASE_URL` as its HTTPS
-   download prefix. The signers must be able to fetch `automation/{projectId}/{sha256}/{name}`
-   without redirects. Size the web server's temporary disk, proxy request limit, timeouts,
-   `upload.maxFileSize` and `project.maxStorage` for the largest file and all retained builds. Each
-   incoming file is hashed in a private temporary directory before upload.
-3. Register a [GitHub App](https://github.com/settings/apps/new) for builds with Actions read and
-   write, Contents read-only and Metadata read-only. Set a homepage, disable webhooks and leave the
-   callback and setup URLs blank. To publish GitHub Releases, register another App with Contents
-   read and write. Restrict installation to the appropriate accounts. These Apps are independent of
-   the OAuth App used for login. Generate a private key for each App and store the PEM files outside
-   the repository, web root and images. Only the worker needs the release key. Keep release-signing
-   keys in the HSMs.
-4. Set `AUTOMATION_GITHUB_APPS_FILE` to the absolute path of the App configuration file on both the
-   web server and worker. The web server resolves commits when creating proposals. The worker checks
-   schedules, starts workflows and manages publication. Without this setting, the automation poller
-   stays off. Keep release App key files accessible only to the worker. The App credentials and
-   [distribution signer](distribution-signer.md) have separate configuration files. Keep their key
-   material out of the application YAML.
+1. Complete the [deployment](deployment.md) first. Give Web and Worker access to the same object
+   store. Size the proxy request limit, upload deadlines, temporary directory and storage quotas for
+   the largest build. For local storage, mount the same persistent object directory in both
+   containers. For S3, set the public bucket origin in `s3.public_base_url`.
+2. Register a [GitHub App](https://github.com/settings/apps/new) for builds. Grant Actions read and
+   write, Contents read-only and Metadata read-only. Disable webhooks. To publish GitHub Releases
+   create a separate App with Contents read and write. Restrict both installations to approved
+   repositories. Keep sign-in on its own OAuth App.
+3. Place the build PEM at `build-credentials/build.pem` in the deployment directory. Add
+   `APIV3_BUILD_APP_KEY_FILE=/run/credentials/build/build.pem` to `web.env` and `worker.env`. For
+   GitHub Releases place the other PEM in `release-credentials/release.pem` and set
+   `APIV3_RELEASE_APP_KEY_FILE=/run/credentials/release/release.pem` only in `worker.env`. Keep
+   files readable by the runtime identity. App keys authenticate GitHub operations. The devices
+   holding publication keys stay on separate signing hosts.
+4. Add the following settings to `config.yaml`. Replace the example address, numeric App IDs and
+   slugs. Omit the `release_app` mapping for installations without GitHub Releases.
 
-For `compose.prod.example.yaml`, set `APIV3_BUILD_DIR` and `APIV3_RELEASE_DIR` to two dedicated,
-absolute host paths in the Compose environment. Put `apps.json` and `build.pem` in the build
-directory. Only the worker mounts the release directory. Put `release.pem` there or leave it empty
-for projects without GitHub Releases. Grant the container's `node` user read access to these files.
-The mounts use SELinux labels for a shared build directory and a private release directory.
-
-The web and worker containers have separate disk volumes for `TMPDIR`. Allocate space for the sum of
-concurrent file sizes on the web volume and all packages in concurrent snapshots on the worker
-volume. Monitor available disk space. After an unclean shutdown, remove abandoned temporary files
-only while the corresponding service is stopped.
-
-Configure the Apps once per instance. Use each numeric App ID and the slug from its public
-`https://github.com/apps/<slug>` URL. Omit the entire `release` entry if the instance only
-distributes client updates. Restart the web server and worker after changing their environment.
-
-```dotenv
-AUTOMATION_GITHUB_APPS_FILE=/run/credentials/build/apps.json
+```yaml
+release:
+    public_base_url: https://updates.example.org
+    build_app:
+        id: 101
+        slug: example-build
+    release_app:
+        id: 102
+        slug: example-release
 ```
 
-```json
-{
-    "build": {
-        "appId": 101,
-        "slug": "example-build",
-        "privateKeyFile": "/run/credentials/build/build.pem"
-    },
-    "release": {
-        "appId": 102,
-        "slug": "example-release",
-        "privateKeyFile": "/run/credentials/release/release.pem"
-    }
-}
-```
+Run `apiv3ctl check web` and `apiv3ctl check worker` in the respective containers and recreate the
+affected services. Keep schedules off until all signers have the current scopes. Ensure runners can
+reach the public upload URL and the independent [package signer](distribution-signer.md). Signers
+need the private signing API on Web and read-only access to the protected repository.
 
 ## Connect a repository
 
@@ -79,14 +54,12 @@ AUTOMATION_GITHUB_APPS_FILE=/run/credentials/build/apps.json
    the protected branch. Type its exact name if it falls outside the first 100 protected branches.
 4. For GitHub Releases enable the option and install the release App on the same repository. The
    worker verifies release access before dispatching a build that publishes to GitHub.
-5. Import the configuration. The server retrieves the numeric repository ID, checks your GitHub
-   permission again and reads the descriptor and version from the same commit. If an enabled channel
-   conflicts with the new descriptor, the existing configuration stays in effect. Disable the
-   affected channel before changing the source, then review its settings before enabling it again.
-   Increase the signing policy version, sign the updated delegation, and update the repository,
-   branch and workflow pins on both signers. Scheduled builds require the new branch to contain the
-   last published commit. For an unrelated history, configure a new channel with separate keys. Only
-   stable releases from the same numeric repository can supply the nightly version baseline.
+5. Import the configuration. The server checks repository identity and the operator's GitHub
+   permission, then reads the descriptor, version and workflow files at one commit. Import creates
+   missing channels and synchronizes the direct targets. Rebinding disables channel policies. Review
+   and enable each channel again, re-export its signer scope and deploy the changed pins before
+   resuming work. A project with an active channel head keeps its numeric repository ID. Only stable
+   releases of that same repository can supply a scheduled version baseline.
 
 Only name intended dispatch targets in the descriptor. Review the permissions, workflows, scripts
 and dependencies that run on the protected branch. A workflow able to issue OIDC tokens for an
@@ -128,19 +101,19 @@ platforms:
 
 The example assumes a JSON file such as `{"version":{"base":"2.15.1","code":524}}`. Omit `followUps`
 if no post-release workflow is needed. Import registers direct update targets and reads the version
-baseline. Re-import after changes to the build layout. Create the declared channels in the same
-project. Configure each channel's build targets and destinations. For APT, RPM or Sparkle, provision
-the [distribution signer](distribution-signer.md) and enable the corresponding service before
-enabling the channel. Declare `sparkle: true` at the top level only for applications with native
-Sparkle support.
+baseline. Re-import after changes to the build layout. Keep scheduled and manual channels in the
+same project. Configure each channel's build targets and destinations. For APT, RPM or Sparkle,
+provision the [distribution signer](distribution-signer.md) and enable the corresponding service
+before enabling the channel. Declare `sparkle: true` at the top level only for applications with
+native Sparkle support.
 
-Under **Signing**, configure a separate ML-DSA-87 and RSA-4096 key pair for every channel. For each
-signer, supply the public SPKI and the SHA-256 digest of its independent API token, excluding the
-file's trailing newline.
+In each channel's signing settings, configure a separate ML-DSA-87 and RSA-4096 key pair for every
+channel. For each signer, supply the public SPKI and the SHA-256 digest of its independent API
+token, excluding the file's trailing newline.
 
-For a manual channel, generate a browser key under **Access** and register its public key in the
-channel and each signer's local configuration. Under **Build and release**, choose the GitHub
-prerelease setting and any post-release workflow inputs. For example,
+For a manual channel, generate a browser key, authorize it for the selected channels and copy the
+exported scope to each signer. Under **Build and release**, choose the GitHub prerelease setting and
+any post-release workflow inputs. For example,
 `[{"workflow":"notify.yml","inputs":{"channel":"preview"}}]` dispatches the named workflow after
 publication. Define `tag` and `apiv3_request` as required string inputs on each follow-up workflow.
 The worker supplies both values. Set the top-level `run-name` to
@@ -153,17 +126,19 @@ after changing workflow inputs. Use non-secret inputs only.
 
 For scheduled publication, open **Build and release** and enter a five-field cron expression and
 IANA time zone such as `17 3 * * *` and `Asia/Shanghai`. Configure the signers with the file and
-pointers declared above and the `nightly` suffix. Respect their minimum publication interval. The
-first nightly uses the source JSON at the protected commit. After a stable release the worker reuses
-its version and code, supplying the signed stable head and index to the signers for verification. A
-base of `1.2.3`, code `501` and commit starting with `abcdef123456` produce
-`1.2.3-nightly.abcdef123456` with code `501`. Treat the first 12 lowercase hex characters as text,
-including leading zeros. The signed index contains the full commit. The worker skips unchanged
-commits, rejects diverging history and never publishes a GitHub Release for a scheduled channel.
+pointers declared above and the `nightly` suffix. Respect their minimum publication interval. When a
+current stable baseline exists, the worker reuses its version and code and supplies its signed head
+and index to both signers. If the baseline has expired, is paused or needs a new delegation, resolve
+that condition first. Only projects without a stable baseline read the initial version and code from
+source JSON at the protected commit. A base of `1.2.3`, code `501` and commit starting with
+`abcdef123456` produce `1.2.3-nightly.abcdef123456` with code `501`. Treat the first 12 lowercase
+hex characters as text, including leading zeros. The signed index contains the full commit. The
+worker skips unchanged commits, rejects diverging history and never publishes a GitHub Release for a
+scheduled channel.
 
 Under **Signing keys**, choose **Export policies** and a suitable expiry date. Check the channel
 identifiers and key fingerprints on both offline root devices. Follow the
-[delegation procedure](../../signer/README.md#delegate-a-channel) to produce the client trust
+[delegation procedure](../../signer/README.md#offline-authorization) to produce the client trust
 bundle. Register its JSON and both independently verified root fingerprints under **Signing keys**.
 Provision the two signers and embed the initial trusted roots and delegation in the client build.
 Set matching lifetimes and renewal windows on all three hosts. Renew the delegation before expiry.
@@ -247,13 +222,11 @@ publish the corrected commit from a new draft. Retrying distribution reuses sign
 reconciles existing assets. If a preparation has expired, publish a fresh version. Check GitHub
 separately before announcing it.
 
-The client protocol changes with this rollout. Replace `GET /v3/{org}/{project}/updates/{channel}`
-with `GET /v3/{org}/{project}/channels/{channel}/head`. Verify the DSSE signatures and retrieve
-`GET /v3/{org}/{project}/indexes/{sha256}.json` in place of
-`GET /v3/{org}/{project}/manifests/{file}`. Validate the digest and length against the signed head
-before using the index. Authenticated maintainers can pause the current release from its detail
-page. A pause takes effect after signing and client refresh. Publish a corrected version with a
-higher code to resume updates.
+Check the signed `GET /v3/{org}/{project}/channels/{channel}/head` before fetching
+`GET /v3/{org}/{project}/indexes/{sha256}.json`. Verify the delegation, signatures, sequence, index
+digest and length. Maintainers can pause a current release from its detail page. A pause takes
+effect after signing and client refresh. Publish a corrected version with a higher code to resume
+updates.
 
 The hourly maintenance task keeps 30 successful scheduled builds by default, configurable per
 channel. It protects in-use objects and valid signed releases. Nightly never creates GitHub

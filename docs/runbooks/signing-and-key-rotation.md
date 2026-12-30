@@ -1,18 +1,28 @@
-# Signing and rotation
+# Rotate a channel's signing keys
 
-Use the [channel setup procedure](automated-publishing.md) and
-[signer instructions](../../signer/README.md). Each channel has an independent ML-DSA-87 key and
-RSA-4096 key. Only public SPKI values and API token digests are entered in project settings. Keep
-signing devices, offline root devices and GitHub App installations separate.
+Use the [signer instructions](../../signer/README.md) and [channel setup](automated-publishing.md)
+to prepare two independent replacement identities. A channel has one ML-DSA-87 key and one RSA-4096
+PSS key. Keep the two offline roots separate. Web and Worker receive the public keys and token
+digests.
 
-For rotation, prepare new device keys, advance the key epoch, export the public policies and
-authorize the next revision with both offline roots. Register the signed bundle and compare the two
-root fingerprints against the offline record. Keep the current generation available for pause and
-renewal until the replacement release takes effect. Verify the new delegation on both signer hosts,
-preserve their ledgers and publish a fresh release. Check that the new head, delegation digest and
-installed versions agree before retiring the old credentials. Clients verify new delegations with
-their installed roots. Replacing the roots themselves requires a separate trusted rollout.
+1. Check the remaining lifetime on the public head and delegation. Complete outstanding builds,
+   distribution work and pending signer receipts before changing policy. Leave enough time to
+   publish the new release before the current head expires.
+2. Back up both ledgers and record the last approved release, epoch and sequence. Prepare two new
+   device keys and independent service credentials. Register the public values at a higher epoch.
+   Increase the signing policy version as well.
+3. Export the project policies. Verify every channel, signing key and expiry on both offline hosts.
+   Sign the same file, combine and verify the bundle, then register it with the independently
+   recorded root fingerprints. Deploy the exported scope to the corresponding signer processes.
+4. Publish a fresh release under the new policy. A head from another policy or epoch cannot be
+   renewed using the new configuration. Confirm the public delegation digest and verify the new head
+   and index with an already installed client. Retire the old devices and credentials only after
+   reconciliation. Keep their ledgers.
 
-If a device is compromised, stop affected signers and disable new releases, revoke its service
-credentials and follow the [incident procedure](withdrawal-and-incident.md). Software repository and
-Sparkle signing use [separate credentials](distribution-signer.md).
+Clients verify delegation changes using their installed roots. A change of the roots themselves
+requires a separate trusted rollout. Coordinate
+[repository and Sparkle keys](distribution-signer.md) with the trust material installed on clients.
+
+If an identity is compromised, stop that identity and affected publications. Preserve device audit
+records, ledgers, server receipts and external release status. Reconcile before starting a
+replacement. Follow the [incident procedure](withdrawal-and-incident.md).

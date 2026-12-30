@@ -1,126 +1,173 @@
-# Deployment & Rollback Runbook
+# Deploy Web and Worker
 
-## 1. Prepare the service configuration
+Use one release of the application for the web server, worker, schema and console. The
+[production Compose example](../../compose.prod.example.yaml) runs PostgreSQL 18, Redis 8 and two
+processes from the same non-root application image. The image includes the exported Next.js console,
+Rust binaries, PostgreSQL client tools and distribution utilities. Install signing services on
+[independent hosts](../../signer/README.md).
 
-Copy the production [Compose template](../../compose.prod.example.yaml) to `compose.prod.yaml` in a
-private deployment directory. Keep these files beside it and back them up before upgrades.
+## Prepare an isolated deployment directory
 
-- `stack.env` supplies variables to Compose while it parses the template. Set `APIV3_REPO` to the
-  absolute checkout path, `APIV3_BUILD_DIR` and `APIV3_RELEASE_DIR` to separate credential
-  directories, and `POSTGRES_ADMIN_PASSWORD`, `REDIS_PASSWORD`, `S3_ACCESS_KEY_ID` and
-  `S3_SECRET_ACCESS_KEY` for the bundled services. Set `POSTGRES_ADMIN_USER`, `POSTGRES_DB` and
-  `S3_BUCKET` to match the deployment.
-- `.env.prod` supplies the application environment to Web, Worker and Setup. Use the runtime role in
-  `DATABASE_URL`. Keep database administration credentials in `stack.env` only. Use mode `0600` for
-  both environment files. Set `AUTOMATION_GITHUB_APPS_FILE=/run/credentials/build/apps.json` here
-  when enabling [automated publishing](automated-publishing.md#server-setup).
-- `config.yaml` holds operational settings. Start with the
-  [annotated example](../../config.example.yaml). All three services mount it read-only at
-  `/etc/apiv3/config.yaml`. Allow the container users to read it.
+On a Linux host with Docker Compose v2, start from the repository root. Use a new private directory
+outside the checkout. Keep a copy of the image ID and the corresponding source revision.
 
-```bash
-# Run in the deployment directory after preparing both environment files and config.yaml.
-docker compose --env-file stack.env -f compose.prod.yaml --profile setup config --quiet
-docker compose --env-file stack.env -f compose.prod.yaml --profile setup build setup
-docker compose --env-file stack.env -f compose.prod.yaml --profile setup run --rm --no-deps setup
+```sh
+umask 077
+repo="$PWD"
+mkdir -m 700 "$HOME/apiv3-stack"
+cd "$HOME/apiv3-stack"
+cp "$repo/compose.prod.example.yaml" compose.prod.yaml
+cp "$repo/infra/postgres/prod-roles.sql" .
+cp "$repo/backend/apiv3.example.yaml" config.yaml
+mkdir build-credentials release-credentials
+touch storage.env web.env worker.env
+
+{
+    printf 'APIV3_REPO=%s\n' "$repo"
+    for key in DB_ADMIN_PASSWORD DB_APP_PASSWORD DB_MIGRATOR_PASSWORD REDIS_PASSWORD; do
+        printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+    done
+} >stack.env
 ```
 
-Review the file for your deployment before running the service checks.
+Generate `stack.env` only for a new installation. Changing these entries does not rotate existing
+PostgreSQL passwords. Configure a distinct Compose project name for each environment on the host.
 
-- Set `database.web` and `database.worker` separately. Each replica has its own pool. The example
-  uses 20 connections and a 15-second statement timeout for Web, and 10 connections and a 30-second
-  timeout for Worker. Without these sections, both processes default to 20 connections and 10
-  seconds.
-- Keep `worker.metricsPort` at `9101` for the reference health check and Prometheus target. The
-  built-in default of `0` disables the Worker's HTTP listener. If you change the port, update the
-  container health check, port mapping and monitoring target together.
-- Follow the [capacity guide](service-capacity.md) for trusted peers, temporary storage, request
-  limits and queue sizes. Review [passkey enrollment](account-security.md) before enabling
-  `security.requirePasskey`.
-- Keep passwords, tokens, OAuth credentials, storage credentials and GitHub App paths in the
-  [service environment](../../.env.example). Move tuning values from older environment files and
-  service definitions to their YAML sections. Environment variables cannot override YAML settings.
+Define a helper in the deployment shell. Run the remaining commands from this directory.
 
-For a host installation, Web, Worker and the CLI look for `config.yaml` in their working directory.
-If the file is absent, they use built-in defaults. To use a shared file elsewhere, set
-`APIV3_CONFIG_FILE` to its path in each process. An explicit path must exist and be readable by that
-process. For containers, use the path inside the container.
+```sh
+apiv3_compose() {
+    docker compose --env-file stack.env -f compose.prod.yaml "$@"
+}
+```
 
-## 2. Pre-deployment checklist
+### Process settings
 
-1. Confirm CI passed (`typecheck`, `lint`, `test`, `build`, `worker:build`, `openapi:check`,
-   `openapi:compat`, `e2e`, and container builds).
-2. Verify the production environment against `.env.example` and `compose.prod.example.yaml`.
-    - Set `APP_ORIGIN` to the public HTTPS origin. `BETTER_AUTH_URL` defaults to this value.
-      Register the GitHub OAuth callback at `/api/auth/callback/github` and supply
-      `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-    - `BETTER_AUTH_SECRET` (>= 32 bytes random)
-    - `MIRROR_CREDENTIAL_KEY` (dedicated 32+ byte secret for AES-256-GCM mirror credential
-      encryption)
-    - `INTERNAL_METRICS_TOKEN` (Bearer token for `/api/internal/metrics`)
-    - `DATABASE_URL` (`apiv3_app` runtime role) and separate migrator credentials (`apiv3_migrator`)
-    - `REDIS_URL` (with auth enabled and `maxmemory-policy noeviction`)
-    - `S3_*` credentials with `S3_CONDITIONAL_WRITE=true`
-    - [GitHub App directories, storage space and signer setup](automated-publishing.md#server-setup)
-3. The Setup command above checks both services. For a host deployment, inject production variables
-   into the shell before running the check from the checkout. The host CLI does not load `.env.prod`
-   automatically. Use `--service web` or `--service worker` when the services receive different
-   credentials. `--file-only` validates only the YAML and requires an existing file.
+Edit `config.yaml` in place. For a local object volume the following is a minimal production
+configuration. Replace the hostname and GitHub numeric ID. Add the address of your immediate reverse
+proxy to `trusted_proxies` once you know the peer address seen by the container.
 
-    ```bash
-    NODE_ENV=production bun run config:check --config ./config.yaml
-    ```
+```yaml
+listen: "0.0.0.0:3400"
+metrics_listen: "0.0.0.0:9500"
+namespace: apiv3-production
+trusted_proxies: []
+object_root: /var/lib/apiv3/objects
+console:
+    origin: https://updates.example.org
+    assets: /app/console/dist
+    allowed_github_ids: [123456]
+    require_passkey: true
+```
 
-    The checker validates settings locally. Verify access to dependencies and mounted credentials
-    separately. Resolve any reported field or file errors before restarting.
+The application runs as UID and GID 10001 in the image. Grant that container identity read access to
+the mounted YAML and any configured key files, including search access on their directories. Keep
+`*.env` readable only by the operator. With rootless containers use the appropriate UID mapping.
+Apply SELinux labels only to dedicated application files. The example uses shared labels for the
+YAML and build keys and a private label for the release directory.
 
-4. On new environments, replace the password placeholders in a private copy of
-   [the database role script](../../infra/postgres/prod-roles.sql). Run it with a database
-   administrator account against the application database. The shell variables below hold the
-   administrator connection URL and the path of that copy.
+| File          | What to supply                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage.env` | Empty for local storage. For S3, replace `object_root` with `s3` in YAML and add both S3 credentials.                                         |
+| `web.env`     | `APIV3_GITHUB_ID`, `APIV3_GITHUB_SECRET`, `APIV3_SESSION_KEY`, `APIV3_MIRROR_KEY`, `APIV3_METRICS_TOKEN` and the build key path when enabled. |
+| `worker.env`  | The same `APIV3_MIRROR_KEY` and build key path. Add the separate release key path for GitHub Releases.                                        |
 
-    ```bash
-    psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$PRIVATE_ROLE_SCRIPT"
-    ```
+Use one `NAME=value` per line. Generate the session, mirror and monitoring values separately with
+`openssl rand -hex 32`. Register an OAuth App with the callback
+`https://updates.example.org/control/callback`. Configure the GitHub Apps for
+[automated publishing](automated-publishing.md) before enabling builds. Keep the signing device,
+root keys and signer credentials outside this stack. See the [variable reference](environment.md).
 
-## 3. Deploy the services
+### Network
 
-Use a fresh database when moving from the manual upload service. For upgrades of an existing
-automated publishing installation, back up the current database before applying migrations. Keep the
-previous images, configuration and restorable data until the deployment passes its smoke checks.
-Stop the old workers before starting the new ones.
+Terminate TLS at the reverse proxy and forward the complete origin to `127.0.0.1:3400`. Preserve the
+public Host and Origin, overwrite incoming forwarding headers and supply the client address as the
+final `X-Forwarded-For` entry. Use a stable DNS origin for passkeys. Restrict `/internal/signing/`
+to the signing hosts. Route the authenticated build upload endpoint
+`/api/v3/automation/plans/{id}/files` from approved runners. Allow request bodies at least as large
+as `upload.max_file_bytes` and enough time to stream them. Disable buffering for event streams.
+Preserve ETags and compressed variants. Keep administrative responses and OAuth redirects out of
+shared caches. Exclude query parameters, cookies, authorization headers and bodies from logs.
 
-1. **Run database migrations first** using the `apiv3_migrator` role:
-    ```bash
-    DATABASE_URL="$MIGRATOR_DATABASE_URL" bun run db:migrate
-    ```
-    Re-apply the role script after creating new tables to update grants and protect the audit log.
-2. **Deploy Web instances** (rolling restart, waiting for `/v3/ready?scope=deployment` to return
-   `200 OK`):
-    ```bash
-    curl -fsS https://api.example.com/v3/ready?scope=deployment
-    ```
-3. **Deploy Worker instances** (graceful shutdown via `SIGTERM`, then start new image, waiting for
-   `http://<worker>:9101/readyz` to return `200 OK`).
-4. **Post-deploy smoke checks**:
-    - `GET /v3/health` -> `200 {"status":"ok","time":"..."}`
-    - `GET /v3/ready?scope=deployment` ->
-      `200 {"status":"ready","time":"...","checks":{"postgres":"ok","redis":"ok","storage":"ok"}}`
-    - `GET /api/internal/metrics` with `Authorization: Bearer $INTERNAL_METRICS_TOKEN` -> Prometheus
-      exposition text
-    - For a published channel, fetch `GET /v3/{org}/{project}/channels/{channel}/head`. Check for a
-      `200` response, an `ETag` and both signatures. Decode the Base64 payload and fetch
-      `GET /v3/{org}/{project}/indexes/{index.sha256}.json`. Confirm the response body matches the
-      signed index digest.
+Expose port 9500 only to your monitoring agent. The Compose example publishes both ports on
+loopback. Give the application access to its databases, GitHub, DNS, the configured storage and
+mirror endpoints. See [monitoring](service-capacity.md).
 
-Configuration is read at startup. Recreate affected containers after changing the environment or
-replacing mounted configuration files. Repeat the readiness checks after each restart.
+## Create the schema
 
-## 4. Roll back
+Use a fresh database. For a recovery follow the [restore procedure](backup-and-pitr.md) before
+running any migration. A normal installation starts with the following steps.
 
-1. Stop publication and record any releases published since the switch. Check the current channel
-   sequences against the signing ledgers.
-2. Restore the previous `web` and `worker` images with their matching configuration, database and
-   object storage.
-3. Confirm `/v3/ready?scope=deployment` is healthy and monitor `PublicApiHigh5xxRate` and
-   `PublicApiHighLatency` alerts in Grafana.
+```sh
+apiv3_compose --profile maintenance config --quiet
+apiv3_compose build web
+apiv3_compose up -d --wait postgres redis
+apiv3_compose exec -T postgres psql -X -U postgres -d apiv3 < prod-roles.sql
+apiv3_compose exec postgres psql -X -U postgres -d apiv3
+```
+
+In the interactive psql session set the two role passwords to the corresponding values in
+`stack.env`. Use `DB_MIGRATOR_PASSWORD` for the first and `DB_APP_PASSWORD` for the second.
+
+```text
+\password apiv3_migrator
+\password apiv3_app
+\q
+```
+
+Run the maintenance container with the migration role. Apply grants again after creating tables. The
+application role needs the resulting table and sequence grants.
+
+```sh
+apiv3_compose run --rm ctl check
+apiv3_compose run --rm ctl migrate
+apiv3_compose run --rm ctl storage-init
+apiv3_compose exec -T postgres psql -X -U postgres -d apiv3 < prod-roles.sql
+apiv3_compose run --rm web apiv3ctl check web
+apiv3_compose run --rm worker apiv3ctl check worker
+apiv3_compose up -d --wait web
+curl -fsS 'http://127.0.0.1:3400/v3/ready?scope=deployment'
+```
+
+## Enroll the first owner
+
+Open `https://updates.example.org/admin` and complete GitHub sign-in once. Check that the numeric ID
+belongs to the intended owner. Replace the ID, organization slug and display name below. The
+bootstrap operation grants ownership and can update an existing organization with that slug.
+
+```sh
+apiv3_compose run --rm ctl bootstrap 123456 example "Example Organization"
+apiv3_compose run --rm ctl enroll 123456
+```
+
+Use a private terminal for enrollment. Enter the one-time code in **Account security**, register a
+backup passkey and refresh the console. Verify the organization and the audit record. Set up
+[access rules](account-security.md) before removing the first ID from the login list.
+
+## Start background work
+
+Keep scheduled channels disabled until the repository, destinations, approval devices, signers and
+delegation are ready. A worker can immediately claim due work.
+
+```sh
+apiv3_compose up -d worker
+apiv3_compose ps
+apiv3_compose logs --tail=30 worker
+apiv3_compose run --rm ctl reconcile
+```
+
+Check the worker heartbeat, queue age, head expiry and database metrics. With an isolated channel,
+publish a test version and verify it with a client that already has its trusted roots. Exercise
+renewal and pause. Verify a backup and isolated restore before opening production publication.
+
+## Update or roll back
+
+1. Record the current image digest. Pause new approvals and scheduled builds, let transfers finish,
+   reconcile externally accepted workflows and stop the worker. Reserve a maintenance window for Web
+   writes and take a [backup and checkpoint](backup-and-pitr.md).
+2. Stop Web, build or pull the selected image, validate configuration, run `ctl migrate` and reapply
+   `prod-roles.sql`. Restart Web with `--force-recreate`, check deployment readiness and confirm
+   existing signed heads with a client. Recreate Worker once external state is consistent.
+3. A previous image can run only if it accepts the current migration sequence and published state.
+   Otherwise keep publication stopped and repair forward. Never replace a newer published sequence
+   with an older backup. Reconcile GitHub and signer receipts before resuming.

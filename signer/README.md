@@ -1,371 +1,256 @@
-# Independent HSM signer
+# Release signing
 
-Each signer serves one channel with one hardware key. Run the ML-DSA and RSA signers under separate
-accounts with separate HSM partitions, API tokens and local databases. Keep the two root keys
-offline. The signer initiates outbound HTTPS requests and needs no inbound port.
+The Web and Worker hosts hold public keys and token digests. Each signing identity runs under a
+separate account with its own device, private credential files and local SQLite ledger. Keep both
+root keys offline. Give a signing host read access to the approved GitHub repository and HTTPS
+access to the signing API. It needs no PostgreSQL, Redis, object-store, GitHub App or OAuth secret.
 
-## Build
+## Build and install
 
-Use Linux and Node.js 26. Install stable Rust, Cargo and a system linker on the build host. Run the
-commands in this guide from the repository root.
+Build on Linux with Rust, a C toolchain, pkg-config and OpenSSL 3.5 or newer with ML-DSA enabled.
+Use the workspace lockfile from this checkout. SQLite is bundled.
 
 ```sh
-cargo build --manifest-path signer/Cargo.toml --release --locked
+cargo build --release --locked --manifest-path backend/Cargo.toml \
+    --bin apiv3-signer --bin apiv3-root --bin apiv3-package-signer
+cargo build --release --locked --manifest-path signer/Cargo.toml --bin pkcs11
 ```
 
-Deploy the Node.js modules and `signer/target/release/pkcs11` together, preserving their relative
-paths. Install the vendor's PKCS #11 library on each host. The Rust helper loads it through
-[cryptoki](https://docs.rs/cryptoki/0.12.1/cryptoki/). The module must expose `C_GetInterface` or
-`C_GetFunctionList` and support a signature length query before signing. The helper inherits only
-`PATH=/usr/bin:/bin`, so configure the vendor client at the system level. Restrict write access to
-the helper, the library and the local configuration to administrators.
+Install only the binaries for each role. Put the matching PKCS #11 library on every hardware host.
+Use absolute paths, a private ledger directory owned by the service user (0700), and 0600 or 0400
+credential files. Keep the configuration, helper, parent directories and library under
+administrative control. The helper receives only `PATH=/usr/bin:/bin` in its environment. Configure
+the vendor library accordingly.
 
-## Delegate a channel
+| Role               | Executable                  | Keys and tools                                                                                                |
+| ------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Offline delegation | `apiv3-root`                | One root per host and `pkcs11`                                                                                |
+| Channel            | `apiv3-signer`              | One delegated channel key per process, `pkcs11`, `bsdiff` and `bspatch`                                       |
+| Feed               | `apiv3-signer distribution` | One dedicated Sparkle feed key per process and `pkcs11`                                                       |
+| Repository         | `apiv3-signer distribution` | One card-backed OpenPGP metadata key, GnuPG, `gpgv`, RPM, `createrepo_c`, `dpkg`, `dpkg-deb`, `xz` and `gzip` |
+| Build-time package | `apiv3-package-signer`      | Sparkle archive key with `pkcs11` or RPM package key with GnuPG, RPM and `rpmsign`                            |
 
-Generate an ML-DSA-87 key and a 4096-bit RSA key for the offline roots, then a distinct pair for
-each channel. For each public key, encode its DER SubjectPublicKeyInfo as standard Base64 in
-`spkiBase64`. Set `keyid` to the lowercase hexadecimal SHA-256 of the same DER bytes.
+Use identical package tooling versions on the Worker and repository signers. They independently
+generate repository metadata and compare the bytes. Ensure the hardware supports unattended signing
+for scheduled releases. The PKCS #11 helper checks the token serial, object ID, key type, signing
+capability and sensitive, never-extractable key attributes. It uses ML-DSA-87, RSA-4096 PSS with
+SHA-512, MGF1 SHA-512 and a 64-byte salt, or Ed25519 for archives. Test the actual module, token and
+permissions with disposable keys on the intended host before enabling a channel.
+
+## Configure the project
+
+1. Connect the repository, approve its protected branch, workflow pins and targets, then configure
+   the release channel. Authorize a release device for manual publication. Scheduled channels use a
+   separate signed policy and an automatic version suffix.
+2. Generate distinct channel ML-DSA-87 and RSA-4096 keys. For each identity generate a random bearer
+   token locally and register only its SHA-256 digest in the console. Use a separate token for every
+   distribution or package key as well. This example prints only the digest.
+
+    ```sh
+    umask 077
+    openssl rand -hex 32 | tr -d '\n' > /run/credentials/channel.token
+    sha256sum /run/credentials/channel.token
+    ```
+
+3. Register the public keys and enable the selected distribution targets. Sparkle needs two feed
+   keys and an Ed25519 archive key. Enter the raw 32-byte archive public key as standard Base64 and
+   embed it in the app as `SUPublicEDKey`. Use distinct armored OpenPGP public keys for APT, RPM
+   metadata and RPM packages. Copy the key ID shown by the console into the corresponding signer
+   configuration. Its value for an OpenPGP key is the hash of the fingerprint string.
+4. Set up required mirrors and their HTTPS prefixes. Complete offline delegation, then enable the
+   channel to export its scope. Keep the Worker stopped during initial setup so scheduled builds
+   begin only after the signing hosts are ready.
+
+### Offline authorization
+
+Prepare `roots.json` as an array of the two public root keys. For both root and channel keys use
+standard Base64 DER SubjectPublicKeyInfo. The key ID is the lowercase SHA-256 hex digest of the DER
+bytes. Obtain the canonical RSA public key as RSA, with the signing parameters selected by the
+helper.
 
 ```json
 [
     {
-        "keyid": "<ml-keyid>",
         "algorithm": "ml-dsa-87",
-        "spkiBase64": "<ml-spki>"
+        "keyid": "<ML root digest>",
+        "spkiBase64": "<ML root SPKI>"
     },
     {
-        "keyid": "<rsa-keyid>",
         "algorithm": "rsa-4096-pss-sha512",
-        "spkiBase64": "<rsa-spki>"
+        "keyid": "<RSA root digest>",
+        "spkiBase64": "<RSA root SPKI>"
     }
 ]
 ```
 
-Save the two public root records in `roots.json`. Distribute this file independently and verify both
-fingerprints out of band. Export `policy.json` from the project administration page or prepare it in
-the following format. Replace the placeholders and include one entry per channel.
+Download `policies.json` from **Project settings → Signing keys**. On the offline machines compare
+its organization, project, channel IDs, epoch, policy version, key IDs, revision and expiry against
+your independent records. Transfer the exact same bytes to both machines. Each uses a different
+configuration like `ml-root.yaml` below.
 
-```json
-{
-    "version": 1,
-    "expiresAt": "2030-01-01T00:00:00Z",
-    "policies": [
-        {
-            "orgId": "<org-uuid>",
-            "projectId": "<project-uuid>",
-            "project": "example",
-            "channelId": "<channel-uuid>",
-            "channel": "stable",
-            "epoch": 1,
-            "policyVersion": 1,
-            "payloadType": "application/vnd.apiv3.channel-head.v1+json",
-            "keys": [
-                {
-                    "keyid": "<channel-ml-keyid>",
-                    "algorithm": "ml-dsa-87",
-                    "spkiBase64": "<channel-ml-spki>"
-                },
-                {
-                    "keyid": "<channel-rsa-keyid>",
-                    "algorithm": "rsa-4096-pss-sha512",
-                    "spkiBase64": "<channel-rsa-spki>"
-                }
-            ]
-        }
-    ]
-}
+```yaml
+key_id: "<ML root digest>"
+device:
+    helper: /usr/local/libexec/pkcs11
+    module: /opt/vendor/lib/pkcs11.so
+    serial: "0123456789"
+    object_id: "01"
+    pin_file: /run/credentials/root.pin
 ```
-
-On each offline host, create a separate `root-device.json`. Use that host's root key ID. Trim
-trailing spaces from the token serial number and encode the private object's raw `CKA_ID` as
-lowercase hexadecimal.
-
-```json
-{
-    "keyid": "<root-keyid>",
-    "device": {
-        "module": "/opt/vendor/libpkcs11.so",
-        "tokenSerial": "ROOT01",
-        "ckaIdHex": "01",
-        "pinFile": "/run/credentials/root-pin"
-    }
-}
-```
-
-Check the scope, expiry, key fingerprints and digest of the policy on both offline hosts. Each host
-signs the exact same UTF-8 bytes including whitespace. Run the first command on the ML-DSA host, the
-second on the RSA host, then merge the signatures. The merge verifies both before writing the trust
-bundle.
 
 ```sh
-node signer/root.mjs sign policy.json roots.json root-device.json > ml.sig.json
-node signer/root.mjs sign policy.json roots.json root-device.json > rsa.sig.json
-node signer/root.mjs merge policy.json roots.json ml.sig.json rsa.sig.json > delegation.json
+apiv3-root sign policies.json roots.json ml-root.yaml ml.sig.json
+apiv3-root sign policies.json roots.json rsa-root.yaml rsa.sig.json
+apiv3-root combine policies.json roots.json ml.sig.json rsa.sig.json delegation.json
+apiv3-root verify policies.json roots.json delegation.json
 ```
 
-The payload types are `application/vnd.apiv3.channel-policy.v1+json` for delegation and
-`application/vnd.apiv3.channel-head.v1+json` for channel heads. Both keys sign the same
-[DSSE pre-authentication encoding](https://github.com/dsse-lf/dsse/blob/master/protocol.md). Encoded
-messages are limited to 1 MiB for policies and 2,048 bytes for heads. The signer verifies the
-delegation against its pinned roots, then checks its channel, epoch, policy version and public key.
+The first two commands run on the respective offline hosts. The last two use public data and the two
+signatures. Output paths must be new. The tool signs the exact DSSE pre-authentication encoding of
+the policy. Reformatting the JSON changes the signed bytes. Import `delegation.json` in the console
+after independently checking both fingerprints and distribute the trust material with the client.
 
-Register the merged bundle under **Signing keys**. Compare both root fingerprints with the offline
-hosts before first registration. Each signer polls for a newer delegation matching its configured
-channel, epoch and policy. It verifies the roots and public keys locally and stores accepted
-revisions beside the ledger in `<stateFile>.delegation.<epoch>.<policyVersion>`. Back up each active
-policy's cache with the ledger. Keep the serving key pair available until the replacement release is
-active. During a policy upgrade, install the new local bundle with a higher revision and update the
-scope. The signer verifies both bundles and selects the newer revision. Equal revisions must have
-identical signed payloads.
+For an extension, sign a higher revision. Each ledger remembers the highest accepted revision and
+payload digest. The same revision must carry identical policy bytes. A new authority or device,
+workflow, mirror, delivery setting or epoch requires operator review and an updated local scope.
+Keep the old signing service and ledger available for recovery until the replacement is active.
 
-## Configure one signer
+## Run channel signers
 
-Create a separate `config.json` for each instance. This example uses a manually approved release.
-Omit the trailing slash from `base`. Each download prefix should match the server's
-`S3_PUBLIC_BASE_URL` with a trailing slash.
+Export the channel scope from **Signing keys**. Review the root fingerprints and authority,
+repository and owner IDs, branch, exact workflow hashes, release devices, schedule, public download
+origin, allowed mirrors, required mirrors and distribution keys. Check each pinned workflow against
+the reviewed commit, for example with `git show HEAD:.github/workflows/build.yml | sha256sum`.
+Transfer the reviewed JSON to each relevant host. Signers accept the JSON directly.
 
-```json
-{
-    "base": "https://updates.example.org/api/v3/automation",
-    "apiTokenFile": "/run/credentials/signing-api",
-    "githubTokenFile": "/run/credentials/github-read",
-    "rootsFile": "/etc/apiv3-signer/roots.json",
-    "delegationFile": "/etc/apiv3-signer/delegation.json",
-    "stateFile": "/var/lib/apiv3-signer-stable-ml/state.sqlite",
-    "scope": {
-        "orgId": "<org-uuid>",
-        "projectId": "<project-uuid>",
-        "project": "example",
-        "channelId": "<channel-uuid>",
-        "channel": "stable",
-        "epoch": 1,
-        "policyVersion": 1
-    },
-    "keyid": "<channel-ml-keyid>",
-    "device": {
-        "module": "/opt/vendor/libpkcs11.so",
-        "tokenSerial": "DEVICE01",
-        "ckaIdHex": "02",
-        "pinFile": "/run/credentials/channel-pin"
-    },
-    "repository": "owner/example",
-    "repositoryId": 12345,
-    "repositoryOwnerId": 6789,
-    "ref": "main",
-    "workflow": "build.yml",
-    "workflowSha256": "<workflow-file-sha256>",
-    "reusableWorkflows": [
-        {
-            "workflow": "reusable-build.yml",
-            "sha256": "<workflow-file-sha256>"
-        }
-    ],
-    "targets": [
-        {
-            "platform": "linux",
-            "arch": "x64",
-            "packageFormat": "tar-gz",
-            "format": "tar_gz"
-        }
-    ],
-    "downloadPrefixes": ["https://downloads.example.org/bucket/"],
-    "approvalKeys": ["<approver-p256-spki-base64>"],
-    "publishGithub": true,
-    "schedule": null,
-    "lifetimeHours": 168,
-    "renewHours": 72,
-    "approvalHours": 2,
-    "minIntervalHours": 6,
-    "maxFileBytes": 2147483648,
-    "pollSeconds": 15
-}
+```yaml
+base_url: https://signing-api.example.org
+scope: /etc/apiv3/stable.json
+key_id: "<channel key ID>"
+token_file: /run/credentials/channel.token
+github_token_file: /run/credentials/github-read.token
+ledger: /var/lib/apiv3-channel/receipts.sqlite
+min_interval_hours: 6
+device:
+    helper: /usr/local/libexec/pkcs11
+    module: /opt/vendor/lib/pkcs11.so
+    serial: "0123456789"
+    object_id: "02"
+    pin_file: /run/credentials/channel.pin
 ```
 
-### Credentials
-
-Use absolute paths. Place the API token, read-only GitHub token and HSM PIN in separate regular
-files owned by the service account or root, with mode `0400` or `0600`. Avoid symbolic links. Each
-file contains one value with an optional final LF. Generate a unique random API token for each
-channel and algorithm. Register its SHA-256 digest on the server. Keep credentials out of command
-lines, environment variables and logs.
-
-Give the GitHub token read access to Actions and Contents for the configured repository. Keep the
-GitHub App credentials used to dispatch builds and publish releases off the signer hosts.
-
-### Release policy
-
-For manual publication, pin the authorized P-256 public keys in `approvalKeys`. Each new manual
-release must increase `versionCode`. The browser signs the original approval bytes using ECDSA with
-SHA-256 and returns a 64-byte P1363 signature. Public keys and signatures use padded Base64. Raw
-JSON carried by the machine API uses unpadded Base64URL.
-
-For scheduled builds, replace the corresponding fields in the instance configuration with these
-settings.
-
-```json
-{
-    "schedule": {
-        "versionFile": "build/version.json",
-        "basePointer": "/version/base",
-        "codePointer": "/version/code",
-        "suffix": "nightly"
-    },
-    "approvalKeys": [],
-    "publishGithub": false
-}
-```
-
-Each signer reads the version file from GitHub at the exact approved commit. With
-`{"version":{"base":"2.15.1","code":501}}` and a commit starting with `abcdef123456`, the version is
-`2.15.1-nightly.abcdef123456` and `versionCode` stays at `501`. The hash segment uses the first 12
-lowercase hexadecimal characters of the commit SHA, preserving leading zeros even for all-digit
-hashes. Scheduled builds can reuse a version code. The full 40-character commit SHA identifies the
-build and appears in the release notes as `Commit <full SHA>`.
-
-Use a repository-relative file path of at most 256 characters. Allowed characters are ASCII letters,
-digits, `.`, `_`, `-` and `/`. Each segment must be nonempty and distinct from `.` and `..`. Both
-[JSON pointers](https://www.rfc-editor.org/rfc/rfc6901) must begin with `/` and contain at most 128
-characters. Encode a slash in a key as `~1` and a tilde as `~0`. The base must be an `x.y.z` string
-and the code a positive JSON integer up to 2147483647.
-
-Each scheduled publication requires a new commit at the tip of the protected branch. The signer
-checks that the commit descends from the last signed build and enforces a minimum interval of six
-hours by default. When migrating a scheduled channel or changing the version file, pointers or
-suffix, increase the policy version and renew the delegation before publishing.
-
-The final six fields in the example show the defaults. Set the server's head lifetime at or below
-the signer's limit of 168 hours. Match the renewal window on both ends and keep it shorter than the
-lifetime. A head must expire before or at the delegation deadline.
-
-### Build verification
-
-Pin each workflow to the SHA-256 of the original YAML bytes from a trusted commit. For example, run
-`git show HEAD:.github/workflows/build.yml | sha256sum` after verifying HEAD. Set`reusableWorkflows`
-to an empty array if the workflow calls none. The signer retrieves each pinned file at the approved
-commit through [GitHub Contents](https://docs.github.com/en/rest/repos/contents). It requires a
-successful [workflow run](https://docs.github.com/en/rest/actions/workflow-runs) triggered by
-`workflow_dispatch` on a protected branch of the same repository.
-
-For every file, the signer verifies
-[GitHub OIDC](https://docs.github.com/en/actions/reference/security/oidc) evidence using the
-[issuer's public keys](https://token.actions.githubusercontent.com/.well-known/openid-configuration).
-It checks the repository, owner, branch, commit, run, attempt, workflow and audience. An archived
-token can expire before signing. Its issuance must fall within both the build and approval windows,
-allowing 30 seconds of clock skew. The signer uses these tokens only as evidence.
-
-The signer streams each file from an allowed HTTPS prefix at
-`automation/{projectId}/{sha256}/{name}` and checks the size and digest. Files intended solely for
-GitHub use the first prefix. Redirects are rejected. Download requests carry no GitHub or signer
-credentials.
-
-For mirrored updates, add each trusted HTTPS mirror prefix to `downloadPrefixes` on both signers.
-Keep the primary download prefix first. Each mirror URL must use the same object path as the primary
-URL. A release without mirror authorization cannot include mirror URLs.
-
-When a release includes GitHub, package repositories, Sparkle or mirrors, both signers sign a
-`prepare` statement after checking the build. This statement authorizes distribution only. Once the
-snapshots are ready, the server requests a separate `publish` statement with the same approval and
-index. Each signer requires the two preparation signatures and its matching local record. The
-current release remains eligible for renewal or pause if distribution fails. Direct-only releases
-use a single `publish` statement.
-
-## Package signing and repository pins
-
-For each enabled APT or RPM source, save its configuration and register the OpenPGP keys first. Open
-the source's **Settings** page and use **Signing service configuration** under **Signing**. Verify
-the URL, allowed package names, key fingerprints and SHA-256 of the served keyring against the
-operator's records. Merge the selected channel's JSON into the `repositories` object in the
-configuration on both channel signers before initializing them. Keep APT and RPM entries separate.
-Include pin changes in your policy update when rotating keys or changing sources.
-
-The optional package server authorizes builds before the regular channel signers receive a manifest.
-Deploy one instance per project on a dedicated host. Copy
-[package-server.example.json](package-server.example.json) to a private configuration directory, add
-each permitted channel, and remove any unused signing methods. Each channel's `config` points to its
-local signer configuration with approved build workflow digests, public keys, GitHub read access and
-signing API credentials. The package service only needs public channel policy files and read access
-to the approval. Keep the channel signing devices and their PIN files inaccessible to this service
-account.
-
-- For RPM, install `rpm` and `rpmsign` in `/usr/bin` and configure a dedicated GnuPG home with the
-  signing key on your hardware token. Pin its uppercase fingerprint and the approved package name.
-  The current packaging convention uses release 1, epoch 0, a tilde for prereleases and
-  `+nightly.<run-number>.<commit-prefix>` for nightly RPM versions. Confirm that unattended signing
-  is available to the service account.
-- For Sparkle, install `unzip`, `xmllint` and the Rust PKCS#11 helper. Pin the bundle identifier and
-  the same Base64-encoded 32-byte Ed25519 public key embedded in the application. Use a separate
-  non-exportable signing key for this purpose.
-
-Run `node signer/package-server.mjs /etc/apiv3-signer/packages.json` using the dedicated account.
-Publish its loopback `POST /sign-package` route through a TLS proxy with a request size limit
-matching `maxFileBytes`, an upload timeout, and access logging that excludes request bodies and
-credentials. Set the GitHub Actions repository variable `APIV3_PACKAGE_SIGNER_URL` to that exact
-HTTPS endpoint. Allow the release job to request an OIDC token. The server checks the active plan,
-run, protected branch, workflow digests and file hash before signing. Compute release hashes and
-upload metadata only after the signed RPM or archive signature has returned.
-
-## Start and recover
-
-Synchronize each host's clock. Create a private state directory owned by the service account with
-mode `0700`. Initialize it once per new signer. Preserve the database across restarts, upgrades and
-key rotations.
+Use a canonical HTTPS origin without a trailing slash for `base_url`. Route `/internal/signing/` to
+Web on a private listener or network accessible to the signers. The GitHub read token must cover
+repository metadata, contents, commits, branches, workflow runs and release assets. Store it as a
+single line. The scheduled minimum interval defaults to six hours and accepts 1–744 hours. Choose a
+value consistent with the schedule.
 
 ```sh
-node signer/main.mjs init /etc/apiv3-signer/config.json
-node signer/main.mjs run /etc/apiv3-signer/config.json
+apiv3-signer init /etc/apiv3/channel.yaml
+apiv3-signer once /etc/apiv3/channel.yaml
+apiv3-signer run /etc/apiv3/channel.yaml
 ```
 
-The signer polls `GET /signing/{channelId}/next` and submits signatures to
-`POST /signing/{channelId}/{id}` under `base`. Preserve the Bearer token and `X-Signing-Key-Id`
-headers through any proxy and omit `Origin`. Device errors stop the process. Check the PIN, device
-health and permissions before restarting to avoid locking the token.
+Initialize each ledger once. A signer verifies the previous head and its local receipts, downstream
+targets, authorization, workflow run and OIDC evidence. It streams the original files through a
+length and digest check and reproduces binary deltas. For external releases it requires its own
+acknowledged preparation before signing the final head. The GitHub release and asset digests must
+match the approved build. Each head requires both channel signatures. Renewal checks use the
+shortest applicable signing window. A paused channel stays paused on renewal.
 
-SQLite records the sequence and digest before calling the HSM and saves the verified signature
-before submission. A retry can resubmit the same signature after a lost acknowledgement. A sequence
-cannot be reused for different content. Until submission starts, a replacement Nightly plan can
-rebuild the same commit at a higher sequence after the minimum interval. If a submission loses its
-acknowledgement, the signer checks `GET /signing/{channelId}/unsigned/{id}` before rebuilding the
-same commit. The API confirms only expired, failed or cancelled Nightly attempts with no accepted
-signatures and no preparation or publication. The signer matches the plan ID, head digest and commit
-before retiring that attempt. The API retains these three fields with the channel when cleaning up
-an expired unsigned plan. Any missing confirmation keeps the reservation in place.
+## Run distribution signers
 
-For renewal and pause, the API includes the current dual-signed head in `currentHead`. The signer
-checks both signatures against the delegated keys, matches its local record and remembers the
-highest confirmed sequence across restarts. A partially signed successor leaves the current release
-eligible for renewal and pause under its serving policy. Keep both signer configurations available
-during a policy transition, sharing the same ledger for a given signing algorithm and channel. New
-publications must still follow the highest policy recorded. A renewal preserves the release, index,
-approval, build and policy while increasing the sequence and extending the expiry. Once the head
-expires, publish a fresh release.
+One service can share its signing identity across the approved channels of one project. Example for
+an APT metadata key with a card configured in a private GnuPG home.
 
-Protect and back up the database and its journals. Run only one active copy of the ledger for a
-given key. Restoring a whole host snapshot can roll back local state undetected. If state is lost,
-disable the old key, audit publication history and authorize a new epoch. When changing workflow
-pins, targets, approvers, signing keys or release limits, increase the policy version, renew the
-delegation, restart the signers and publish again. Key changes also require a higher epoch.
+```yaml
+base_url: https://signing-api.example.org
+scopes:
+    - /etc/apiv3/stable.json
+    - /etc/apiv3/nightly.json
+key_id: "<APT signing key ID>"
+token_file: /run/credentials/apt.token
+github_token_file: /run/credentials/github-read.token
+ledger: /var/lib/apiv3-apt/receipts.sqlite
+gnupg_home: /var/lib/apiv3-apt/gnupg
+```
 
-## Verify the device
-
-The adapter uses
-[PKCS #11 3.2](https://raw.githubusercontent.com/oasis-tcs/pkcs11/master/published/3-02/pkcs11t.h).
-Pure ML-DSA-87 uses `CKM_ML_DSA`, an empty context and `CKH_HEDGE_PREFERRED`. RSA uses
-`CKM_SHA512_RSA_PKCS_PSS`, MGF1-SHA512 and a 64-byte salt. See the
-[Luna ML-DSA guide](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/extensions/pqc/ML-DSA_programming_guide.htm)
-and
-[mechanism table](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/mechanisms/mechanism_summary_7-10-0.htm)
-for a vendor example.
-
-Before production use, verify the module ABI, token serial, `CKF_HW | CKF_SIGN` flags, partition
-policy, key attributes, signatures, disconnect recovery and audit records on a test partition. Use
-private, signing-enabled token objects that have always been sensitive and have never been
-extractable. The adapter stops if a mechanism is missing, a key is ambiguous or the signature fails
-verification.
-
-Run the local checks below. They use ephemeral keys, simulated GitHub responses and a mock PKCS #11
-library. Run the hardware checks separately.
+For RPM metadata use a separate card and ledger. For each Sparkle feed identity replace `gnupg_home`
+with the `device` mapping from the channel example and specify the correct key, partition and
+credential paths. Supply only the scopes that use the key.
 
 ```sh
-cargo test --manifest-path signer/Cargo.toml --locked
-node --test signer/tests/signer.test.mjs
+apiv3-signer distribution init /etc/apiv3/apt.yaml
+apiv3-signer distribution once /etc/apiv3/apt.yaml
+apiv3-signer distribution run /etc/apiv3/apt.yaml
 ```
+
+## Run the package service
+
+The workflow sends a live OIDC-bound request to `APIV3_PACKAGE_SIGNER_URL`. Set the full URL, for
+example `https://packages.example.org/sign-package`. Terminate TLS at a trusted proxy, limit this
+route to POST and preserve the Authorization, Content-Length and X-Artifact-Metadata headers and the
+original binary body. Allow up to 512 MiB per package. Size memory and temporary space for
+simultaneous input and signed output. Use separate service accounts behind a routing proxy when the
+deployment isolates RPM and archive signing hosts.
+
+```yaml
+listen: "127.0.0.1:3450"
+base_url: https://signing-api.example.org
+github_token_file: /run/credentials/github-read.token
+scopes: [/etc/apiv3/stable.json, /etc/apiv3/nightly.json]
+concurrency: 1
+identities:
+    - key_id: "<RPM package key ID>"
+      ledger: /var/lib/apiv3-packages/rpm.sqlite
+      token_file: /run/credentials/rpm-package.token
+      gnupg_home: /var/lib/apiv3-packages/gnupg
+    - key_id: "<Sparkle archive key ID>"
+      ledger: /var/lib/apiv3-packages/archive.sqlite
+      token_file: /run/credentials/archive.token
+      device:
+          helper: /usr/local/libexec/pkcs11
+          module: /opt/vendor/lib/pkcs11.so
+          serial: "0123456789"
+          object_id: "03"
+          pin_file: /run/credentials/archive.pin
+```
+
+```sh
+apiv3-package-signer init /etc/apiv3/packages.yaml
+apiv3-package-signer run /etc/apiv3/packages.yaml
+```
+
+The service authenticates the run with GitHub and verifies the approval and delegation again before
+device use. The RPM response contains the entire signed package. The Sparkle response is the 64-byte
+signature over the archive. Code signing, notarization and stapling remain build tasks.
+
+## Stop, back up and recover
+
+Stop the process for the affected identity before running ledger administration. Use a new backup
+path on private, durable storage. Protect the backup and keep a separate record of its latest
+accepted delegation and signed sequence.
+
+```sh
+apiv3-signer inspect /etc/apiv3/channel.yaml
+apiv3-signer backup /etc/apiv3/channel.yaml /private/backup/channel.sqlite
+apiv3-signer distribution backup /etc/apiv3/apt.yaml /private/backup/apt.sqlite
+apiv3-package-signer backup /etc/apiv3/packages.yaml KEY_ID /private/backup/rpm.sqlite
+```
+
+Restore the most recent verified backup into an empty private directory with mode 0600 on the file.
+Compare it with the last published state, service receipts and device audit log before restarting.
+Keep one active copy per identity. A missing ledger or a different identity requires reconciliation.
+A fresh initialization would discard the local ordering record.
+
+- A reservation can resume if the service still has the exact assignment.
+- A saved result can be resubmitted. An acknowledged result is matched by its digest. Repeat the
+  identical package request to recover a lost response.
+- A signer stopped inside a device call cannot infer whether the key was used. Freeze publication
+  and check the device audit records and server receipts. Only after confirming the assignment can
+  be retired, use `apiv3-signer abandon CONFIG ID DIGEST`. For distribution add `distribution`
+  before the command. For packages insert the key ID after the configuration. The sequence stays
+  consumed. Stored signatures cannot be abandoned.
+- If the latest state cannot be established, keep the signer stopped and use a reviewed rotation
+  with a new key and epoch. Verify the new delegation with an existing client before reopening
+  publication.

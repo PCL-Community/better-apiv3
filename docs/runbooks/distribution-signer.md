@@ -1,117 +1,62 @@
 # Repository and Sparkle signing
 
-Set `APIV3_DISTRIBUTION_SIGNER` to an absolute executable path in both the web and worker
-environments. Only the worker executes it. Install the adapter from
-[scripts/distribution-signer.mjs](../../scripts/distribution-signer.mjs) as an executable file on
-the worker, or supply a compatible adapter to a separate signing service. The reference adapter
-needs Node.js, GnuPG for repositories, and a separate signing command for Sparkle. Do not give the
-web process access to a keyring, a signing socket, or any private key.
+Configure the project destinations and their keys once. A release plan includes only the selected
+destinations. The channel signers verify the approved build and the resulting material. Dedicated
+distribution signers verify and sign repository metadata or the Sparkle feed. A separate service
+signs RPM packages and Sparkle archives during the build.
 
-## Configuration
+## Choose signing identities
 
-Use the `tools` section of the [application YAML](../../config.example.yaml) to locate package
-verification and repository utilities. The defaults resolve `sqv`, `dpkg-deb`, `rpm`, `rpmkeys`,
-`createrepo_c` and `xz` on the process path. For nonstandard installations set `tools.sqv`,
-`tools.dpkgDeb`, `tools.rpm`, `tools.rpmkeys`, `tools.createrepoC` and `tools.xz` as needed. Use
-paths visible inside the relevant container. The signer executable is selected separately by
-`APIV3_DISTRIBUTION_SIGNER`.
+| Destination | Console settings                                                                                                                                        | Services                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| APT         | Enable APT, set the component, allowed package names, metadata validity and retention. Register the APT metadata public key.                            | An OpenPGP distribution signer for APT.                                                                  |
+| RPM         | Enable RPM, set allowed package names, validity and retention. Register separate repository and package keys.                                           | An OpenPGP distribution signer for RPM and a package service with the RPM signing identity.              |
+| Sparkle     | Enable the Appcast and set the bundle ID, title, language, links, system version limits and notes. Register both feed keys and the Ed25519 archive key. | Two feed signers using ML-DSA-87 and RSA-4096 PSS, and an Ed25519 archive signer in the package service. |
 
-The adapter reads `/etc/apiv3/distribution.json`. Only an operator should be able to modify this
-file or replace the executable. Use actual project and channel UUIDs and the full fingerprints of
-the registered OpenPGP certificates. Omit unused destinations.
+Use independently generated API tokens and keys for all purposes. For each identity enter the public
+material and SHA-256 token digest in **Project settings → Signing keys**. Save only a single public
+signing key per OpenPGP registration. For the tested APT and RPM tooling use RSA signing keys of at
+least 4096 bits. Verify the installed package managers support the chosen scheme before enabling a
+repository. The RPM keyring contains both repository and package keys.
 
-```json
-{
-    "<project UUID>": {
-        "<channel UUID>": {
-            "apt": {
-                "home": "/var/lib/distribution/apt",
-                "fingerprint": "<apt_repo fingerprint>"
-            },
-            "rpm": {
-                "home": "/var/lib/distribution/rpm",
-                "fingerprint": "<rpm_repo fingerprint>"
-            },
-            "sparkle": {
-                "command": "/opt/apiv3/signer/sign-appcast.mjs",
-                "bundleId": "org.example.launcher",
-                "feedUrl": "https://example.org/v3/org/launcher/sparkle/stable/appcast.xml",
-                "archiveBase": "https://cdn.example.org",
-                "devices": {
-                    "<ML-DSA-87 key ID>": {
-                        "module": "/opt/vendor/libpkcs11.so",
-                        "tokenSerial": "FEED01",
-                        "ckaIdHex": "01",
-                        "pinFile": "/run/credentials/feed-ml"
-                    },
-                    "<RSA-4096 key ID>": {
-                        "module": "/opt/vendor/libpkcs11.so",
-                        "tokenSerial": "FEED02",
-                        "ckaIdHex": "02",
-                        "pinFile": "/run/credentials/feed-rsa"
-                    }
-                },
-                "keyIds": ["<ML-DSA-87 key ID>", "<RSA-4096 key ID>"]
-            }
-        }
-    }
-}
-```
+Select Linux build targets for APT and RPM, and macOS targets for Sparkle. The repository descriptor
+must declare the corresponding formats and `sparkle: true` for Sparkle. Choose destinations in the
+channel settings. Update the delegation, export the scope and distribute it to the relevant hosts.
+Use the [signer setup](../../signer/README.md#run-distribution-signers) for each identity. Match the
+Worker and metadata signer versions of package tools so they generate identical bytes.
 
-Install the signer directory with its executable scripts, run `cargo build --release --locked` in it
-and install `xmllint` at `/usr/bin/xmllint`. Configure each channel's canonical feed URL and the
-archive base used in the enclosure. The command checks the publication against the plan ID, app ID,
-feed scope, archive path, expiry and device policy before using the dedicated feed keys. Use
-separate device objects and PINs for the channel, feed and archive. The signing host must support
-the ML-DSA context parameter and pure Ed25519 on the complete ZIP (up to 512 MiB).
+## Build and delivery
 
-Set the workflow's `APIV3_PACKAGE_SIGNER_URL` to the package signer's HTTPS endpoint ending in
-`/sign-package` and set `SPARKLE_PUBLIC_KEY` to the Base64 encoding of the 32-byte public key. The
-archive signer uses `/usr/bin/unzip` and `/usr/bin/xmllint` to check the bundle and Mach-O
-architecture before signing. Its per-channel `sparkle` policy uses `bundleId`, `publicKey`,
-`command` (the absolute path to `signer/target/release/pkcs11`), `module`, `tokenSerial`, `ckaIdHex`
-and `pinFile`. Enable Sparkle on the channel before the first client build and include the feed keys
-in its root-signed channel authorization.
+Configure `APIV3_PACKAGE_SIGNER_URL` in workflows using the package service. Point it at the
+complete HTTPS URL ending in `/sign-package`. The service verifies the GitHub OIDC token, approval,
+current run, source and package metadata. It checks up to 512 MiB per input. The caller sends the
+exact binary with its length and metadata. A live workflow pending reconciliation may need to retry
+the same input after the run ID is recorded.
 
-Each GnuPG home must be private, contain the corresponding public certificate and have access to a
-noninteractive signing agent or token. GnuPG runs in batch mode without a pinentry prompt. Provision
-this outside the application. Use a separately isolated signer with its own release authorization
-checks if the worker must have no access to a signing agent. Restrict the agent to the appropriate
-repository keys. The reference adapter assumes the worker is trusted to request signatures for the
-configured project and channel. The adapter does not authenticate a GitHub workflow independently.
+- Request an RPM signature before calculating the final upload digest. The response contains the
+  complete signed RPM. Preserve the architecture, package name and approved version. Configure
+  clients with both `gpgcheck=1` and `repo_gpgcheck=1`.
+- APT takes the original Debian packages and signs the repository metadata. Use the provided keyring
+  and `signed-by` entry. Check the InRelease signature, by-hash indexes and downloaded package
+  hashes.
+- Sign, notarize and staple the macOS application before archiving it. Set `CFBundleVersion` to the
+  approved `macBuildNumber` and `SUPublicEDKey` to the registered 32-byte archive public key in
+  Base64. The response is a 64-byte Ed25519 signature over the archive. Include its Base64 value and
+  build number in the upload. Register the two feed verification keys in the client trust policy.
+  Test both x64 and arm64 Appcasts with the intended application.
 
-In project settings register the active keys for `apt_repo`, `rpm_repo`, and, when RPM package
-verification is enabled, `rpm_package`. Enable each software repository and set its package name
-allowlist. The build workflow must sign the final RPM before computing its digest and sending it to
-APIv3. Use distinct keys for the RPM package and the repository index.
+Once the plan is prepared, each metadata signer independently fetches the required material,
+reproduces the bytes and signs them. Worker verifies the results and activates the client head,
+repository snapshots and Appcasts in one transaction. Verify the release details, current snapshot,
+public key digest, package version and Sparkle enclosure before announcing a release.
 
-For Sparkle register both active `sparkle_feed` keys and enable the feed. The workflow must provide
-`sparkle: true`, `arch`, `sparkleVersion` matching the app bundle version, and `sparkleSignature`
-containing the Base64 EdDSA signature of the archive on its macOS direct target. Clients with
-architecture-specific feeds must use `?arch=x64` or `?arch=arm64`. The worker includes the archive
-signature in the enclosure. Sparkle clients validate it against the public key embedded in the app.
-The additional APIv3 feed signatures protect the XML itself.
+## Operations
 
-## Command protocol
-
-The worker executes the configured file directly without arguments or a shell. Standard input
-contains a single JSON object with `projectId`, `channelId`, `planId`, `publicationId`,
-`destination`, `sha256` (lowercase hexadecimal) and `bytes` (Base64 of the exact unsigned index).
-APT and RPM requests include the list of active `fingerprints`. Sparkle requests include `required`,
-a list of objects with `scheme` and `keyId`. The environment contains only PATH, LANG and NODE_ENV.
-Write only the response JSON to stdout. Return a nonzero exit code on failure. The worker times out
-after 60 seconds.
-
-| Destination | Required response                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| apt         | `{"inRelease":"<clear-signed Release>","releaseGpg":"<armored detached signature>"}`                                            |
-| rpm         | `{"ascSignature":"<armored detached signature of repomd.xml>"}`                                                                 |
-| sparkle     | `{"signatures":[{"scheme":"ml-dsa-87","keyId":"...","signature":"..."},{"scheme":"rsa-4096","keyId":"...","signature":"..."}]}` |
-
-The Sparkle command receives the same request on stdin. It must use the
-[APIv3 Sparkle signature domain](../../src/infrastructure/signing/manifest.ts). Signatures are
-Base64. Keep the key material and signer access policy outside the application.
-
-The worker verifies returned signatures with active project keys. No pointer changes until the
-required destinations are ready. Retrying an interrupted release reuses its prepared snapshots. The
-maintenance worker renews active snapshots and Appcasts during the last 12 hours of validity.
+- Check signer receipts, the active scope, publication ID, time window and key IDs if a destination
+  is waiting. A signed package request must be repeated byte for byte when retrieving a lost reply.
+- If a package key is still required by an active snapshot, finish its retirement procedure before
+  selecting another key. Coordinate a trust update with installed clients before changing an archive
+  key. Keep old ledgers even after switching keys.
+- [Renewal](manifest-renewal.md) uses the earliest relevant expiry.
+  [Pausing](withdrawal-and-incident.md) creates signed replacement material. Check the client-facing
+  repositories and Appcast as well as the channel head.

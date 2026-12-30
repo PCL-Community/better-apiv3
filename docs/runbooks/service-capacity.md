@@ -1,92 +1,95 @@
-# Service capacity
+# Capacity and monitoring
 
-Web and Worker read their operating limits from [config.yaml](../../config.example.yaml). Set only
-the fields you need. The [environment](../../.env.example) supplies credentials, connection details
-and the optional `APIV3_CONFIG_FILE` path. See the [deployment guide](deployment.md) for file
-locations, validation and restart steps.
+## Probes
 
-The limits below apply to one production Web process started with `bun run start` and one Worker.
-Run migrations before starting the services. Enroll owners and rehearse
-[account recovery](account-security.md) before setting `security.requirePasskey` to `true`. Ordinary
-releases and Nightly keep their existing approval flows.
+| Request                            | Use                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /v3/health`                   | Process liveness.                                                                          |
+| `GET /v3/ready`                    | Read availability. PostgreSQL must answer and any configured object store must be healthy. |
+| `GET /v3/ready?scope=deployment`   | Deployment readiness. PostgreSQL, Redis and storage must all report `ok`.                  |
+| `GET /metrics` on `metrics_listen` | Prometheus scrape. Supply the configured bearer token and keep this port private.          |
 
-## Client addresses
+Concurrent readiness checks can reuse a result for 250 ms. Web readiness does not test GitHub,
+signer devices, package tools or Worker progress. Monitor the latest worker poll and check a
+complete publication on a test channel after changes.
 
-Keep `security.trustedProxies` empty for direct connections. For a reverse proxy, list each trusted
-peer's exact address as seen by the Node server. Check the address in your container network first.
-For example, a server that receives requests from two known proxy addresses could use the following
-configuration.
+To send a service heartbeat, set `APIV3_HEARTBEAT_TOKEN` on the monitored host. Enter the URL given
+by the lobby page, an interval of 5–1800 seconds and the loopback health URL. Choose an interval
+below the service's stale threshold.
 
-```yaml
-security:
-    trustedProxies:
-        - "192.0.2.10"
-        - "2001:db8::10"
+```sh
+apiv3ctl heartbeat https://updates.example.org/v3/example/desktop/lobby/services/auth/heartbeat \
+    30 http://127.0.0.1:8080/health --once
 ```
 
-Configure each trusted peer to replace `X-Forwarded-For` with the actual client address or append
-the verified address as the last element. Requests from any other address use the socket peer. The
-production server supplies the normalized address to Better Auth. Use the production server to check
-this behavior, since the Next development server has no direct socket context.
+A successful local response reports `operational`. Other responses or a local failure report
+`unavailable`. Omit `--once` for continuous checks. Replace a rejected token on that host.
 
-## Connection and request budgets
+## Budgets
 
-- **PostgreSQL connections** are split by workload. With `database.web.poolSize` set to 20, Web
-  allocates 10 public, 8 ordinary and 2 emergency connections. At 3–9 connections, one is reserved.
-  At 1–2, all requests share a pool. The production example sets `database.worker.poolSize` to 10.
-  The built-in Worker default is 20. Include all replicas, migrations, monitoring and other clients
-  when planning the PostgreSQL limit.
-- **Emergency actions** share an independent concurrency budget of 6 and a limit of 30 requests per
-  user per minute. These include member changes, deleting access rules, stopping jobs, cancelling
-  plans and pausing distribution. A passkey challenge and its confirmation each consume a request.
-  Check authorization, audit and completion separately.
-- **HTTP handlers** have separate limits for public and ordinary admin requests.
-  `concurrency.public` and `concurrency.admin` default to 512 and 64 active handlers. With rate
-  limiting enabled, `rateLimit.public` allows 300 reads per client address per minute and
-  `rateLimit.adminWrite` allows 120 ordinary writes per user per minute. Admin reads, login
-  initiation, callbacks, heartbeats, events and automation traffic have separate limits.
-- **Event streams** default to 200 connections per process (`events.maxConnections`) and 5 per user
-  (`events.maxConnectionsPerUser`).
-- **Remote operations** allow one active request per user, two per organization and four overall.
-  This applies to repository lookups, source checks, release proposals and mirror probes. With
-  `concurrency.observeOnly` set to `true`, requests beyond the user, organization and remote
-  concurrency thresholds are recorded. Twice the threshold remains a hard limit. Other limits stay
-  active.
-- **Public cache loads** share a limit of 48 distinct loads by default (`cache.maxConcurrentLoads`).
-  Up to twice that number can wait for 150 ms. Identical requests share one load. Current channel
-  heads are fetched fresh and checked against their expiry. Readiness checks may share a result for
-  250 ms.
+The [example YAML](../../backend/apiv3.example.yaml) contains the default settings. The numbers
+below apply to one running configuration. Size PostgreSQL for the sum of Web pools, workers,
+maintenance and monitoring connections.
 
-## Storage and background work
+| Resource              | Default and scope                                                                                                                                                                                                 |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL            | `pool_size: 20` per Web public pool and per Worker. Each enabled console or release upload pool adds up to `min(pool_size, 12)` per Web process.                                                                  |
+| Public reads          | 512 simultaneous handlers. Limit 300 requests per source address per minute. Health checks have a separate concurrency budget.                                                                                    |
+| Signed document loads | 48 distinct active reads. Identical overlapping reads share one load. An admitted request can wait up to 150 ms for a read slot.                                                                                  |
+| Console               | 64 general handlers, 16 sign-in handlers and 8 reserved for logout, session revocation and access changes. Sign-in uses 40 requests per address per minute. Authenticated writes use 120 per identity per minute. |
+| Event streams         | 256 open job streams per Web process, up to 8 per user. A reconnect receives the current job snapshot.                                                                                                            |
+| Worker                | 4 parallel tasks, 60-second leases and 5 attempts. Pending budgets per project are 500 jobs and 64 GiB.                                                                                                           |
+| Uploads               | 2 GiB per file, 8 GiB temporary reservations, 512 MiB free disk reserve and 20 GiB per project. The active limits are 8 total, 6 per project and 4 per plan.                                                      |
+| Transfers             | 60 seconds of upload inactivity and 1800 seconds overall. Mirror transfers default to 1800 seconds, with successful destinations rechecked after 24 hours.                                                        |
 
-- **Artifact uploads** reserve temporary space before Web accepts a file. The defaults for
-  `upload.maxConcurrent`, `upload.maxConcurrentPerProject` and `upload.maxConcurrentPerPlan` are 8,
-  6 and 4. `upload.maxTemporaryStorage` limits reservations to 8 GiB and `upload.reservedDiskSpace`
-  keeps 512 MiB free by default. Check the filesystem containing `TMPDIR`. Allow for other processes
-  sharing the disk. `project.maxStorage` limits retained data per project separately.
-- **Transfer deadlines** default to 1 minute of inactivity (`upload.idleTimeout`) and 30 minutes
-  overall (`upload.timeout`). Align upstream request limits and storage timeouts with the largest
-  expected file. Expired temporary uploads are cleaned at startup and periodically.
-- **Background jobs** consume per-project capacity. `project.maxPendingJobs` and
-  `project.maxPendingJobSize` limit pending mirror work to 512 jobs and 80 GiB total per project by
-  default. `mirror.timeout` defaults to 20 minutes. Watch queue age, storage latency and available
-  resources before raising `worker.concurrency`.
+Redis shares minute counters across Web replicas. During connection failures each replica uses a
+local budget. Check `apiv3_local_limits_total` and strict readiness to distinguish this state. Honor
+`Retry-After` on a 429 or capacity response. Check storage pressure and queue age before increasing
+concurrency. Allow separate temporary space for archive verification, package generation, binary
+patches and mirror transfers.
 
-## Responding to load
+## Monitoring
 
-1. Compare `apiv3_admission_active`, `apiv3_admission_waiting` and `apiv3_admission_rejected_total`
-   by workload. Separate `reason="observed"` from blocked work. Inspect
-   `apiv3_rate_limit_rejections_total` by bucket and `apiv3_db_pool_connections` by state.
-2. For 429, honor `Retry-After`. For 503, wait for shared capacity or the dependency to recover.
-   Avoid layered retries. After an interrupted mutation, check its draft revision, task or release
-   status before resubmitting. Treat a pending pause as incomplete until the operation finishes.
-3. When storage is slow, inspect `apiv3_upload_reserved_bytes`, free disk space and the oldest
-   queued job. Let existing work drain. Increase concurrency only if the backing service has
-   capacity.
-4. Compare current sign-in decisions and emergency actions with the audit trail. On a suspected
-   account incident, disable the affected membership, revoke the related devices, and check queued
-   plans. Previously submitted external work needs separate reconciliation.
-5. Reproduce the normal [read workload](../../tests/load/README.md) with an isolated published
-   fixture and an explicit per-address allowance for the load generator. Record the exact value.
-   Report rejected requests alongside latency, error rate and digest checks. Verify ordinary limits
-   independently. Restore normal limits after the benchmark.
+Load the [Prometheus rules](../../infra/observability/alerts.yml) and
+[Grafana dashboard](../../infra/observability/grafana-dashboard.json). The scrape reports normalized
+route patterns and status codes. HTTP duration measures time to response headers. Measure the
+download and verification of large files on the client as well.
+
+- Check `apiv3_database_metrics_available` first. When it is zero the scrape cannot establish the
+  database-backed gauges. Check PostgreSQL connectivity and the read pool's waiting count.
+- Compare `apiv3_http_requests_total` and `apiv3_http_errors_total` with
+  `apiv3_rate_limit_rejections_total` and `apiv3_admission_rejected_total`. A conditional 304 is a
+  successful cached read. Inspect `apiv3_dependency_duration_seconds` for Redis time and read pool
+  waits.
+- Check `time() - apiv3_worker_last_dispatch_timestamp_seconds`, `apiv3_jobs_queue_depth` and
+  `apiv3_jobs_oldest_queued_seconds`. With multiple Web replicas these database values describe the
+  same queue. Give replicas sharing a database the same Prometheus `job` label and a distinct
+  `instance` per Web process. Use a separate job for each deployment. Configure alerts for missing
+  scrape targets as well as stale worker heartbeats.
+- Follow [renewal](manifest-renewal.md) for expiring heads,
+  [mirror troubleshooting](mirror-troubleshooting.md) for failed transfers and
+  [account recovery](account-security.md) for sign-in issues.
+
+## Storage maintenance
+
+Worker runs retention at startup and hourly. Run `apiv3ctl gc` to preview snapshots, scheduled
+releases, protected grace periods and object candidates. With a reviewed set, `apiv3ctl gc --apply`
+rechecks references and removes eligible objects. A failed remote deletion remains pending. Run
+`apiv3ctl reconcile` to verify retained objects and investigate any missing bytes before retrying.
+The default minimum age for unreferenced objects is 48 hours. Current releases, valid signed
+material, active work and shared references can extend retention.
+
+## Repeat a local capacity check
+
+Run `bun run test:capacity` from the repository root. The optimized test process uses a private
+PostgreSQL database and Redis, simulated GitHub and software test keys. It raises the per-address
+limit only in the loopback fixture so 300 clients can share an IP. The 43-second run reads the ready
+endpoint, heads, conditional responses, indexes and announcements while an administrator submits a
+pause and signs out an observing session. The driver validates both published and paused states and
+reports status counts, failures and latency percentiles.
+
+The acceptance thresholds are business reads below 150 ms at p95 and 300 ms at p99, readiness below
+100 ms at p95 and zero invalid responses. This check shares a machine with the driver and includes
+signing and control work. For sizing, also run the production Web binary under a fixed CPU and
+memory limit with a separate load driver, realistic project distribution, an extended steady load
+and fixed request-rate steps. Record missed iterations and dependency usage separately.

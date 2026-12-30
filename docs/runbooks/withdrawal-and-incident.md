@@ -1,16 +1,21 @@
-# Pausing an update
+# Pause an update
 
-Open the live release in **Releases** and choose **Pause updates**. Wait for both signers and verify
-that the channel head carries the pause operation at a higher sequence. Clients must fetch the new
-head to observe the pause. Pausing in-app updates cannot undo completed installations or retract
-other published copies.
+A maintainer opens the current release in **Releases** and chooses **Pause updates**. Use an enabled
+channel with its current signing policy and a valid head. Record the release ID, source commit,
+package digests, sequence and any public GitHub release. Suspend scheduled builds if a new commit
+must not go live during the incident.
 
-The worker publishes a signed pause feed for Sparkle and regenerates APT and RPM snapshots without
-the affected packages. Check each destination on the release page until withdrawal is complete. The
-worker retries pending withdrawals. Verify GitHub and any external mirrors separately. Record the
-affected release ID, commit, file digests and channel sequence. Preserve signer ledgers and audit
-events. If the signers cannot be trusted, stop publication and follow the
-[rotation procedure](signing-and-key-rotation.md).
+Check the maintenance plan on the release page. Worker coordinates the required signatures, a signed
+pause feed for Sparkle and repository snapshots excluding the withdrawn package where configured.
+Until the activation transaction commits, the previous material remains active. Verify the higher
+sequence and pause operation with a client, check the Appcast and refresh both repository clients.
+Already downloaded files and completed upgrades remain on user machines.
 
-Fix the underlying issue and publish a new release with a higher version code. Confirm the public
-index, download hashes, release notes and repository versions.
+Check GitHub, external mirrors and their caches separately. Removing an external file does not
+replace the signed pause. If an identity cannot be trusted, stop the affected signing services,
+preserve ledgers and audit records and follow [key rotation](signing-and-key-rotation.md). If the
+head is already expired, follow [renewal](manifest-renewal.md).
+
+To resume, publish a corrected version with a higher version code and verify the signed index,
+downloads, release notes and repository versions. Restore the schedule once automatic publication is
+appropriate again.
