@@ -2,167 +2,121 @@ name: CI
 
 on:
     push:
-        branches: ["main", "master"]
+        branches: [main, master]
     pull_request:
+
+permissions:
+    contents: read
 
 concurrency:
     group: ci-${{ github.ref }}
     cancel-in-progress: true
 
+env:
+    CARGO_PROFILE_DEV_DEBUG: "0"
+    CONTAINER_ENGINE: docker
+
 jobs:
     check:
-        runs-on: ubuntu-latest
-        timeout-minutes: 30
-
-        services:
-            redis:
-                image: redis:8-alpine
-                ports:
-                    - 6379:6379
-                options: >-
-                    --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s
-                    --health-retries 20
-            postgres:
-                image: postgres:18-alpine
-                env:
-                    POSTGRES_USER: app
-                    POSTGRES_PASSWORD: devpassword
-                    POSTGRES_DB: better_apiv3_test
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U app -d better_apiv3_test" --health-interval 5s
-                    --health-timeout 5s --health-retries 20
-
+        runs-on: ubuntu-26.04
+        timeout-minutes: 50
         env:
-            APP_ORIGIN: http://localhost:3000
-            BETTER_AUTH_URL: http://localhost:3000
-            BETTER_AUTH_SECRET: ci-only-secret-value-32-bytes-long
-            DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
-            TEST_DATABASE_URL: postgres://app:devpassword@127.0.0.1:5432/better_apiv3_test
-            REDIS_URL: redis://127.0.0.1:6379
-            S3_ENDPOINT: http://127.0.0.1:8333
-            S3_REGION: us-east-1
-            S3_BUCKET: updates-test
-            S3_ACCESS_KEY_ID: devaccess
-            S3_SECRET_ACCESS_KEY: devsecret
-            S3_FORCE_PATH_STYLE: "true"
-            S3_PUBLIC_BASE_URL: https://cdn.e2e.test
-            GITHUB_CLIENT_ID: ci-client-id
-            GITHUB_CLIENT_SECRET: ci-client-secret
-            BOOTSTRAP_OWNER_GITHUB_ID: "116699482"
-
+            APIV3_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+            APIV3_S3_ACCESS_KEY_ID: ci-access
+            APIV3_S3_SECRET_ACCESS_KEY: ci-secret
         steps:
-            - name: Checkout
-              uses: actions/checkout@v7
+            - uses: actions/checkout@v7
               with:
-                  fetch-depth: 0
+                  persist-credentials: false
 
-            - name: Setup Node.js
-              uses: actions/setup-node@v6
+            - uses: actions/setup-node@v6
               with:
                   node-version: 26
+                  package-manager-cache: false
 
-            - name: Setup Bun
-              uses: oven-sh/setup-bun@v2
+            - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.5
+                  bun-version: 1.5.0
 
-            - name: Install dependencies
-              run: bun install --frozen-lockfile
-
-            - name: Check the deployment configuration
-              run: bun run config:check --config config.example.yaml
-
-            - name: Start SeaweedFS
+            - name: Install build and package tools
               run: |
-                  docker run -d --name seaweedfs \
-                    -p 8333:8333 \
-                    -e AWS_ACCESS_KEY_ID=devaccess \
-                    -e AWS_SECRET_ACCESS_KEY=devsecret \
-                    -e S3_BUCKET=updates-test \
-                    chrislusf/seaweedfs:4.56 mini -dir=/data
-                  for i in $(seq 1 30); do
-                    code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8333 || true)
-                    if [ "$code" != "000" ]; then exit 0; fi
-                    sleep 1
-                  done
-                  exit 1
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends \
+                    libssl-dev pkg-config openssl rpm gpg gpgv gpg-agent createrepo-c \
+                    xz-utils curl bsdiff postgresql-client-18 zip unzip
+                  echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+                  rustup update stable --no-self-update
+                  rustup default stable
+                  rustup component add rustfmt clippy
+                  bun install --frozen-lockfile --ignore-scripts
 
-            - name: Initialize storage
-              run: bun run storage:init
-
-            - name: Typecheck
-              run: bun run typecheck
-
-            - name: Lint
-              run: bun run lint
-
-            - name: Test
-              run: bun run test
-
-            - name: Test standalone HSM signer
-              working-directory: signer
+            - name: Check Rust and Next.js
               run: |
-                  cargo build --release --locked
-                  cargo test --locked
-                  node --test tests/signer.test.mjs
-
-            - name: Build web
-              run: bun run build
-
-            - name: Build worker
-              run: bun run worker:build
-
-            - name: Check generated OpenAPI is current
-              run: bun run openapi:check
-
-            - name: Check public OpenAPI and declared GET replacements
-              if: github.event_name == 'pull_request'
-              env:
-                  BASE_REF: ${{ github.base_ref }}
-              run: |
-                  bun run openapi:compat -- --git-ref "origin/$BASE_REF" --strict \
-                    --replace-get '/v3/{org}/{project}/updates/{channel}' '/v3/{org}/{project}/channels/{channel}/head' \
-                    --replace-get '/v3/{org}/{project}/manifests/{file}' '/v3/{org}/{project}/indexes/{file}' \
-                    --replace-get '/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/SHA256/{sha256}' '/v3/{org}/{project}/deb/dists/{channel}/{component}/{binaryArch}/by-hash/{algorithm}/{digest}' \
-                    --remove-response-field 'GET /v3/{org}/{project} 200.targets[].patchSupported'
+                  cargo fmt --all --check
+                  bun run format:check
+                  bun run lint
+                  bun run typecheck
+                  cargo test --locked --workspace --all-targets
+                  cargo build --locked --workspace --bins
+                  APIV3_CONFIG=backend/apiv3.example.yaml target/debug/apiv3ctl check
+                  bun run openapi:check
 
             - name: Dependency audit (high/critical)
               run: bun audit --audit-level=high
               continue-on-error: true
 
-            - name: Install Playwright Chromium
+            - name: Prepare Chromium
+              working-directory: console
               run: bunx playwright install --with-deps chromium
 
-            - name: End-to-end tests
-              run: bun run e2e
+            - name: Start isolated object storage
+              run: |
+                  docker run -d --name seaweedfs -p 127.0.0.1:8333:8333 \
+                    -e AWS_ACCESS_KEY_ID="$APIV3_S3_ACCESS_KEY_ID" \
+                    -e AWS_SECRET_ACCESS_KEY="$APIV3_S3_SECRET_ACCESS_KEY" \
+                    -e S3_BUCKET=updates-test \
+                    chrislusf/seaweedfs:4.56 mini -dir=/data
+                  for attempt in {1..60}; do
+                    if curl -s -o /dev/null --max-time 3 "$APIV3_TEST_S3_ENDPOINT"; then exit 0; fi
+                    sleep 1
+                  done
+                  exit 1
+
+            - name: Verify the public API, publications, mirrors and console
+              run: bun run test:interop
+
+            - name: Exercise recovery, monitoring and TLS
+              run: |
+                  bash backend/interop/recovery.sh
+                  bash backend/interop/tls.sh
 
     containers:
-        runs-on: ubuntu-latest
-        needs: check
+        runs-on: ubuntu-26.04
+        timeout-minutes: 45
+        env:
+            APIV3_IMAGE: localhost/better-apiv3:ci
         steps:
-            - name: Checkout
-              uses: actions/checkout@v7
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
 
-            - name: Build web image
-              run: docker build -t better-apiv3-web:ci -f Dockerfile .
+            - name: Validate Compose and build the runtime image
+              run: |
+                  cp infra/runtime/development.yaml config.yaml
+                  docker compose --profile app --profile test config --quiet
+                  touch storage.env web.env worker.env
+                  DB_ADMIN_PASSWORD=ci-admin DB_MIGRATOR_PASSWORD=ci-migrate \
+                    DB_APP_PASSWORD=ci-app REDIS_PASSWORD=ci-cache \
+                    docker compose -f compose.prod.example.yaml --profile maintenance config --quiet
+                  docker build -t "$APIV3_IMAGE" .
 
-            - name: Build worker image
-              run: docker build -t better-apiv3-worker:ci -f Dockerfile.worker .
+            - name: Deploy to a temporary network and restore an empty instance
+              run: bash backend/interop/deployment.sh
 
-            - name: Trivy scan web image
+            - name: Trivy scan runtime image
               uses: aquasecurity/trivy-action@0.35.0
               with:
-                  image-ref: better-apiv3-web:ci
-                  format: table
-                  exit-code: "0"
-                  severity: HIGH,CRITICAL
-
-            - name: Trivy scan worker image
-              uses: aquasecurity/trivy-action@0.35.0
-              with:
-                  image-ref: better-apiv3-worker:ci
+                  image-ref: ${{ env.APIV3_IMAGE }}
                   format: table
                   exit-code: "0"
                   severity: HIGH,CRITICAL

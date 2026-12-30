@@ -75,8 +75,20 @@ groups:
                 description:
                     "{{ $value }} signature verification failures occurred in the last 15 minutes."
 
+          - alert: DatabaseMetricsUnavailable
+            expr: apiv3_database_metrics_available == 0
+            for: 2m
+            labels:
+                severity: critical
+                runbook: docs/runbooks/service-capacity.md
+            annotations:
+                summary: "Database monitoring queries are failing"
+                description:
+                    "Check PostgreSQL connectivity, pool pressure and permissions. Worker, queue,
+                    channel expiry and mirror metrics are unavailable on {{ $labels.instance }}."
+
           - alert: WorkerDispatchStalled
-            expr: (time() - apiv3_worker_last_dispatch_timestamp_seconds) > 120
+            expr: (time() - max by (job) (apiv3_worker_last_dispatch_timestamp_seconds)) > 120
             for: 2m
             labels:
                 severity: critical
@@ -87,7 +99,8 @@ groups:
                     "Worker has not completed a dispatch tick for {{ $value | humanizeDuration }}."
 
           - alert: WorkerJobQueueBacklog
-            expr: sum(apiv3_jobs_queue_depth{state="queued"}) > 50
+            expr: |
+                sum by (job) (max by (job, kind) (apiv3_jobs_queue_depth{state="queued"})) > 50
             for: 10m
             labels:
                 severity: warning
@@ -97,7 +110,8 @@ groups:
                 description: "{{ $value }} jobs remain queued for more than 10 minutes."
 
           - alert: MirrorSyncFailureSpike
-            expr: increase(apiv3_mirror_sync_total{outcome="failed"}[15m]) >= 5
+            expr: |
+                max by (job, mirror_kind) (increase(apiv3_mirror_sync_total{outcome="failed"}[15m])) >= 5
             for: 2m
             labels:
                 severity: warning

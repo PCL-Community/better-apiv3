@@ -1,0 +1,2 @@
+listen: "0.0.0.0:3400"
+object_root: /var/lib/apiv3/objects

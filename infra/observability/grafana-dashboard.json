@@ -97,7 +97,7 @@
             },
             "targets": [
                 {
-                    "expr": "sum by (kind, state) (apiv3_jobs_queue_depth)",
+                    "expr": "max by (job, kind, state) (apiv3_jobs_queue_depth)",
                     "legendFormat": "{{kind}} ({{state}})"
                 }
             ]
@@ -114,7 +114,7 @@
             },
             "targets": [
                 {
-                    "expr": "sum by (mirror_kind, outcome) (rate(apiv3_mirror_sync_total[5m]))",
+                    "expr": "max by (job, mirror_kind, outcome) (rate(apiv3_mirror_sync_total[5m]))",
                     "legendFormat": "{{mirror_kind}} - {{outcome}}"
                 }
             ]

@@ -1,0 +1,9 @@
+listen: "0.0.0.0:3400"
+namespace: "apiv3-dev"
+object_root: /var/lib/apiv3/objects
+console:
+    origin: "http://localhost:3400"
+    assets: /app/console/dist
+    # Include the first owner's numeric GitHub ID before starting the console.
+    allowed_github_ids: []
+    require_passkey: false

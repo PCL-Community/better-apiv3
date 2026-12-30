@@ -1,60 +1,96 @@
-# Production reference deployment stack for better-apiv3.
-# Copy config.example.yaml to config.yaml alongside compose.prod.yaml.
-# Use --env-file stack.env for Compose variables and .env.prod for application credentials.
-# Set APIV3_REPO to the source directory when deploying outside the checkout.
-services:
-    setup:
-        profiles: [setup]
-        build:
-            context: ${APIV3_REPO:-.}
-            dockerfile: Dockerfile
-            target: setup
-        user: bun
-        volumes:
-            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
-        env_file:
-            - .env.prod
-        environment:
-            NODE_ENV: production
-            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
-            S3_CONDITIONAL_WRITE: "true"
-        command: ["bun", "run", "config:check"]
+name: better-apiv3
 
-    web:
-        build:
-            context: ${APIV3_REPO:-.}
-            dockerfile: Dockerfile
-        image: better-apiv3-web:latest
+x-image: &image
+    image: ${APIV3_IMAGE:-localhost/better-apiv3:production}
+    build:
+        context: ${APIV3_REPO:-.}
+
+x-runtime: &runtime
+    <<: *image
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 90s
+    tmpfs:
+        - /tmp:size=64m,noexec,nosuid,nodev
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+
+x-application: &application
+    APIV3_CONFIG: /etc/apiv3/config.yaml
+    APIV3_DATABASE_URL:
+        postgres://apiv3_app:${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}@postgres:5432/apiv3
+    APIV3_REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379
+    TMPDIR: /var/lib/apiv3/scratch
+
+services:
+    postgres:
+        image: docker.io/library/postgres:18-alpine
         restart: unless-stopped
-        read_only: true
-        tmpfs:
-            - /tmp:size=64m,noexec,nosuid,nodev
-        volumes:
-            - webscratch:/var/tmp/apiv3
-            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
-            - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
-        security_opt:
-            - no-new-privileges:true
-        cap_drop:
-            - ALL
-        ports:
-            - "127.0.0.1:3000:3000"
-        env_file:
-            - .env.prod
         environment:
-            NODE_ENV: production
-            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
-            TMPDIR: /var/tmp/apiv3
-            PORT: "3000"
-            HOSTNAME: "0.0.0.0"
-            S3_CONDITIONAL_WRITE: "true"
+            POSTGRES_DB: apiv3
+            POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD}
+        volumes:
+            - pgdata:/var/lib/postgresql
+        healthcheck:
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "apiv3"]
+            interval: 5s
+            timeout: 3s
+            retries: 30
+
+    redis:
+        image: docker.io/library/redis:8-alpine
+        restart: unless-stopped
+        environment:
+            REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+        command:
+            - sh
+            - -ec
+            - |
+                printf 'requirepass %s\n' "$$REDISCLI_AUTH" | redis-server - --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+        volumes:
+            - redisdata:/data
+        healthcheck:
+            test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+            interval: 5s
+            timeout: 3s
+            retries: 20
+
+    ctl:
+        <<: *image
+        profiles: [maintenance]
+        entrypoint: ["apiv3ctl"]
+        command: ["check"]
+        env_file: [storage.env]
+        environment:
+            APIV3_CONFIG: /etc/apiv3/config.yaml
+            APIV3_DATABASE_URL:
+                postgres://apiv3_migrator:${DB_MIGRATOR_PASSWORD:?Set
+                DB_MIGRATOR_PASSWORD}@postgres:5432/apiv3
+        volumes:
+            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
+            - objects:/var/lib/apiv3/objects:z
+            - backups:/var/backups/apiv3:z
         depends_on:
             postgres:
                 condition: service_healthy
-            redis:
-                condition: service_healthy
-            seaweedfs:
-                condition: service_started
+
+    web:
+        <<: *runtime
+        env_file: [storage.env, web.env]
+        environment: *application
+        volumes:
+            - ./config.yaml:/etc/apiv3/config.yaml:ro,z
+            - ./build-credentials:/run/credentials/build:ro,z
+            - objects:/var/lib/apiv3/objects:z
+            - webscratch:/var/lib/apiv3/scratch
+        ports:
+            - "127.0.0.1:3400:3400"
+            - "127.0.0.1:9500:9500"
         deploy:
             resources:
                 limits:
@@ -62,124 +98,32 @@ services:
                     memory: 1536M
         healthcheck:
             test:
-                [
-                    "CMD",
-                    "node",
-                    "-e",
-                    "fetch('http://127.0.0.1:3000/v3/ready?scope=deployment').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-                ]
+                - "CMD"
+                - "curl"
+                - "-fsS"
+                - "--max-time"
+                - "4"
+                - "http://127.0.0.1:3400/v3/ready?scope=deployment"
             interval: 15s
             timeout: 5s
             retries: 5
-            start_period: 25s
 
     worker:
-        build:
-            context: ${APIV3_REPO:-.}
-            dockerfile: Dockerfile.worker
-        image: better-apiv3-worker:latest
-        restart: unless-stopped
-        read_only: true
-        tmpfs:
-            - /tmp:size=64m,noexec,nosuid,nodev
+        <<: *runtime
+        command: ["apiv3-worker"]
+        env_file: [storage.env, worker.env]
+        environment: *application
         volumes:
-            - workerscratch:/var/tmp/apiv3
             - ./config.yaml:/etc/apiv3/config.yaml:ro,z
-            - ${APIV3_BUILD_DIR:?Set APIV3_BUILD_DIR}:/run/credentials/build:ro,z
-            - ${APIV3_RELEASE_DIR:?Set APIV3_RELEASE_DIR}:/run/credentials/release:ro,Z
-        security_opt:
-            - no-new-privileges:true
-        cap_drop:
-            - ALL
-        ports:
-            - "127.0.0.1:9101:9101"
-        env_file:
-            - .env.prod
-        environment:
-            NODE_ENV: production
-            APIV3_CONFIG_FILE: /etc/apiv3/config.yaml
-            TMPDIR: /var/tmp/apiv3
-            S3_CONDITIONAL_WRITE: "true"
-        depends_on:
-            postgres:
-                condition: service_healthy
-            redis:
-                condition: service_healthy
-            seaweedfs:
-                condition: service_started
-        deploy:
-            resources:
-                limits:
-                    cpus: "2.0"
-                    memory: 3072M
-        healthcheck:
-            test:
-                [
-                    "CMD",
-                    "node",
-                    "-e",
-                    "fetch('http://127.0.0.1:9101/readyz').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-                ]
-            interval: 15s
-            timeout: 5s
-            retries: 5
-            start_period: 20s
-
-    postgres:
-        image: docker.io/library/postgres:18-alpine
-        restart: unless-stopped
-        environment:
-            POSTGRES_USER: ${POSTGRES_ADMIN_USER:-apiv3_migrator}
-            POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
-            POSTGRES_DB: ${POSTGRES_DB:-better_apiv3}
-        volumes:
-            - pgdata:/var/lib/postgresql
-        healthcheck:
-            test:
-                [
-                    "CMD-SHELL",
-                    "pg_isready -U ${POSTGRES_ADMIN_USER:-apiv3_migrator} -d
-                    ${POSTGRES_DB:-better_apiv3}",
-                ]
-            interval: 10s
-            timeout: 5s
-            retries: 10
-
-    redis:
-        image: docker.io/library/redis:8-alpine
-        restart: unless-stopped
-        environment:
-            REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-            REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-        command:
-            [
-                "sh",
-                "-c",
-                "printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" | redis-server - --appendonly yes
-                --maxmemory 512mb --maxmemory-policy noeviction",
-            ]
-        volumes:
-            - redisdata:/data
-        healthcheck:
-            test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
-            interval: 10s
-            timeout: 3s
-            retries: 10
-
-    seaweedfs:
-        image: docker.io/chrislusf/seaweedfs:4.56
-        restart: unless-stopped
-        command: ["mini", "-dir=/data"]
-        environment:
-            AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
-            AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
-            S3_BUCKET: ${S3_BUCKET:-updates-prod}
-        volumes:
-            - seaweeddata:/data
+            - ./build-credentials:/run/credentials/build:ro,z
+            - ./release-credentials:/run/credentials/release:ro,Z
+            - objects:/var/lib/apiv3/objects:z
+            - workerscratch:/var/lib/apiv3/scratch
 
 volumes:
-    webscratch:
-    workerscratch:
     pgdata:
     redisdata:
-    seaweeddata:
+    objects:
+    webscratch:
+    workerscratch:
+    backups:
