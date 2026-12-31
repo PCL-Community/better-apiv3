@@ -35,6 +35,26 @@ const caBundle = `${rootCertificates.join("\n")}\n`;
 
 const containers = [];
 
+// The demo relies on Podman features: secrets, image volumes and --remote=false.
+const engine = process.env.CONTAINER_ENGINE ?? "podman";
+
+function available(command) {
+    const result = spawnSync(command, ["--version"], { encoding: "utf8" });
+    return !result.error && result.status === 0;
+}
+
+if (!available(engine)) {
+    throw new Error(
+        `${engine} was not found on PATH. The demo requires Podman; to use Docker instead, start the manual stack described in docs/quickstart/00-index.md.`,
+    );
+}
+
+if (engine !== "podman") {
+    throw new Error(
+        `The demo uses Podman-specific features and cannot run on ${engine}. Install Podman, or start the manual stack described in docs/quickstart/00-index.md.`,
+    );
+}
+
 function digest(files, seed = "") {
     const hash = createHash("sha256").update(seed);
 
@@ -59,7 +79,7 @@ const mirrorKey = `${name}-mirror`;
 const cli = ["--remote=false"];
 
 function podman(args, options = {}) {
-    const result = spawnSync("podman", [...cli, ...args], {
+    const result = spawnSync(engine, [...cli, ...args], {
         cwd: root,
         encoding: "utf8",
         ...options,
@@ -70,7 +90,7 @@ function podman(args, options = {}) {
     }
 
     if (result.status !== 0 && !options.allowFailure) {
-        throw new Error(result.stderr?.trim() || `Podman failed: ${args[0]}`);
+        throw new Error(result.stderr?.trim() || `${engine} failed: ${args[0]}`);
     }
 
     return result;
@@ -249,7 +269,7 @@ async function build(signal, rebuild) {
         );
 
         await run(
-            "podman",
+            engine,
             [
                 ...cli,
                 "build",
@@ -445,7 +465,7 @@ async function main() {
             "console",
         ]);
 
-        const logs = spawn("podman", [...cli, "logs", "--follow", web], { stdio: "inherit" });
+        const logs = spawn(engine, [...cli, "logs", "--follow", web], { stdio: "inherit" });
         const finished = once(logs, "exit");
 
         try {

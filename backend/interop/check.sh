@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-engine=${CONTAINER_ENGINE:-podman}
+if [[ -n ${CONTAINER_ENGINE:-} ]]; then
+    engine=$CONTAINER_ENGINE
+elif command -v podman >/dev/null 2>&1; then
+    engine=podman
+elif command -v docker >/dev/null 2>&1; then
+    engine=docker
+else
+    echo 'Missing container engine: install podman or docker, or set CONTAINER_ENGINE' >&2
+    exit 1
+fi
 umask 077
 
 cd "$(dirname "$0")/.."
