@@ -51,7 +51,9 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    let url = env::var("APIV3_DATABASE_URL").context("Set APIV3_DATABASE_URL")?;
+    let url = env::var("APIV3_DATABASE_URL").context(
+        "Set APIV3_DATABASE_URL (export .env.local for direct binary runs; the bun scripts load it through scripts/env.mjs)",
+    )?;
     let pool = db::pool(&url, 2, None)?;
 
     match args.as_slice() {
@@ -80,13 +82,15 @@ async fn main() -> Result<()> {
         }
 
         ["storage-init"] => {
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = apiv3::storage::Store::new(&config)?
+                .context("Configure object_root or s3 in the YAML file selected by APIV3_CONFIG")?;
             store.init().await.map_err(|e| anyhow::anyhow!(e.code()))?;
             println!("Storage ready");
         }
         ["reconcile"] => {
             db::require_current(&pool).await?;
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = apiv3::storage::Store::new(&config)?
+                .context("Configure object_root or s3 in the YAML file selected by APIV3_CONFIG")?;
 
             let bad = store
                 .reconcile(&pool)
@@ -102,7 +106,8 @@ async fn main() -> Result<()> {
         }
         ["gc"] | ["gc", "--apply"] => {
             db::require_current(&pool).await?;
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = apiv3::storage::Store::new(&config)?
+                .context("Configure object_root or s3 in the YAML file selected by APIV3_CONFIG")?;
             let report = apiv3::retention::run(&pool, &store, args.len() == 2)
                 .await
                 .map_err(|e| anyhow::anyhow!(e.code()))?;

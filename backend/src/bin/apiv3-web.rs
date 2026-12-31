@@ -18,7 +18,9 @@ async fn shutdown() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::load()?;
-    let url = env::var("APIV3_DATABASE_URL").context("Set APIV3_DATABASE_URL")?;
+    let url = env::var("APIV3_DATABASE_URL").context(
+        "Set APIV3_DATABASE_URL (export .env.local for direct binary runs; the bun scripts load it through scripts/env.mjs)",
+    )?;
     let pool = db::pool(&url, config.pool_size, None)?;
     db::require_current(&pool).await?;
     let web = service::web(&config, &url, pool)?;

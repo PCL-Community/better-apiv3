@@ -9,7 +9,9 @@ async fn main() -> Result<()> {
     apiv3::service::validate_keys()?;
 
     let db = db::pool(
-        &env::var("APIV3_DATABASE_URL").context("Set APIV3_DATABASE_URL")?,
+        &env::var("APIV3_DATABASE_URL").context(
+            "Set APIV3_DATABASE_URL (export .env.local for direct binary runs; the bun scripts load it through scripts/env.mjs)",
+        )?,
         cfg.pool_size,
         None,
     )?;
