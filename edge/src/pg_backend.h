@@ -2,9 +2,8 @@
 #define APIV3_EDGE_PG_BACKEND_H
 
 /*
- * Direct PostgreSQL (libpq) query layer for public-read endpoints.
- * Uses 100% parameterized queries (PQexecParams) and thread-local persistent
- * connections with automatic reconnect.
+ * Direct PostgreSQL (libpq) query layer with SWR soft/hard TTLs and RefreshMeta
+ * for zero-stall background cache refreshing.
  */
 
 #include "cache.h"
@@ -154,9 +153,20 @@ static LoadStatus pg_load_head(
         snprintf(extra, sizeof(extra), "X-ApiV3-Delegation: %.*s\r\n", (int)delegation_len, delegation);
     }
 
-    uint64_t cache_until = now + 1500ULL;
-    if (cache_until > expires_ms) {
-        cache_until = expires_ms;
+    RefreshMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.kind = ROUTE_HEAD;
+    snprintf(meta.org, sizeof(meta.org), "%s", org);
+    snprintf(meta.project, sizeof(meta.project), "%s", project);
+    snprintf(meta.channel, sizeof(meta.channel), "%s", channel);
+
+    uint64_t soft_until = now + 1200ULL;
+    uint64_t hard_until = now + 6000ULL;
+    if (soft_until > expires_ms) {
+        soft_until = expires_ms;
+    }
+    if (hard_until > expires_ms) {
+        hard_until = expires_ms;
     }
 
     CacheEntry *entry = wire_cache_build_entry(
@@ -164,7 +174,7 @@ static LoadStatus pg_load_head(
         "application/json; charset=UTF-8",
         cc, etag, extra, NULL,
         (const uint8_t *)json, json_len,
-        cache_until, expires_ms
+        soft_until, hard_until, expires_ms, &meta
     );
     PQclear(res);
     if (!entry) {
@@ -221,6 +231,13 @@ static LoadStatus pg_load_index(
         return LOAD_NOT_FOUND;
     }
 
+    RefreshMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.kind = ROUTE_INDEX;
+    snprintf(meta.org, sizeof(meta.org), "%s", org);
+    snprintf(meta.project, sizeof(meta.project), "%s", project);
+    snprintf(meta.hash, sizeof(meta.hash), "%.64s", hash_hex);
+
     char etag[80];
     snprintf(etag, sizeof(etag), "\"%.64s\"", hash_hex);
     uint64_t now = now_ms();
@@ -230,7 +247,7 @@ static LoadStatus pg_load_index(
         "public, max-age=31536000, immutable",
         etag, "", NULL,
         (const uint8_t *)bytes, bytes_len,
-        now + 300000ULL, now + 300000ULL
+        now + 240000ULL, now + 300000ULL, now + 300000ULL, &meta
     );
     PQclear(res);
     if (!entry) {
@@ -285,6 +302,13 @@ static LoadStatus pg_load_delegation(
         return LOAD_NOT_FOUND;
     }
 
+    RefreshMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.kind = ROUTE_DELEGATION;
+    snprintf(meta.org, sizeof(meta.org), "%s", org);
+    snprintf(meta.project, sizeof(meta.project), "%s", project);
+    snprintf(meta.hash, sizeof(meta.hash), "%.64s", hash_hex);
+
     char etag[80];
     snprintf(etag, sizeof(etag), "\"%.64s\"", hash_hex);
     uint64_t now = now_ms();
@@ -294,7 +318,7 @@ static LoadStatus pg_load_delegation(
         "public, max-age=31536000, immutable",
         etag, "", NULL,
         (const uint8_t *)bytes, bytes_len,
-        now + 300000ULL, now + 300000ULL
+        now + 240000ULL, now + 300000ULL, now + 300000ULL, &meta
     );
     PQclear(res);
     if (!entry) {
@@ -413,6 +437,17 @@ static LoadStatus pg_load_announcements(
     char etag[80];
     snprintf(etag, sizeof(etag), "\"%s\"", etag_hex);
 
+    RefreshMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.kind = ROUTE_ANNOUNCEMENTS;
+    snprintf(meta.org, sizeof(meta.org), "%s", org);
+    snprintf(meta.project, sizeof(meta.project), "%s", project);
+    snprintf(meta.channel, sizeof(meta.channel), "%s", channel ? channel : "");
+    snprintf(meta.platform, sizeof(meta.platform), "%s", platform ? platform : "");
+    snprintf(meta.pkg, sizeof(meta.pkg), "%s", pkg ? pkg : "");
+    snprintf(meta.locale, sizeof(meta.locale), "%s", locale ? locale : "");
+    meta.limit = limit;
+
     uint64_t now = now_ms();
     CacheEntry *entry = wire_cache_build_entry(
         cache_key, cache_key_len,
@@ -420,7 +455,7 @@ static LoadStatus pg_load_announcements(
         "public, max-age=60, stale-while-revalidate=30",
         etag, "", "Accept-Language",
         (const uint8_t *)json, json_len,
-        now + 2000ULL, now + 60000ULL
+        now + 1800ULL, now + 10000ULL, now + 60000ULL, &meta
     );
     PQclear(res);
     if (!entry) {
@@ -428,6 +463,25 @@ static LoadStatus pg_load_announcements(
     }
     *out_entry = entry;
     return LOAD_OK;
+}
+
+static LoadStatus pg_refresh_entry(PgThreadConn *pg, const CacheEntry *old_e, CacheEntry **out_new) {
+    const RefreshMeta *m = &old_e->meta;
+    switch (m->kind) {
+        case ROUTE_HEAD:
+            return pg_load_head(pg, old_e->key, old_e->key_len, m->org, m->project, m->channel, out_new);
+        case ROUTE_INDEX:
+            return pg_load_index(pg, old_e->key, old_e->key_len, m->org, m->project, m->hash, out_new);
+        case ROUTE_DELEGATION:
+            return pg_load_delegation(pg, old_e->key, old_e->key_len, m->org, m->project, m->hash, out_new);
+        case ROUTE_ANNOUNCEMENTS:
+            return pg_load_announcements(
+                pg, old_e->key, old_e->key_len, m->org, m->project,
+                m->channel, m->platform, m->pkg, m->locale, m->limit, out_new
+            );
+        default:
+            return LOAD_NOT_FOUND;
+    }
 }
 
 #endif /* APIV3_EDGE_PG_BACKEND_H */

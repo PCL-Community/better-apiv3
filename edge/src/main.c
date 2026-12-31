@@ -21,6 +21,7 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <time.h>
 
 static EdgeApp *g_app = NULL;
@@ -29,6 +30,20 @@ static void on_signal(int sig) {
     (void)sig;
     if (g_app) {
         atomic_store_explicit(&g_app->stop, true, memory_order_relaxed);
+    }
+}
+
+static void raise_nofile_limit(void) {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0) {
+        rlim_t target = 65536;
+        if (rl.rlim_max != RLIM_INFINITY && target > rl.rlim_max) {
+            target = rl.rlim_max;
+        }
+        if (rl.rlim_cur < target) {
+            rl.rlim_cur = target;
+            (void)setrlimit(RLIMIT_NOFILE, &rl);
+        }
     }
 }
 
@@ -128,6 +143,22 @@ static void refresh_probes(EdgeApp *app, PgThreadConn *pg, bool probe_deps) {
         app->ready_deploy_entry = de;
     }
     pthread_rwlock_unlock(&app->probe_lock);
+    atomic_fetch_add_explicit(&app->probe_gen, 1, memory_order_release);
+}
+
+static void drain_cache_refreshes(EdgeApp *app, PgThreadConn *pg) {
+    CacheEntry *old_e;
+    while ((old_e = refresh_queue_pop(&app->cache.refresh_q)) != NULL) {
+        CacheEntry *fresh = NULL;
+        LoadStatus st = pg_refresh_entry(pg, old_e, &fresh);
+        if (st == LOAD_OK && fresh) {
+            wire_cache_put(&app->cache, fresh);
+            cache_entry_release(fresh);
+        } else {
+            atomic_store_explicit(&old_e->refreshing, false, memory_order_release);
+        }
+        cache_entry_release(old_e);
+    }
 }
 
 static void flush_rate_limits_to_redis(EdgeApp *app) {
@@ -159,11 +190,13 @@ static void *bg_thread_main(void *arg) {
     unsigned tick = 0;
 
     while (!atomic_load_explicit(&app->stop, memory_order_relaxed)) {
-        bool probe = (tick % 3 == 0); /* ~250ms readiness refresh */
-        refresh_probes(app, &pg, probe);
-        flush_rate_limits_to_redis(app);
+        drain_cache_refreshes(app, &pg);
+        if (tick % 3 == 0) {
+            refresh_probes(app, &pg, (tick % 6 == 0)); /* ~150ms health, ~300ms deps */
+            flush_rate_limits_to_redis(app);
+        }
         tick++;
-        struct timespec slp = { .tv_sec = 0, .tv_nsec = 85000000L }; /* 85ms */
+        struct timespec slp = { .tv_sec = 0, .tv_nsec = 50000000L }; /* 50ms */
         nanosleep(&slp, NULL);
     }
 
@@ -188,6 +221,7 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
+    raise_nofile_limit();
 
     const char *dsn = getenv("DATABASE_URL");
     if (!dsn || dsn[0] == '\0') {
@@ -222,9 +256,9 @@ int main(void) {
     rl_init(&app.rl, app.cfg.rate_limit_enabled, app.cfg.rate_limit_public);
     redis_parse_url(&app.redis, app.cfg.redis_url);
     pthread_rwlock_init(&app.probe_lock, NULL);
+    atomic_init(&app.probe_gen, 0);
     atomic_init(&app.stop, false);
 
-    /* Initial synchronous probe before opening listening sockets */
     PgThreadConn init_pg = { .conn = NULL, .dsn = app.cfg.pg_dsn };
     refresh_probes(&app, &init_pg, true);
     pg_close(&init_pg);
@@ -245,6 +279,10 @@ int main(void) {
         workers[i].app = &app;
         workers[i].conns = (Conn **)calloc(MAX_FD_SLOTS, sizeof(Conn *));
         workers[i].ev_fd = kqueue();
+        pthread_mutex_init(&workers[i].acc_mu, NULL);
+        struct kevent uev;
+        EV_SET(&uev, WAKE_USER_IDENT, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+        kevent(workers[i].ev_fd, &uev, 1, NULL, 0, NULL);
         seed_rng(workers[i].rng_state, i);
         pthread_create(&tids[i], NULL, worker_thread_main, &workers[i]);
     }
@@ -266,7 +304,7 @@ int main(void) {
     struct kevent aev;
     EV_SET(&aev, listen_fd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, NULL);
     kevent(acc_kq, &aev, 1, NULL, 0, NULL);
-    struct timespec ats = { .tv_sec = 0, .tv_nsec = 100000000L };
+    struct timespec ats = { .tv_sec = 0, .tv_nsec = 50000000L };
     unsigned rr = 0;
     while (!atomic_load_explicit(&app.stop, memory_order_relaxed)) {
         struct kevent out;
@@ -279,7 +317,7 @@ int main(void) {
                 if (cfd < 0) {
                     break;
                 }
-                register_client_on_worker(&workers[rr % (unsigned)app.cfg.workers], cfd, &peer);
+                worker_enqueue_accepted(&workers[rr % (unsigned)app.cfg.workers], cfd, peer.sin_addr);
                 rr++;
             }
         }
