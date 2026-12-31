@@ -13,7 +13,8 @@ runtime image. Neither process needs Node.js or Bun on the server.
 ## Try the console
 
 From the repository root on Linux, install Node.js 26, Bun 1.5, stable Rust, a C toolchain,
-pkg-config, OpenSSL development files with ML-DSA support (3.5 or later) and rootless Podman.
+pkg-config, OpenSSL development files with ML-DSA support (3.5 or later) and rootless Podman. The
+manual stack below also runs on Docker Compose; the demo launcher itself needs Podman.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -40,6 +41,9 @@ a time.
 
 ## Develop locally
 
+For a step-by-step setup of a working local environment, including the failure points seen during
+first start, follow the [quickstart](docs/quickstart/00-index.md).
+
 The development stack uses PostgreSQL 18 and Redis 8. The test profile has its own services. Use a
 fresh database with the [Rust schema](backend/sql). Keep the development, test and demo databases
 separate.
@@ -47,7 +51,7 @@ separate.
 ```sh
 cp -n .env.example .env.local
 cp -n backend/apiv3.example.yaml backend/apiv3.yaml
-podman-compose up -d postgres redis
+docker compose up -d postgres redis   # or podman-compose
 ```
 
 Edit [the local environment](.env.example) and the [YAML settings](backend/apiv3.example.yaml). Set
@@ -58,10 +62,14 @@ containing your numeric GitHub ID and use `http://localhost:3400` for the origin
 `APIV3_GITHUB_SECRET` and independent 32-byte keys for `APIV3_SESSION_KEY` and `APIV3_MIRROR_KEY`.
 Generate each key separately with `openssl rand -hex 32`.
 
-Once PostgreSQL is ready, run these commands from the repository root. Bun loads `.env.local`. When
-calling binaries directly, export the variables in their process environment.
+Once PostgreSQL is ready, run these commands from the repository root. Run `bun run doctor` first to
+check the tools, configuration, environment variables and connections in one pass. The `ctl`, `dev`,
+`worker` and `start` scripts load `.env.local` through `scripts/env.mjs`; when calling a binary
+directly, export the variables yourself (see
+[configure the process](docs/quickstart/03-configure.md)).
 
 ```sh
+bun run doctor
 bun run ctl check
 bun run ctl migrate
 bun run ctl storage-init
@@ -115,7 +123,9 @@ The macOS build counter advances separately. See the
 | Command                             | Purpose                                                                          |
 | ----------------------------------- | -------------------------------------------------------------------------------- |
 | `bun run demo`                      | Open an isolated local preview with sample content                               |
+| `bun run doctor`                    | Check tools, config, environment and service connections in one pass             |
 | `bun run dev`                       | Build the console and run the Rust web process in debug mode                     |
+| `bun run dev:web`                   | Run the Rust web process without rebuilding the console                          |
 | `bun run build`                     | Export the Next.js console and build the workspace binaries in release mode      |
 | `bun run start`, `bun run worker`   | Run the built Web or Worker                                                      |
 | `bun run ctl …`                     | Run `apiv3ctl` with the local configuration                                      |
@@ -123,6 +133,7 @@ The macOS build counter advances separately. See the
 | `bun run format:check`              | Check formatting with Prettier without writing files                             |
 | `bun run format`                    | Apply Prettier to supported files across the workspace                           |
 | `bun run lint`, `bun run typecheck` | Run ESLint, Clippy and TypeScript checks                                         |
+| `bun run check`                     | Run formatting, lint, typecheck, OpenAPI and test checks                         |
 | `bun run test`                      | Run workspace tests and the console unit tests                                   |
 | `bun run test:interop`              | Run the public API, database, publication, mirror and browser suites             |
 | `bun run test:capacity`             | Exercise a signed pause and console activity during 300 concurrent reads         |
