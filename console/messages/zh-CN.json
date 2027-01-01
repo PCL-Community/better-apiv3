@@ -30,7 +30,9 @@
         "loading": "加载中…",
         "loadingAriaLabel": "正在加载",
         "toggleOn": "开",
-        "toggleOff": "关"
+        "toggleOff": "关",
+        "comingSoonTitle": "即将推出",
+        "comingSoonDesc": "此页面正在使用新控制台重写中。"
     },
     "Nav": {
         "accountSecurity": "账号安全",
@@ -490,7 +492,9 @@
         "validationSlug": "请输入 1 到 63 个小写英文字母、数字或连字符。开头和结尾不能用连字符。",
         "validationDefaultLocale": "默认语言必须在支持的语言中",
         "createdFlash": "项目已创建",
-        "createFailed": "创建项目失败"
+        "createFailed": "创建项目失败",
+        "backToList": "返回项目列表",
+        "switchProject": "切换项目"
     },
     "Members": {
         "title": "成员",
@@ -548,9 +552,9 @@
     },
     "AccessRules": {
         "title": "登录规则",
-        "kindGithubUser": "GitHub 用户",
-        "kindGithubOrg": "GitHub 组织",
-        "kindGithubTeam": "GitHub Team",
+        "kindGithubUser": "用户",
+        "kindGithubOrg": "组织",
+        "kindGithubTeam": "Team",
         "colKind": "类型",
         "colTarget": "目标",
         "colRole": "映射角色",
@@ -613,7 +617,9 @@
         "listAriaLabel": "组织审计日志",
         "emptyTitle": "暂无审计日志",
         "emptyDesc": "当前筛选条件下没有找到操作记录。",
-        "loadMore": "加载更多"
+        "loadMore": "加载更多",
+        "colActions": "操作",
+        "copyMetadata": "复制详情"
     },
     "OrgSettings": {
         "title": "组织设置",

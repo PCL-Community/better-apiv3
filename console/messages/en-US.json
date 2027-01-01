@@ -30,7 +30,9 @@
         "loading": "Loading…",
         "loadingAriaLabel": "Loading",
         "toggleOn": "On",
-        "toggleOff": "Off"
+        "toggleOff": "Off",
+        "comingSoonTitle": "Coming soon",
+        "comingSoonDesc": "This page is being rebuilt with the new console."
     },
     "Nav": {
         "accountSecurity": "Account security",
@@ -490,7 +492,9 @@
         "validationSlug": "Use 1 to 63 lowercase letters (a–z), numbers or hyphens. Start and end with a letter or number.",
         "validationDefaultLocale": "The default language must be included in supported languages.",
         "createdFlash": "Project created",
-        "createFailed": "Failed to create project"
+        "createFailed": "Failed to create project",
+        "backToList": "Back to projects",
+        "switchProject": "Switch project"
     },
     "Members": {
         "title": "Members",
@@ -548,9 +552,9 @@
     },
     "AccessRules": {
         "title": "Access rules",
-        "kindGithubUser": "GitHub user",
-        "kindGithubOrg": "GitHub organization",
-        "kindGithubTeam": "GitHub Team",
+        "kindGithubUser": "User",
+        "kindGithubOrg": "Organization",
+        "kindGithubTeam": "Team",
         "colKind": "Type",
         "colTarget": "Target",
         "colRole": "Mapped role",
@@ -613,7 +617,9 @@
         "listAriaLabel": "Organization audit log",
         "emptyTitle": "No audit logs yet",
         "emptyDesc": "No audit events matched the current filters.",
-        "loadMore": "Load more"
+        "loadMore": "Load more",
+        "colActions": "Actions",
+        "copyMetadata": "Copy details"
     },
     "OrgSettings": {
         "title": "Organization settings",
