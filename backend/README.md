@@ -42,6 +42,12 @@ target/debug/apiv3ctl check worker
 target/debug/apiv3-web
 ```
 
+For live console development, run `bun run dev` from the workspace root. Its debug Web binary uses
+`--dev-api` to serve API requests on `127.0.0.1:3401` without reading the asset directory. Vite
+handles the browser connection on `http://localhost:3400`. See the
+[console guide](../console/README.md) for details. The regular Web command and `apiv3ctl check web`
+require the complete bundle, including `pages.json`, when the console is enabled.
+
 Run `target/debug/apiv3-worker` separately. For a read-only API without the console, omit the
 `console` section. A worker requires a local object directory or S3. See
 [deployment](../docs/runbooks/deployment.md) for the production image, database roles, external
@@ -101,4 +107,4 @@ export APIV3_S3_SECRET_ACCESS_KEY=devsecret
 
 Use `bun run openapi:export` after a contract change. The public and administrative specifications
 live in [openapi](../openapi). The admin schema also generates the
-[console API types](../console/src/client/api.d.ts).
+[console API types](../console/src/api/generated/api.d.ts).

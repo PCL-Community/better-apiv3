@@ -67,9 +67,9 @@ containing your numeric GitHub ID and use `http://localhost:3400` for the origin
 `APIV3_GITHUB_SECRET` and independent 32-byte keys for `APIV3_SESSION_KEY` and `APIV3_MIRROR_KEY`.
 Generate each key separately with `openssl rand -hex 32`.
 
-Once PostgreSQL is ready, run these commands from the repository root. The `ctl`, `dev`, `dev:web`,
-`worker`, `start` and `doctor` scripts read `.env.local` through [scripts/env.ts](scripts/env.ts).
-Exported variables take precedence. For direct binary runs,
+Once PostgreSQL is ready, run these commands from the repository root. The `ctl`, `dev`, `dev:api`,
+`dev:web`, `worker`, `start` and `doctor` scripts read `.env.local` through
+[scripts/env.ts](scripts/env.ts). Exported variables take precedence. For direct binary runs,
 [set the process environment](docs/quickstart/03-configure.md) first.
 
 ```sh
@@ -95,10 +95,15 @@ resumes the action in sudo mode. The default window lasts 15 minutes in the same
 organization. Open the profile menu to see the time left or exit early. Critical changes such as
 transferring ownership or rotating signing keys require fresh confirmation every time.
 
-For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart with
-`bun run dev` after changing the console. For Rust or configuration changes alone, use
-`bun run dev:web` to reuse the built assets. See the [backend guide](backend/README.md) for build
-requirements, tests and direct binary commands.
+Vite serves the console at `http://localhost:3400` and forwards API requests to Rust on
+`127.0.0.1:3401`. Keep both ports free. React and CSS edits apply through hot module replacement.
+Restart `bun run dev` after Rust changes, or run `bun run dev:api` and `bun run dev:console` in
+separate terminals to restart them independently. Use `bun run dev:web` to check a built bundle with
+Rust's production content security policy.
+
+For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. See the
+[console guide](console/README.md) and [backend guide](backend/README.md) for build requirements,
+tests and direct binary commands.
 
 To use the development containers, stop host processes listening on port 3400. Supply the four
 console and mirror credentials in `.env.local`, copy `infra/runtime/development.yaml` to
@@ -130,26 +135,27 @@ The macOS build counter advances separately. See the
 
 ## Commands
 
-| Command                             | Purpose                                                                          |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `bun run demo`                      | Open an isolated local preview with sample content                               |
-| `bun run doctor`                    | Check tools, config, environment and service connections in one pass             |
-| `bun run dev`                       | Build the console and run the Rust web process in debug mode                     |
-| `bun run dev:web`                   | Run the Rust web process without rebuilding the console                          |
-| `bun run build`                     | Build the Vite console and build the workspace binaries in release mode          |
-| `bun run start`, `bun run worker`   | Run the built Web or Worker                                                      |
-| `bun run ctl …`                     | Run `apiv3ctl` with the local configuration                                      |
-| `bun run console:build`             | Build the console to `console/dist`                                              |
-| `bun run format:check`              | Check formatting with Prettier without writing files                             |
-| `bun run format`                    | Apply Prettier to supported files across the workspace                           |
-| `bun run lint`, `bun run typecheck` | Run ESLint, Clippy and TypeScript checks                                         |
-| `bun run check`                     | Run formatting, lint, typecheck, OpenAPI and test checks                         |
-| `bun run console:test`              | Run the console unit tests with Bun                                              |
-| `bun run test`                      | Run Rust workspace, console and development script tests                         |
-| `bun run test:interop`              | Run the public API, database, publication, mirror and browser suites             |
-| `bun run test:capacity`             | Exercise a signed pause and console activity during 300 concurrent reads         |
-| `bun run openapi:export`            | Regenerate the public and console specifications and console API types           |
-| `bun run openapi:check`             | Check both API documents and TypeScript declarations independently of formatting |
+| Command                                  | Purpose                                                                          |
+| ---------------------------------------- | -------------------------------------------------------------------------------- |
+| `bun run demo`                           | Open an isolated local preview with sample content                               |
+| `bun run doctor`                         | Check tools, config, environment and service connections in one pass             |
+| `bun run dev`                            | Run Vite with HMR and the Rust API together                                      |
+| `bun run dev:api`, `bun run dev:console` | Start only the development API or Vite                                           |
+| `bun run dev:web`                        | Build the console and serve it from Rust Web                                     |
+| `bun run build`                          | Build the Vite console and build the workspace binaries in release mode          |
+| `bun run start`, `bun run worker`        | Run the built Web or Worker                                                      |
+| `bun run ctl …`                          | Run `apiv3ctl` with the local configuration                                      |
+| `bun run console:build`                  | Build the console to `console/dist`                                              |
+| `bun run format:check`                   | Check formatting with Prettier without writing files                             |
+| `bun run format`                         | Apply Prettier to supported files across the workspace                           |
+| `bun run lint`, `bun run typecheck`      | Run ESLint, Clippy and TypeScript checks                                         |
+| `bun run check`                          | Run formatting, lint, typecheck, OpenAPI and test checks                         |
+| `bun run console:test`                   | Run the console unit tests with Bun                                              |
+| `bun run test`                           | Run Rust workspace, console and development script tests                         |
+| `bun run test:interop`                   | Run the public API, database, publication, mirror and browser suites             |
+| `bun run test:capacity`                  | Exercise a signed pause and console activity during 300 concurrent reads         |
+| `bun run openapi:export`                 | Regenerate the public and console specifications and console API types           |
+| `bun run openapi:check`                  | Check both API documents and TypeScript declarations independently of formatting |
 
 ## Repository layout
 

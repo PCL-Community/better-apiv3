@@ -29,9 +29,10 @@ See the [recovery guide](../runbooks/backup-and-pitr.md).
 
 ## `404 ROUTE_NOT_FOUND` on `/` or `/admin`
 
-Check that `APIV3_CONFIG` points to the intended YAML file and the `console` section is enabled. Set
-`console.assets` to `console/dist`. Restart with `bun run dev` to generate Vite assets and load the
-new HTML entry point.
+During development, open `http://localhost:3400/admin`. Port 3401 only serves the API. Check that
+`APIV3_CONFIG` selects the intended YAML file and the `console` section is enabled. For the bundled
+server, set `console.assets` to `console/dist` and run `bun run dev:web` to build and serve the
+entry point and the page manifest together.
 
 ## Missing console credentials
 
@@ -48,18 +49,20 @@ different origins. Use `http://localhost:3400` for the default local console and
 ## Demo startup
 
 [The demo launcher](../../scripts/demo.ts) uses Podman secrets and local container storage. Install
-rootless Podman or set `CONTAINER_ENGINE` to the Podman executable. For a Docker-only machine,
-[start the development services](02-services.md) and follow the manual setup. To stop an existing
-demo, run `bun run demo --stop` with the same `APIV3_DEMO_INSTANCE`.
+rootless Podman on Linux. If you export `CONTAINER_ENGINE=docker` for the integration tests, the
+demo still uses local `podman`. To select a custom Podman executable, set `CONTAINER_ENGINE` to its
+path. On a Docker-only machine, [start the development services](02-services.md) and follow the
+manual setup. To stop an existing demo, run `bun run demo --stop` with the same
+`APIV3_DEMO_INSTANCE`.
 
 ## Port in use
 
-A running Web process occupies the configured `listen` address. Stop it before restarting or change
-the port along with `console.origin` and the OAuth callback. The demo uses port 3468. The default
-development server uses port 3400.
+Live development requires `localhost:3400` for Vite and `127.0.0.1:3401` for Rust. Stop any previous
+processes using those ports. The bundled server uses `listen` from the YAML file. If you change its
+address, update `console.origin` and the OAuth callback. The demo uses port 3468.
 
 ## More diagnostics
 
 - [Environment settings and their consumers](../runbooks/environment.md)
 - [Backend build and test requirements](../../backend/README.md)
-- [Deployment readiness](http://127.0.0.1:3400/v3/ready?scope=deployment)
+- [Deployment readiness](http://localhost:3400/v3/ready?scope=deployment)

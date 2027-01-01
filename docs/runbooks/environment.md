@@ -2,10 +2,11 @@
 
 Use [apiv3.example.yaml](../../backend/apiv3.example.yaml) for settings and
 [.env.example](../../.env.example) for local process variables. Use different values for
-development, tests, staging and production. The `dev`, `dev:web`, `start`, `worker`, `ctl` and
-`doctor` commands read the repository's `.env.local` through [scripts/env.ts](../../scripts/env.ts).
-Exported variables take precedence. For direct binary runs, supply the environment through the
-service manager, the shell or Compose. The local preview uses its own isolated configuration.
+development, tests, staging and production. The `dev`, `dev:api`, `dev:web`, `start`, `worker`,
+`ctl` and `doctor` commands read the repository's `.env.local` through
+[scripts/env.ts](../../scripts/env.ts). Exported variables take precedence. For direct binary runs,
+supply the environment through the service manager, the shell or Compose. The local preview uses its
+own isolated configuration.
 
 ## Service credentials
 
@@ -47,7 +48,10 @@ connects over its private local network.
 - `console.origin` is the browser origin, including a nonstandard port if used. Use an HTTPS DNS
   name without path, credentials, query or fragment. For local development use
   `http://localhost:3400`. `console.assets` points at the Vite output directory. For the image use
-  `/app/console/dist`.
+  `/app/console/dist`. Deploy `pages.json`, `index.html` and the bundled assets together.
+  `bun run dev` uses Vite on `localhost:3400` and the debug API on `127.0.0.1:3401`. It keeps the
+  same configuration and skips reading the assets directory. Use loopback metrics in this mode. See
+  [console development](../../console/README.md#development).
 - `console.allowed_github_ids` accepts numeric user IDs. Include the first operator. An ID grants
   sign-in eligibility. Use `bootstrap` to assign ownership. `require_all_rules` selects all enabled
   login rules instead of any one rule for other users.
@@ -88,6 +92,7 @@ context when the stack lives outside the checkout. `APIV3_IMAGE` names the image
 
 The test scripts use `APIV3_TEST_DATABASE_URL`, `APIV3_TEST_REDIS_URL` and optionally
 `APIV3_TEST_S3_ENDPOINT`. The latter uses the regular S3 credentials in an isolated test shell.
-`PLAYWRIGHT_CHROMIUM_PATH` selects a browser binary and `CONTAINER_ENGINE` defaults to Podman.
+`PLAYWRIGHT_CHROMIUM_PATH` selects a browser binary. `CONTAINER_ENGINE` overrides engine detection
+for the integration tests. The isolated demo uses local Podman even when tests use Docker.
 `APIV3_DEMO_INSTANCE` selects a local demo namespace. Keep all of these settings out of service
 environments.

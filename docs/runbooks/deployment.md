@@ -173,6 +173,14 @@ renewal and pause. Verify a backup and isolated restore before opening productio
    Otherwise keep publication stopped and repair forward. Never replace a newer published sequence
    with an older backup. Reconcile GitHub and signer receipts before resuming.
 
+### Upgrading the console
+
+Ship the matching Web binary, `index.html`, `pages.json` and assets in the same release. Web loads
+the entry paths and content security policy at startup. Migration `015_console_lists.sql` creates
+indexes and a view over existing targets. Allow time for index creation on large release and package
+histories and reapply the application grants after migration. Existing projects, release drafts and
+published data stay in place.
+
 ### Upgrading an existing installation to sudo mode
 
 Before the maintenance window, check that at least one owner can sign in and use a registered

@@ -67,7 +67,7 @@ the same mirror key for both services.
 
 ## How variables reach the binaries
 
-`bun run dev`, `dev:web`, `start`, `worker`, `ctl` and `doctor` share
+`bun run dev`, `dev:api`, `dev:web`, `start`, `worker`, `ctl` and `doctor` share
 [the environment loader](../../scripts/env.ts). It reads the repository's `.env.local` as data. An
 exported variable wins over the file, even when its value is empty. If the file is absent, the
 commands use the existing process environment. The isolated demo has its own settings.
@@ -84,7 +84,8 @@ bun run ctl check
 ```
 
 `doctor` checks the local tools, settings and service connections. A fresh checkout may have
-warnings about migrations, storage and Vite assets. The next step initializes these. The Rust CLI
-validates the complete YAML schema with `ctl check`.
+warnings about migrations, storage and Vite assets. The next step prepares the database and storage.
+Live development uses Vite directly. Run `bun run console:build` before checking the static bundle.
+The Rust CLI validates the complete YAML schema with `ctl check`.
 
 [Initialize the database and start Web](04-first-run.md)
