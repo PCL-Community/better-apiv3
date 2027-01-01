@@ -1,7 +1,16 @@
 import type { ResultOf, Payload } from "./contract";
-import { apiFetch, read, confirmAction, ApiClientError } from "@/lib/api";
+import {
+    actionSignal,
+    apiFetch,
+    read,
+    confirmAction,
+    ApiClientError,
+    notifySecurityChange,
+    post,
+} from "@/lib/api";
 import type { AccessRuleDto, AuditLogListDto, MemberDto, OrganizationDto } from "./types";
 import { notFound } from "./navigation";
+import { differences } from "./changes";
 
 export type Account = ResultOf<"account">;
 
@@ -45,10 +54,22 @@ export function signIn() {
 
 export async function signOut() {
     await apiFetch("/control/logout", { method: "POST" });
+    notifySecurityChange();
     location.replace("/login");
 }
 
 export const securitySummary = () => read<ResultOf<"security">>("/control/security");
+
+export function sudoStatus(organizationId: string, signal: AbortSignal) {
+    return apiFetch<ResultOf<"sudoStatus">>(`/control/organizations/${organizationId}/sudo`, {
+        signal,
+    });
+}
+
+export async function endSudo(organizationId: string) {
+    await post<ResultOf<"endSudo">>(`/control/organizations/${organizationId}/sudo/end`, {});
+    notifySecurityChange();
+}
 
 function access(id: string) {
     return read<ResultOf<"access">>(`/control/organizations/${id}/access`);
@@ -111,26 +132,23 @@ export async function changeAccess(
     edit: Payload<"changeAccess">["edit"],
     label: string,
 ) {
+    const signal = actionSignal();
     const existing = await access(org);
     const current =
         edit.kind === "set_member"
             ? existing.members.find((m) => m.identity_id === edit.identity)
             : undefined;
 
-    const role = "role" in edit ? edit.role : undefined;
-    const changes: Parameters<typeof confirmAction>[2]["changes"] = [];
-
-    if (role && role !== current?.explicit_role) {
-        changes.push({ field: "role", before: current?.explicit_role ?? undefined, after: role });
-    }
-
-    if (edit.kind === "set_member" && edit.disabled !== !!current?.disabled_at) {
-        changes.push({
-            field: "status",
-            before: String(edit.disabled),
-            after: String(!edit.disabled),
-        });
-    }
+    const removed =
+        edit.kind === "delete_rule" ? existing.rules?.find((rule) => rule.id === edit.id) : null;
+    const changes = differences(
+        ["role", removed?.role ?? current?.explicit_role, "role" in edit ? edit.role : null],
+        [
+            "status",
+            current ? !current.disabled : null,
+            edit.kind === "set_member" ? !edit.disabled : null,
+        ],
+    );
 
     await confirmAction(
         `/control/organizations/${org}/access`,
@@ -140,6 +158,7 @@ export async function changeAccess(
             labels: [(await getOrganization(org)).name, label],
             changes,
         },
+        signal,
     );
 }
 

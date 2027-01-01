@@ -174,6 +174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/control/organizations/{id}/sudo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看当前会话在该组织的 Sudo 剩余时间 */
+        get: operations["sudoStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/control/organizations/{id}/sudo/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 结束当前会话在该组织的 Sudo 模式 */
+        post: operations["endSudo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/control/organizations/{id}": {
         parameters: {
             query?: never;
@@ -853,6 +887,7 @@ export interface components {
             /** Format: uuid */
             id?: string | null;
         };
+        EndSudo: Record<string, never>;
         RenameOrganization: {
             name: string;
             previous_name: string;
@@ -1184,6 +1219,8 @@ export interface components {
                   kind: "bind";
                   /** Format: int64 */
                   revision: number;
+                  /** Format: int64 */
+                  projectRevision: number;
                   profile: components["schemas"]["Source"];
               }
             | {
@@ -1565,6 +1602,12 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        ResultSudoStatus: {
+            /** Format: int32 */
+            remainingSeconds: number;
+            /** Format: uint16 */
+            timeoutMinutes: number;
         };
         ResultMemberships: {
             members: components["schemas"]["ResultMember"][];
@@ -2022,6 +2065,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description 需要先登记通行密钥 */
+        428: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description 请求过于频繁 */
         429: {
             headers: {
@@ -2266,6 +2318,7 @@ export interface operations {
             404: components["responses"]["404"];
             409: components["responses"]["409"];
             413: components["responses"]["413"];
+            428: components["responses"]["428"];
             429: components["responses"]["429"];
             500: components["responses"]["500"];
             503: components["responses"]["503"];
@@ -2337,6 +2390,7 @@ export interface operations {
             404: components["responses"]["404"];
             409: components["responses"]["409"];
             413: components["responses"]["413"];
+            428: components["responses"]["428"];
             429: components["responses"]["429"];
             500: components["responses"]["500"];
             503: components["responses"]["503"];
@@ -2365,6 +2419,72 @@ export interface operations {
                         /** Format: int64 */
                         count: number;
                     };
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["401"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
+            429: components["responses"]["429"];
+            500: components["responses"]["500"];
+            503: components["responses"]["503"];
+        };
+    };
+    sudoStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultSudoStatus"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["401"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
+            429: components["responses"]["429"];
+            500: components["responses"]["500"];
+            503: components["responses"]["503"];
+        };
+    };
+    endSudo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndSudo"];
+            };
+        };
+        responses: {
+            /** @description 操作结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultSudoStatus"];
                 };
             };
             400: components["responses"]["400"];
@@ -2515,6 +2635,8 @@ export interface operations {
                               options: {
                                   publicKey: Record<string, never>;
                               };
+                              /** @description 仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。 */
+                              sudoTimeoutMinutes?: number;
                           };
                 };
             };
@@ -2524,6 +2646,7 @@ export interface operations {
             404: components["responses"]["404"];
             409: components["responses"]["409"];
             413: components["responses"]["413"];
+            428: components["responses"]["428"];
             429: components["responses"]["429"];
             500: components["responses"]["500"];
             503: components["responses"]["503"];
@@ -2932,21 +3055,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json":
-                        | {
-                              /** Format: uuid */
-                              id: string;
-                              jobs: string[];
-                              /** @constant */
-                              status: "ready";
-                          }
-                        | {
-                              /** @constant */
-                              status: "confirm";
-                              options: {
-                                  publicKey: Record<string, never>;
-                              };
-                          };
+                    "application/json": {
+                        /** @constant */
+                        status: "ready";
+                        /** Format: uuid */
+                        id: string;
+                        jobs: string[];
+                    };
                 };
             };
             400: components["responses"]["400"];
@@ -3199,6 +3314,8 @@ export interface operations {
                               options: {
                                   publicKey: Record<string, never>;
                               };
+                              /** @description 仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。 */
+                              sudoTimeoutMinutes?: number;
                           };
                 };
             };
@@ -3208,6 +3325,7 @@ export interface operations {
             404: components["responses"]["404"];
             409: components["responses"]["409"];
             413: components["responses"]["413"];
+            428: components["responses"]["428"];
             429: components["responses"]["429"];
             500: components["responses"]["500"];
             503: components["responses"]["503"];
@@ -3654,20 +3772,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json":
-                        | {
-                              /** Format: uuid */
-                              id: string;
-                              /** @constant */
-                              status: "ready";
-                          }
-                        | {
-                              /** @constant */
-                              status: "confirm";
-                              options: {
-                                  publicKey: Record<string, never>;
-                              };
-                          };
+                    "application/json": {
+                        /** @constant */
+                        status: "ready";
+                        /** Format: uuid */
+                        id: string;
+                    };
                 };
             };
             400: components["responses"]["400"];
@@ -3737,20 +3847,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json":
-                        | {
-                              /** Format: uuid */
-                              id: string;
-                              /** @constant */
-                              status: "ready";
-                          }
-                        | {
-                              /** @constant */
-                              status: "confirm";
-                              options: {
-                                  publicKey: Record<string, never>;
-                              };
-                          };
+                    "application/json": {
+                        /** @constant */
+                        status: "ready";
+                        /** Format: uuid */
+                        id: string;
+                    };
                 };
             };
             400: components["responses"]["400"];
@@ -3831,6 +3933,8 @@ export interface operations {
                               options: {
                                   publicKey: Record<string, never>;
                               };
+                              /** @description 仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。 */
+                              sudoTimeoutMinutes?: number;
                           };
                 };
             };
@@ -3840,6 +3944,7 @@ export interface operations {
             404: components["responses"]["404"];
             409: components["responses"]["409"];
             413: components["responses"]["413"];
+            428: components["responses"]["428"];
             429: components["responses"]["429"];
             500: components["responses"]["500"];
             503: components["responses"]["503"];

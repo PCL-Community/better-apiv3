@@ -167,6 +167,7 @@ pub async fn run(pool: &Pool, store: &Store, apply: bool) -> Result<Report, ApiE
             tx.batch_execute(
                 "DELETE FROM oauth_pending WHERE expires_at <= now();
                  DELETE FROM passkey_challenges WHERE expires_at <= now();
+                 DELETE FROM sudo_grants WHERE expires_at <= now();
                  DELETE FROM passkey_enrollments WHERE expires_at <= now();
                  DELETE FROM sessions WHERE expires_at <= now();
                  DELETE FROM worker_health WHERE last_dispatch < now() - interval '2 days';

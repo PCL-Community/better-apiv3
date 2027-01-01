@@ -162,6 +162,14 @@ SQL
 
 ctl enroll 90 >/dev/null
 
+sql apiv3_test <<'SQL'
+INSERT INTO sudo_grants(session_id,organization_id,access_version,effective_role,expires_at)
+SELECT s.id,o.id,1,'owner',now()+interval '15 minutes'
+FROM sessions s JOIN identities i ON s.identity_id=i.id
+CROSS JOIN organizations o WHERE i.github_id=90 LIMIT 1;
+SQL
+[[ $(sql apiv3_test <<<"SELECT count(*) FROM sudo_grants") == 1 ]]
+
 [[ $key =~ ^objects/[a-f0-9-]+/[a-f0-9-]+/[a-f0-9]{64}$ ]]
 mkdir -p "$(dirname "$work/initial/$key")"
 printf stored >"$work/initial/$key"
@@ -195,6 +203,7 @@ ctl restore "$work/after" "$manifest" "$checkpoint"
 [[ $(cat "$work/restored/$key") == stored ]]
 [[ $(ctl checkpoint) == "$checkpoint" ]]
 [[ $(sql restored_test <<<"SELECT count(*) FROM sessions") == 0 ]]
+[[ $(sql restored_test <<<"SELECT count(*) FROM sudo_grants") == 0 ]]
 [[ $(sql restored_test <<<"SELECT count(*) FROM identities WHERE github_id=90 AND passkey_required") == 1 ]]
 [[ $(sql restored_test <<<"SELECT count(*) FROM passkey_enrollments") == 0 ]]
 

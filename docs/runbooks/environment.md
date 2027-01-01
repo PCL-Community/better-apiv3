@@ -49,8 +49,16 @@ connects over its private local network.
   use `/app/console/dist`.
 - `console.allowed_github_ids` accepts numeric user IDs. Include the first operator. An ID grants
   sign-in eligibility. Use `bootstrap` to assign ownership. `require_all_rules` selects all enabled
-  login rules instead of any one rule for other users. `require_passkey` requires a passkey for
-  protected changes. See [account setup](account-security.md).
+  login rules instead of any one rule for other users.
+- `console.require_passkey` defaults to `false`. Set it to `true` to show the enrollment requirement
+  to all users in **Account security**. Both settings require a registered passkey for sensitive and
+  critical changes. Routine work uses the existing role checks.
+- `console.sudo_timeout_minutes` accepts an integer from 1 to 720 and defaults to 15. Use the same
+  value on every Web replica. The window starts at verification and is shared across tabs in that
+  session and organization. The deadline is fixed when the passkey is verified and cannot extend
+  past twelve hours from sign-in. Changes to this setting apply to new windows only. Ending a
+  session or losing the required access ends its window early. See
+  [sudo mode](account-security.md#sudo-mode).
 - Choose an absolute `object_root` or `s3`. The latter requires a path-style endpoint, bucket,
   region and HTTPS `public_base_url` addressing the root of that bucket. Use a root URL for the
   endpoint. HTTP is permitted only on loopback for the endpoint. The public object prefix must serve

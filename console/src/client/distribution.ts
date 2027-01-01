@@ -1,5 +1,7 @@
 import type { Payload } from "./contract";
-import { ApiClientError, confirmAction, read } from "@/lib/api";
+import { actionSignal, ApiClientError, confirmAction, read } from "@/lib/api";
+import { fingerprint, sha256Hex } from "@/lib/key-fingerprint";
+import { differences } from "./changes";
 import type { Format, Configuration, Repository } from "./distribution-model";
 import type {
     ProjectRepoConfigDto,
@@ -92,6 +94,7 @@ type RepoForm = Pick<
     >;
 
 export async function configureRepository(project: string, format: Format, form: RepoForm) {
+    const signal = actionSignal();
     const data = await distribution(project);
     const previous = data.settings[format];
 
@@ -110,7 +113,7 @@ export async function configureRepository(project: string, format: Format, form:
         requirePackageSig: form.rpmRequirePackageSig ?? true,
     };
 
-    return save(data, { ...data.settings, [format]: repository }, format.toUpperCase());
+    return save(data, { ...data.settings, [format]: repository }, format.toUpperCase(), signal);
 }
 
 export async function getSparkleConfig(project: string): Promise<SparkleConfigDto | null> {
@@ -139,6 +142,7 @@ export async function getSparkleConfig(project: string): Promise<SparkleConfigDt
 export type SparkleForm = Omit<SparkleConfigDto, "projectId" | "createdAt" | "updatedAt">;
 
 export async function configureFeed(project: string, form: SparkleForm) {
+    const signal = actionSignal();
     const data = await distribution(project);
     const feed = data.settings.sparkle;
 
@@ -159,16 +163,39 @@ export async function configureFeed(project: string, form: SparkleForm) {
         enclosureBaseUrl: form.enclosureBaseUrl?.replace(/\/+$/, "") || null,
     };
 
-    return save(data, { ...data.settings, sparkle }, "Sparkle");
+    return save(data, { ...data.settings, sparkle }, "Sparkle", signal);
 }
 
-async function save(data: Distribution, settings: Configuration, label: string) {
+async function save(
+    data: Distribution,
+    settings: Configuration,
+    label: string,
+    signal: AbortSignal,
+) {
+    const before = data.settings.rpm;
+    const after = settings.rpm;
+
     await confirmAction(
         path(data.id),
         {
             edit: { kind: "settings", revision: data.revision, settings },
         } satisfies Payload<"editDistribution">,
-        { action: "distribution", labels: [data.name, label] },
+        {
+            action: "distribution",
+            labels: [data.name, label],
+            changes: differences(
+                [
+                    "rpmSignatures",
+                    before?.requirePackageSig ?? true,
+                    after?.requirePackageSig ?? true,
+                ],
+                ["status", before?.enabled, after?.enabled],
+                ["packageNames", before?.packageNames.join(", "), after?.packageNames.join(", ")],
+                ["retainDays", before?.retainDays, after?.retainDays],
+                ["maxVersions", before?.maxVersions, after?.maxVersions],
+            ),
+        },
+        signal,
     );
 }
 
@@ -207,6 +234,7 @@ export async function changeKeyState(
     key: SigningKeyDto,
     state: "retired" | "revoked",
 ) {
+    const signal = actionSignal();
     const { revision } = await distribution(project);
 
     await confirmAction(
@@ -215,6 +243,7 @@ export async function changeKeyState(
             edit: { kind: "state", key: key.keyId, revision, state },
         } satisfies Payload<"editDistribution">,
         { action: state, labels: [key.usage, key.fingerprint] },
+        signal,
     );
 }
 
@@ -225,6 +254,7 @@ export async function enrollKey(
     input: string,
     tokenDigest: string,
 ) {
+    const signal = actionSignal();
     const { revision } = await distribution(project);
 
     const purpose = {
@@ -252,6 +282,18 @@ export async function enrollKey(
     await confirmAction(
         path(project),
         { edit: { kind: "key", revision, key } } satisfies Payload<"editDistribution">,
-        { action: "keys", labels: [purpose, scheme, material.slice(-24)] },
+        {
+            action: "keys",
+            labels: [purpose, scheme],
+            changes: [
+                algorithm === "openpgp"
+                    ? {
+                          field: "keyTextHash",
+                          after: await sha256Hex(new TextEncoder().encode(material)),
+                      }
+                    : { field: "publicKeyHash", after: await fingerprint(material) },
+            ],
+        },
+        signal,
     );
 }

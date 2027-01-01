@@ -80,7 +80,7 @@ async fn paginate_only_visible_and_reviewed_announcements_across_pinned_and_date
                    END,
                    n = 1,
                    CASE
-                       WHEN n = 1 THEN '2020-01-01'
+                       WHEN n = 1 THEN '2020-01-01T00:00:00Z'
                        ELSE '2021-05-02T03:04:05.789Z'
                    END::timestamptz
             FROM projects

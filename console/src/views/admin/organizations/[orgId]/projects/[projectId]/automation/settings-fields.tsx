@@ -543,7 +543,7 @@ function Signer({
     );
 }
 
-export function SigningSettings(fields: Fields) {
+export function SigningSettings(fields: Fields & { staleSparkle: boolean }) {
     const t = useTranslations("Automation");
     const { disabled, error, input, settings } = fields;
     const missing = signingIncomplete(input);
@@ -586,6 +586,9 @@ export function SigningSettings(fields: Fields) {
                             }
                             max={name === "lifetimeHours" ? 168 : undefined}
                         />
+                        {name === "policyVersion" && fields.staleSparkle && (
+                            <FormControl.Caption>{t("sparkleVersionHint")}</FormControl.Caption>
+                        )}
                         {error?.field === name && (
                             <FormControl.Validation variant="error">
                                 {error.message}
@@ -602,6 +605,7 @@ export function AccessSettings({
     members,
     owner,
     owners,
+    fingerprints,
     onOwner,
     device,
     devices,
@@ -617,6 +621,7 @@ export function AccessSettings({
     members: { id: number; login: string }[];
     owner: number;
     owners: Record<string, number>;
+    fingerprints: Record<string, string>;
     onOwner: (id: number) => void;
     device: string;
     devices: string[];
@@ -671,8 +676,11 @@ export function AccessSettings({
                                                 ?? owners[key]}
                                         </span>
                                     )}
-                                    <code>{key.slice(-16)}</code>
+                                    <code>{fingerprints[key].slice(0, 16)}…</code>
                                 </summary>
+                                <div className={styles.fingerprint}>
+                                    SHA-256 {fingerprints[key]}
+                                </div>
                                 <code className={styles.fingerprint}>{key}</code>
                             </details>
                             <Button

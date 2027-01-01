@@ -46,7 +46,7 @@ export function AdminShell({
 
     return (
         <FlashProvider>
-            <ConfirmAction />
+            <ConfirmAction organization={currentOrganization?.name} />
             <header className="admin-topbar">
                 <div className="admin-topbar-context">
                     <Link
@@ -105,7 +105,11 @@ export function AdminShell({
                             />
                         </div>
                     ) : null}
-                    <UserMenu user={user} />
+                    <UserMenu
+                        key={currentOrganization?.id}
+                        user={user}
+                        organizationId={currentOrganization?.id}
+                    />
                 </div>
             </header>
 

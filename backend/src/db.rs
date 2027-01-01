@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/011_retention.sql"),
     include_str!("../sql/012_monitoring.sql"),
     include_str!("../sql/013_console.sql"),
+    include_str!("../sql/014_sudo.sql"),
 ];
 
 pub fn pool(url: &str, size: usize, schema: Option<&str>) -> Result<Pool> {

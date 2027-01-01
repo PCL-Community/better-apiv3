@@ -155,6 +155,10 @@ impl Config {
         if let Some(console) = &self.console {
             console.origin()?;
             ensure!(
+                (1..=720).contains(&console.sudo_timeout_minutes),
+                "console.sudo_timeout_minutes must be between 1 and 720"
+            );
+            ensure!(
                 console.allowed_github_ids.iter().all(|id| *id > 0),
                 "Invalid GitHub numeric ID"
             );
@@ -175,6 +179,12 @@ pub struct ConsoleConfig {
     pub require_all_rules: bool,
     #[serde(default)]
     pub require_passkey: bool,
+    #[serde(default = "default_sudo_timeout")]
+    pub sudo_timeout_minutes: u16,
+}
+
+pub(crate) fn default_sudo_timeout() -> u16 {
+    15
 }
 
 impl ConsoleConfig {
@@ -322,5 +332,25 @@ impl ReleaseConfig {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_console_config_gets_a_bounded_sudo_window() {
+        let mut config: Config = serde_saphyr::from_str(
+            "console:\n  origin: https://console.example.org\n  assets: console/dist",
+        )
+        .unwrap();
+        assert_eq!(config.console.as_ref().unwrap().sudo_timeout_minutes, 15);
+        config.validate().unwrap();
+
+        for (minutes, valid) in [(0, false), (1, true), (720, true), (721, false)] {
+            config.console.as_mut().unwrap().sudo_timeout_minutes = minutes;
+            assert_eq!(config.validate().is_ok(), valid);
+        }
     }
 }

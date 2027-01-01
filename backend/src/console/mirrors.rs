@@ -4,7 +4,7 @@ use crate::{
     http::ApiError,
     identity::Session,
     mirrors::{self, Settings},
-    passkeys::Step,
+    passkeys::{Level, Step},
     storage::Object,
 };
 use axum::{
@@ -94,15 +94,10 @@ async fn change(
     };
 
     let auth = match data
-        .authorize(&c, &s, project, action, Role::Maintainer)
+        .authorize(&c, &s, project, action, Role::Maintainer, Level::Normal)
         .await?
     {
-        Step::Confirm(options) => {
-            return Ok(Json(json!({
-                "status": "confirm",
-                "options": options,
-            })));
-        }
+        Step::Confirm(options) => return super::actions::confirmation(options, Level::Normal, &c),
         Step::Ready(approval) => approval,
     };
 

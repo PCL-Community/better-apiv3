@@ -3,10 +3,10 @@
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { localizeApiError } from "@/i18n/errors";
-import { confirmAction } from "@/lib/api";
+import { actionSignal, confirmAction } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { settingsFor } from "@/client/releases";
-import { Banner, Button, FormControl, TextInput } from "@primer/react";
+import { Banner, Button, FormControl, Link, TextInput } from "@primer/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/client/navigation";
 import { useState } from "react";
@@ -18,7 +18,7 @@ type Props = Pick<Awaited<ReturnType<typeof settingsFor>>, "delegation" | "polic
     orgId: string;
 };
 
-export function ChannelTrust({ project, projectId, delegation, policies }: Props) {
+export function ChannelTrust({ project, projectId, orgId, delegation, policies }: Props) {
     const t = useTranslations("Automation");
     const errors = useTranslations("ApiErrors");
     const locale = useLocale();
@@ -30,6 +30,7 @@ export function ChannelTrust({ project, projectId, delegation, policies }: Props
     const [error, setError] = useState("");
     const [pending, setPending] = useState(false);
     const fingerprints = delegation?.fingerprints ?? pins;
+    const stale = delegation?.staleSparkleChannels ?? [];
 
     function close() {
         if (pending) {
@@ -51,12 +52,14 @@ export function ChannelTrust({ project, projectId, delegation, policies }: Props
         }
         setPending(true);
         try {
+            const signal = actionSignal();
             const bundle = JSON.parse(await file.text());
 
             await confirmAction(
                 `/control/projects/${projectId}/release-settings`,
                 { edit: { kind: "delegation", registration: { bundle, fingerprints } } },
                 { action: "delegation", labels: [project, ...fingerprints] },
+                signal,
             );
 
             close();
@@ -84,10 +87,39 @@ export function ChannelTrust({ project, projectId, delegation, policies }: Props
                     </span>
                 </div>
                 <div className="gh-row-actions">
-                    <Button onClick={() => setAction("export")}>{t("exportAction")}</Button>
-                    <Button onClick={() => setAction("register")}>{t("register")}</Button>
+                    <Button
+                        disabled={stale.length > 0}
+                        onClick={() => setAction("export")}
+                    >
+                        {t("exportAction")}
+                    </Button>
+                    <Button
+                        disabled={stale.length > 0}
+                        onClick={() => setAction("register")}
+                    >
+                        {t("register")}
+                    </Button>
                 </div>
             </div>
+            {stale.length > 0 && (
+                <div className="gh-box-row">
+                    <Banner
+                        variant="warning"
+                        title={t("sparkleKeysChanged")}
+                    >
+                        <div className="gh-row-actions">
+                            {stale.map(({ id, name }) => (
+                                <Link
+                                    key={id}
+                                    href={`/admin/organizations/${orgId}/projects/${projectId}/channels/${id}?tab=settings#signing`}
+                                >
+                                    {name}
+                                </Link>
+                            ))}
+                        </div>
+                    </Banner>
+                </div>
+            )}
             {action === "export" && (
                 <ExportDialog
                     policies={policies}

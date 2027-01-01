@@ -18,18 +18,11 @@ import { Banner, Button, Link, LinkButton, Spinner } from "@primer/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/client/navigation";
 import { useEffect, useRef, useState } from "react";
-import { RepositoryForm, type RepositoryOption } from "./repository-form";
+import { RepositoryForm } from "./repository-form";
 import { AppGuide, RepositoryGuide } from "./repository-help";
 import styles from "./repository.module.css";
 
-type Catalog = {
-    profile: BuildProfile | null;
-    sourceRevision: number;
-    apps: { build: string; release?: string } | null;
-    options: RepositoryOption[];
-    truncated: boolean;
-    discoveryError?: string;
-};
+type Catalog = Awaited<ReturnType<typeof discover>>;
 
 function CurrentSource({ profile, projectPath }: { profile: BuildProfile; projectPath: string }) {
     const t = useTranslations("BuildSource");
@@ -269,7 +262,7 @@ export function SourceSettings({
                             )}
                             <RepositoryForm
                                 endpoint={endpoint}
-                                sourceRevision={catalog.sourceRevision}
+                                impact={catalog.impact}
                                 revision={revision}
                                 profile={profile}
                                 options={catalog.options}

@@ -966,6 +966,40 @@ a.stat-card:hover {
     gap: 12px;
     font-size: 14px;
     line-height: 1.5;
+    min-width: 0;
+}
+
+.gh-confirm-changes {
+    margin: 0;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.gh-confirm-changes > div {
+    display: grid;
+    grid-template-columns: min(40%, 12rem) minmax(0, 1fr);
+    gap: 4px 16px;
+    padding-block: 6px;
+}
+
+.gh-confirm-changes > div + div {
+    border-top: 1px solid var(--borderColor-muted);
+}
+
+.gh-confirm-changes dt,
+.gh-confirm-changes del {
+    color: var(--fgColor-muted);
+    font-weight: normal;
+}
+
+.gh-confirm-changes dd {
+    margin: 0;
+}
+
+@media (max-width: 480px) {
+    .gh-confirm-changes > div {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .gh-dialog-section {

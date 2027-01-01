@@ -60,16 +60,20 @@ impl Control {
         (values.next().is_none() && value.len() == 43).then_some(value)
     }
 
-    pub(super) async fn authenticate(&self, headers: &HeaderMap) -> Result<Session, ApiError> {
+    pub(super) async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        renew: bool,
+    ) -> Result<Session, ApiError> {
         let cookie = self
             .cookie_value(headers, "session")
             .ok_or_else(unauthenticated)?;
-        self.sessions.resolve(&self.db, cookie).await
+        self.sessions.resolve(&self.db, cookie, renew).await
     }
 
     pub(super) async fn refresh(&self, session: &Session) -> Result<(), ApiError> {
         let db = self.db.get().await?;
-        let pending = access::stale(&db, session.identity_id).await?;
+        let pending = access::due_for_refresh(&db, session.identity_id).await?;
         drop(db);
 
         if pending.is_empty() {
@@ -84,7 +88,7 @@ impl Control {
                 crate::identity::logout(&self.db, session).await?;
                 return Err(unauthenticated());
             }
-            Err(_) => return Ok(()),
+            Err(_) => return self.refresh_failed(session).await,
         };
 
         let targets = pending.iter().flat_map(|p| p.targets()).collect::<Vec<_>>();
@@ -94,7 +98,7 @@ impl Control {
             .memberships(token.expose_secret(), &targets)
             .await
         else {
-            return Ok(());
+            return self.refresh_failed(session).await;
         };
 
         for snap in pending {
@@ -110,6 +114,14 @@ impl Control {
             tx.commit().await?;
         }
 
+        Ok(())
+    }
+
+    async fn refresh_failed(&self, session: &Session) -> Result<(), ApiError> {
+        let mut db = self.db.get().await?;
+        let tx = db.transaction().await?;
+        access::refresh_failed(&tx, session).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -311,7 +323,7 @@ pub(super) async fn callback(
 }
 
 pub(super) async fn logout(State(c): State<App>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if let Ok(session) = c.authenticate(&headers).await {
+    if let Ok(session) = c.authenticate(&headers, false).await {
         crate::identity::logout(&c.db, &session).await?;
     }
 

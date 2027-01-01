@@ -1,6 +1,7 @@
 import type { AutomationSettings } from "@/client/types";
 import type { Approval, Channel, Settings, Draft } from "@/client/release-model";
 import { ApiClientError } from "@/lib/api";
+import { fingerprint, sha256Hex } from "@/lib/key-fingerprint";
 
 type Scope = Pick<Approval, "orgId" | "projectId" | "project">;
 
@@ -38,13 +39,6 @@ async function storedPair(id: string, create = false) {
 export async function getDeviceKey(id: string, create = false) {
     const pair = await storedPair(id, create);
     return pair ? base64(await crypto.subtle.exportKey("spki", pair.publicKey)) : "";
-}
-
-export async function fingerprint(spki: string) {
-    const bytes = Uint8Array.from(atob(spki), (c) => c.charCodeAt(0));
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-
-    return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 function same(left: unknown, right: unknown): boolean {
@@ -206,7 +200,6 @@ export async function signingKey(
             throw new Error();
         }
     }
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", der));
-    const keyid = Array.from(hash, (n) => n.toString(16).padStart(2, "0")).join("");
+    const keyid = await sha256Hex(der);
     return { algorithm, spkiBase64, keyid };
 }

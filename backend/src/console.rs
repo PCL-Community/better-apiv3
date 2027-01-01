@@ -76,7 +76,8 @@ impl Control {
         redis: Option<redis::Client>,
     ) -> anyhow::Result<Self> {
         let url = options.origin()?;
-        let passkeys = Passkeys::new(&url, options.require_passkey)?;
+        let passkeys = Passkeys::new(&url, options.require_passkey)?
+            .with_sudo_timeout(options.sudo_timeout_minutes);
 
         Ok(Self {
             db,
@@ -218,8 +219,9 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
 
     let path = req.uri().path();
     let signing_in = matches!(path, "/control/login" | "/control/callback");
-    let emergency =
-        matches!(path, "/control/logout" | "/control/security/revoke") || path.ends_with("/access");
+    let emergency = matches!(path, "/control/logout" | "/control/security/revoke")
+        || path.ends_with("/access")
+        || path.ends_with("/sudo/end");
 
     let semaphore = if signing_in {
         &c.callbacks
@@ -241,7 +243,8 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
             return Err(rate(retry));
         }
     } else if path != "/control/logout" {
-        let session = c.authenticate(req.headers()).await?;
+        let checking_sudo = !write && path.ends_with("/sudo");
+        let session = c.authenticate(req.headers(), !checking_sudo).await?;
 
         if write {
             let (count, retry) = c
@@ -257,7 +260,7 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
             }
         }
 
-        if !path.starts_with("/control/security") {
+        if !path.starts_with("/control/security") && !path.ends_with("/sudo/end") {
             c.refresh(&session).await?;
         }
 

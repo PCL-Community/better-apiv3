@@ -1,3 +1,5 @@
+pub mod sudo;
+
 use crate::{
     access::{self, Manager, Role},
     http::ApiError,
@@ -29,6 +31,14 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 pub struct Passkeys {
     rp: Webauthn,
     required: bool,
+    sudo_timeout: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Level {
+    Normal,
+    Sensitive,
+    Critical,
 }
 
 #[derive(Serialize)]
@@ -68,14 +78,14 @@ pub struct Approval {
     binding: Digest32,
     policy_version: i64,
     access_version: i64,
-    confirmed: bool,
+    level: Level,
+    grant: Option<Uuid>,
     at: Instant,
 }
 
 struct KeySet {
     ids: Vec<Uuid>,
     credentials: Vec<Passkey>,
-    required: bool,
     grant: Option<Vec<u8>>,
 }
 
@@ -153,12 +163,11 @@ impl KeySet {
             );
         }
 
-        let (required, grant) = enrollment(tx, id).await?;
+        let (_, grant) = enrollment(tx, id).await?;
 
         Ok(Self {
             ids,
             credentials,
-            required,
             grant,
         })
     }
@@ -189,24 +198,26 @@ impl KeySet {
             &self.grant,
         ))
     }
+}
 
-    fn command(
-        &self,
-        session: &Session,
-        command: &Command<'_>,
-        policy: i64,
-        access: i64,
-    ) -> Result<Digest32> {
-        digest((
-            "organization",
-            session.identity_id,
-            session.id,
-            &self.ids,
-            policy,
-            access,
-            command,
-        ))
-    }
+fn command_binding(
+    session: &Session,
+    command: &Command<'_>,
+    access: &access::Access,
+    level: Level,
+    keys: &[Uuid],
+) -> Result<Digest32> {
+    digest((
+        "organization",
+        session.identity_id,
+        session.id,
+        keys,
+        level,
+        access.policy_version,
+        access.access_version,
+        access.role,
+        command,
+    ))
 }
 
 pub async fn issue_enrollment(db: &Pool, github_id: i64, recover: bool) -> Result<String> {
@@ -249,6 +260,7 @@ pub async fn issue_enrollment(db: &Pool, github_id: i64, recover: bool) -> Resul
         0
     };
 
+    sudo::security_changed(&tx, user).await?;
     let hash = digest((user, &code))?;
     tx.execute(
         "INSERT INTO passkey_enrollments (identity_id, code_digest)
@@ -285,13 +297,21 @@ async fn save(
     purpose: &str,
     binding: &Digest32,
     state: impl Serialize,
+    sudo_org: Option<Uuid>,
 ) -> Result<()> {
     tx.execute(
-        "INSERT INTO passkey_challenges (session_id, purpose, binding, state)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO passkey_challenges (session_id, purpose, binding, state, sudo_organization)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (session_id, purpose) DO UPDATE
-         SET binding = excluded.binding, state = excluded.state, expires_at = excluded.expires_at",
-        &[&session.id, &purpose, &&binding[..], &encode(state)?],
+         SET binding = excluded.binding, state = excluded.state, expires_at = excluded.expires_at,
+             sudo_organization = excluded.sudo_organization",
+        &[
+            &session.id,
+            &purpose,
+            &&binding[..],
+            &encode(state)?,
+            &sudo_org,
+        ],
     )
     .await?;
 
@@ -352,7 +372,16 @@ impl Passkeys {
             .timeout(TIMEOUT)
             .build()?;
 
-        Ok(Self { rp, required })
+        Ok(Self {
+            rp,
+            required,
+            sudo_timeout: crate::config::default_sudo_timeout(),
+        })
+    }
+
+    pub(crate) fn with_sudo_timeout(mut self, minutes: u16) -> Self {
+        self.sudo_timeout = minutes;
+        self
     }
 
     pub async fn summary(&self, db: &Pool, session: &Session) -> Result<Summary> {
@@ -396,6 +425,7 @@ impl Passkeys {
         session: &Session,
         keys: &mut KeySet,
         binding: &Digest32,
+        sudo_org: Option<Uuid>,
         proof: Option<&PublicKeyCredential>,
     ) -> Result<Step<()>> {
         if keys.ids.is_empty() {
@@ -407,7 +437,7 @@ impl Passkeys {
                 .rp
                 .start_passkey_authentication(&keys.credentials)
                 .map_err(|_| unavailable())?;
-            save(tx, session, "confirm", binding, auth).await?;
+            save(tx, session, "confirm", binding, auth, sudo_org).await?;
 
             return Ok(Step::Confirm(options));
         };
@@ -490,7 +520,10 @@ impl Passkeys {
             }
         } else {
             let update = digest(("add", binding))?;
-            match self.confirm(&tx, session, &mut keys, &update, proof).await {
+            match self
+                .confirm(&tx, session, &mut keys, &update, None, proof)
+                .await
+            {
                 Ok(Step::Ready(())) => {}
                 Ok(Step::Confirm(options)) => {
                     tx.commit().await?;
@@ -519,7 +552,7 @@ impl Passkeys {
             )
             .map_err(|_| unavailable())?;
 
-        save(&tx, session, "register", &binding, state).await?;
+        save(&tx, session, "register", &binding, state, None).await?;
         tx.commit().await?;
         Ok(Step::Ready(options))
     }
@@ -587,6 +620,7 @@ impl Passkeys {
         )
         .await?;
 
+        sudo::security_changed(&tx, session.identity_id).await?;
         audit(&tx, session, "security.passkey_added", id).await?;
         tx.commit().await?;
         Ok(id)
@@ -612,7 +646,9 @@ impl Passkeys {
         }
 
         let binding = digest(("remove", session.identity_id, session.id, &keys.ids, id))?;
-        let result = self.confirm(&tx, session, &mut keys, &binding, proof).await;
+        let result = self
+            .confirm(&tx, session, &mut keys, &binding, None, proof)
+            .await;
 
         if matches!(result, Ok(Step::Ready(()))) {
             tx.execute(
@@ -621,6 +657,7 @@ impl Passkeys {
             )
             .await?;
 
+            sudo::security_changed(&tx, session.identity_id).await?;
             audit(&tx, session, "security.passkey_removed", id).await?;
         }
 
@@ -636,50 +673,71 @@ impl Passkeys {
         command: &Command<'_>,
         proof: Option<&PublicKeyCredential>,
     ) -> Result<Step<Approval>> {
-        self.authorize_for(db, session, command, proof, Role::Owner)
+        self.authorize_level(db, session, command, proof, Role::Owner, Level::Critical)
             .await
     }
 
-    pub async fn authorize_for(
+    pub async fn authorize_level(
         &self,
         db: &Pool,
         session: &Session,
         command: &Command<'_>,
         proof: Option<&PublicKeyCredential>,
         role: Role,
+        level: Level,
     ) -> Result<Step<Approval>> {
         let mut db = db.get().await?;
         let tx = db.transaction().await?;
-        let access = access::require(&tx, session, command.organization, role).await?;
-        let mut keys = KeySet::load(&tx, session.identity_id).await?;
+        let org = command.organization;
+        let access = access::require(&tx, session, org, role).await?;
+        let mut grant = None;
+        let mut ids = Vec::new();
 
-        let binding = keys.command(
-            session,
-            command,
-            access.policy_version,
-            access.access_version,
-        )?;
-        let confirmed = !keys.ids.is_empty();
-
-        if confirmed {
-            let result = self.confirm(&tx, session, &mut keys, &binding, proof).await;
-            tx.commit().await?;
-
-            if let Step::Confirm(options) = result? {
-                return Ok(Step::Confirm(options));
-            }
-        } else {
-            if keys.required || self.required || proof.is_some() {
-                return Err(required());
-            }
-            tx.commit().await?;
+        if level == Level::Sensitive && proof.is_none() {
+            grant = sudo::active(&tx, session, org, &access)
+                .await?
+                .map(|g| g.id);
         }
+
+        if level != Level::Normal && grant.is_none() {
+            let mut keys = KeySet::load(&tx, session.identity_id).await?;
+            let binding = command_binding(session, command, &access, level, &keys.ids)?;
+            let sudo_org = (level == Level::Sensitive).then_some(org);
+            let result = self
+                .confirm(&tx, session, &mut keys, &binding, sudo_org, proof)
+                .await;
+
+            match result {
+                Ok(Step::Confirm(options)) => {
+                    tx.commit().await?;
+                    return Ok(Step::Confirm(options));
+                }
+                Err(error) => {
+                    tx.commit().await?;
+                    return Err(error);
+                }
+                Ok(Step::Ready(())) => {
+                    if let Some(org) = sudo_org {
+                        let id = sudo::begin(&tx, session, org, &access, self.sudo_timeout).await?;
+                        grant = Some(id);
+                    } else {
+                        ids = keys.ids;
+                    }
+                }
+            }
+        } else if proof.is_some() {
+            return Err(changed());
+        }
+
+        let binding = command_binding(session, command, &access, level, &ids)?;
+        tx.commit().await?;
 
         Ok(Step::Ready(Approval {
             binding,
             policy_version: access.policy_version,
             access_version: access.access_version,
-            confirmed,
+            level,
+            grant,
             at: Instant::now(),
         }))
     }
@@ -717,17 +775,32 @@ impl Approval {
         command: &Command<'_>,
         current: &access::Access,
     ) -> Result<()> {
-        let keys = KeySet::load(tx, session.identity_id).await?;
         if current.policy_version != self.policy_version
             || current.access_version != self.access_version
             || self.at.elapsed() >= TIMEOUT
-            || (!self.confirmed && keys.required)
-            || self.binding
-                != keys.command(session, command, self.policy_version, self.access_version)?
         {
             return Err(policy_changed());
         }
 
+        let ids = match self.level {
+            Level::Normal => Vec::new(),
+            Level::Sensitive => {
+                let expected = self.grant.ok_or_else(policy_changed)?;
+                let grant = sudo::active(tx, session, command.organization, current)
+                    .await?
+                    .ok_or_else(policy_changed)?;
+
+                if grant.id != expected {
+                    return Err(policy_changed());
+                }
+                Vec::new()
+            }
+            Level::Critical => KeySet::load(tx, session.identity_id).await?.ids,
+        };
+
+        if self.binding != command_binding(session, command, current, self.level, &ids)? {
+            return Err(policy_changed());
+        }
         Ok(())
     }
 }

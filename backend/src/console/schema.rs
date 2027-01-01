@@ -28,10 +28,15 @@ fn fields(properties: Value) -> Value {
 fn confirmed(mut record: Value) -> Value {
     record["status"] = json!({"const": "ready"});
 
-    let challenge = fields(json!({
+    let mut challenge = fields(json!({
         "status": {"const": "confirm"},
         "options": {"type": "object", "required": ["publicKey"], "properties": {"publicKey": {"type": "object"}}}
     }));
+
+    challenge["properties"]["sudoTimeoutMinutes"] = json!({
+        "type": "integer", "minimum": 1, "maximum": 720,
+        "description": "仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。"
+    });
 
     json!({"oneOf": [fields(record), challenge]})
 }
@@ -93,6 +98,7 @@ impl Catalog {
         match name {
             "account" => self.output::<super::Account>(),
             "security" => self.output::<security::Security>(),
+            "sudoStatus" | "endSudo" => self.output::<crate::passkeys::sudo::SudoStatus>(),
             "access" => self.output::<projects::Memberships>(),
             "auditLog" => self.output::<crate::access::AuditPage>(),
             "announcement" => self.output::<crate::content::editor::Announcement>(),
@@ -109,13 +115,12 @@ impl Catalog {
             "probeMirror" => fields(json!({"status": integer})),
             "releaseRef" => fields(json!({"commit": text})),
             "propose" => fields(json!({"body": text})),
-            "editMirror" => {
-                confirmed(json!({"id": uuid, "jobs": {"type": "array", "items": uuid}}))
-            }
+            "editMirror" => fields(json!({
+                "status": {"const": "ready"}, "id": uuid, "jobs": {"type": "array", "items": uuid}
+            })),
+            "publish" | "changePlan" => fields(json!({"status": {"const": "ready"}, "id": uuid})),
             "editDistribution" => confirmed(json!({"revision": integer})),
-            "changeAccess" | "editReleaseSettings" | "publish" | "changePlan" => {
-                confirmed(json!({"id": uuid}))
-            }
+            "changeAccess" | "editReleaseSettings" => confirmed(json!({"id": uuid})),
             "packages" | "publications" | "pointers" | "memberships" | "feeds" | "jobs" => {
                 fields(json!({"items": {"type": "array", "items": {"type": "object"}}}))
             }
@@ -229,6 +234,17 @@ impl Catalog {
             operation["security"] = json!([]);
         }
 
+        if matches!(
+            name,
+            "register"
+                | "removePasskey"
+                | "changeAccess"
+                | "editReleaseSettings"
+                | "editDistribution"
+        ) {
+            operation["responses"]["428"] = json!({"$ref": "#/components/responses/428"});
+        }
+
         for code in [
             "400", "401", "403", "404", "409", "413", "429", "500", "503",
         ] {
@@ -301,6 +317,7 @@ impl Catalog {
             ("404", "找不到资源"),
             ("409", "当前状态与操作不符"),
             ("413", "请求过大"),
+            ("428", "需要先登记通行密钥"),
             ("429", "请求过于频繁"),
             ("500", "服务器内部错误"),
             ("503", "服务暂时不可用"),
@@ -339,6 +356,12 @@ pub fn export() -> anyhow::Result<String> {
     api.post::<security::Revoke>("/revoke", "revokeSession", "撤销其他会话");
 
     api.group("组织", ORG);
+    api.get(
+        "/sudo",
+        "sudoStatus",
+        "查看当前会话在该组织的 Sudo 剩余时间",
+    );
+    api.post::<security::EndSudo>("/sudo/end", "endSudo", "结束当前会话在该组织的 Sudo 模式");
     api.get("", "organization", "查看组织和项目");
     api.post::<organization::Rename>("/name", "renameOrganization", "修改组织名称");
     api.get("/access", "access", "查看成员和访问规则");

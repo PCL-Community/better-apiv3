@@ -1,5 +1,10 @@
 import type { BuildProfile } from "@/client/releases";
-import { appName, branches as loadBranches, importRepository } from "@/client/repository";
+import {
+    appName,
+    branches as loadBranches,
+    type ImportImpact,
+    importRepository,
+} from "@/client/repository";
 import { localizeApiError } from "@/i18n/errors";
 import { ApiClientError } from "@/lib/api";
 import { githubUrl } from "@/lib/github-url";
@@ -15,7 +20,7 @@ import {
     Spinner,
     TextInput,
 } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { AppGuide, CreateFileLink, RepositoryGuide } from "./repository-help";
 import styles from "./repository.module.css";
@@ -23,7 +28,7 @@ import styles from "./repository.module.css";
 export type RepositoryOption = { repository: string; repositoryId: number; defaultBranch: string };
 type ImportProps = {
     endpoint: string;
-    sourceRevision: number;
+    impact: ImportImpact;
     revision: number;
     profile: BuildProfile | null;
     releaseApp?: string;
@@ -225,7 +230,7 @@ function BranchForm({
     repository,
     defaultBranch,
     endpoint,
-    sourceRevision,
+    impact,
     revision,
     profile,
     releaseApp,
@@ -236,6 +241,7 @@ function BranchForm({
     onImported,
 }: ImportProps & { repository: string; defaultBranch?: string }) {
     const t = useTranslations("BuildSource");
+    const format = useFormatter();
     const errors = useTranslations("ApiErrors");
     const updating = profile?.repository.toLowerCase() === repository.toLowerCase();
     const [result, setResult] = useState<Branches & { revision: number; error?: string }>();
@@ -293,7 +299,7 @@ function BranchForm({
         try {
             const saved = await importRepository(
                 endpoint,
-                sourceRevision,
+                impact,
                 repository,
                 ref,
                 !!releaseApp && github,
@@ -461,6 +467,16 @@ function BranchForm({
                                 variant="warning"
                                 title={t("releaseMissing")}
                             />
+                        )}
+                        {impact.channels.length > 0 && (
+                            <Banner
+                                variant="warning"
+                                title={t("disableChannels", {
+                                    channels: format.list(impact.channels),
+                                })}
+                            >
+                                {t("disabledSchedule")}
+                            </Banner>
                         )}
                         {profile && (!updating || (ref && ref !== profile.ref)) && (
                             <Banner

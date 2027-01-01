@@ -1,7 +1,8 @@
 import type { Payload } from "./contract";
-import { ApiClientError, confirmAction, read } from "@/lib/api";
+import { actionSignal, ApiClientError, confirmAction, read } from "@/lib/api";
 import type { AutomationSettings } from "./types";
 import { viewState } from "./release-model";
+import { channelChanges } from "./changes";
 import type {
     State,
     BuildProfile,
@@ -137,7 +138,12 @@ export async function channelSettings(project: string, id?: string) {
             actor: settings.githubId,
             projectId: project,
             deviceOwners: Object.fromEntries(settings.devices.map((d) => [d.spki, d.githubId])),
+            deviceFingerprints: Object.fromEntries(
+                settings.devices.map((d) => [d.spki, d.fingerprint]),
+            ),
             channelId: c.id,
+            delegation: settings.trust?.channels[c.id],
+            staleSparkle: settings.trust?.staleSparkleChannels.includes(c.id) ?? false,
             channel: c.slug,
             name: c.name,
             settings: configuration(settings, c),
@@ -183,10 +189,17 @@ export async function projectPolicies(project: string) {
 }
 
 export async function delegationInfo(project: string) {
-    const { trust } = await releaseSettings(project);
+    const { trust, channels } = await releaseSettings(project);
 
     return trust
-        ? { revision: trust.revision, expiresAt: trust.expiresAt, fingerprints: trust.pins }
+        ? {
+              revision: trust.revision,
+              expiresAt: trust.expiresAt,
+              fingerprints: trust.pins,
+              staleSparkleChannels: channels
+                  .filter((c) => trust.staleSparkleChannels.includes(c.id))
+                  .map(({ id, name }) => ({ id, name })),
+          }
         : null;
 }
 
@@ -211,12 +224,16 @@ export async function saveChannel(
     view: Awaited<ReturnType<typeof channelSettings>>[number],
     config: AutomationSettings,
     owners: Record<string, number>,
+    signal = actionSignal(),
 ) {
     const { projectId: project, channelId: channel } = view;
     const settings = await releaseSettings(project);
     const selected = settings.channels.find((c) => c.id === channel);
 
-    if (settings.revision !== view.projectRevision) {
+    if (
+        settings.revision !== view.projectRevision
+        || (selected && selected.revision !== view.revision)
+    ) {
         throw new ApiClientError(409, "ROW_VERSION_CONFLICT", "Channel settings changed");
     }
 
@@ -294,21 +311,15 @@ export async function saveChannel(
         {
             action: "policy",
             labels: [selected.name, config.repository],
-            changes: [
-                {
-                    field: "policyVersion",
-                    before: selected.policy?.policyVersion.toString(),
-                    after: String(policy.policyVersion),
-                },
-                {
-                    field: "devices",
-                    after: devices
-                        .map((d) => `${String(d.githubId)} (${d.spki.slice(-16)})`)
-                        .join(", "),
-                },
-                ...config.keys.map((k) => ({ field: "key" as const, after: k.keyid })),
-            ],
+            changes: await channelChanges(
+                selected,
+                policy,
+                config,
+                settings.devices.filter((device) => device.channels.includes(channel)),
+                devices,
+            ),
         },
+        signal,
     );
 }
 

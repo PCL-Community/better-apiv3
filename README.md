@@ -32,6 +32,10 @@ uses a local GitHub simulator and independent sample credentials. It has no rele
 Repository listings, release history and signing materials are examples. Anyone who can reach the
 loopback port can use the sample owner account. Keep the demo local and use fictitious data.
 
+To try sudo mode, run `bun run demo --enroll` in a second terminal while the demo is running. Enter
+the one-time code in **Account security → Add a passkey** within ten minutes. Use a test passkey for
+this local demo. Subsequent changes use the registered passkey.
+
 Stop with Ctrl+C or run `bun run demo --stop` in another terminal. Run `bun run demo` again to
 resume. Changes survive restarts in a demo-only volume keyed by the SQL schema digest. A new schema
 gets its own volume. Use `bun run demo --rebuild` to refresh the image or choose another
@@ -78,6 +82,11 @@ bun run ctl bootstrap 123456 example "Example Organization"
 ```
 
 Sign in again. Follow the [account guide](docs/runbooks/account-security.md) to enroll a passkey.
+Routine work uses your organization role. For sensitive changes, the console asks for a passkey and
+resumes the action in sudo mode. The default window lasts 15 minutes in the same session and
+organization. Open the profile menu to see the time left or exit early. Critical changes such as
+transferring ownership or rotating signing keys require fresh confirmation every time.
+
 For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart
 `bun run dev` after changing page assets or Rust code. See the [backend guide](backend/README.md)
 for build requirements, tests and direct binary commands.

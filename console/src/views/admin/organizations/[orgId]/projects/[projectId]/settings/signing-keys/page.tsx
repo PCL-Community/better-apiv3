@@ -125,14 +125,17 @@ export default async function SigningKeysPage({
                                             {t(channel.settings.enabled ? "enabled" : "disabled")}
                                         </Label>
                                     )}
-                                    {role === "owner" && delegation && channel.settings && (
-                                        <Link
-                                            href={`/control/projects/${projectId}/signer-scope/${channel.channelId}`}
-                                            download={`${channel.channel}-scope.json`}
-                                        >
-                                            {t("scopeDownload")}
-                                        </Link>
-                                    )}
+                                    {role === "owner"
+                                        && delegation
+                                        && channel.settings
+                                        && !channel.staleSparkle && (
+                                            <Link
+                                                href={`/control/projects/${projectId}/signer-scope/${channel.channelId}`}
+                                                download={`${channel.channel}-scope.json`}
+                                            >
+                                                {t("scopeDownload")}
+                                            </Link>
+                                        )}
                                     <Link
                                         href={`${path}/channels/${channel.channelId}${
                                             role === "owner" ? "?tab=settings#signing" : ""

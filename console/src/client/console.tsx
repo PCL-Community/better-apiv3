@@ -1,13 +1,13 @@
 "use client";
 
 import { PrimerProvider } from "@/components/primer-provider";
-import { ApiClientError, startLoad } from "@/lib/api";
+import { activatePage, ApiClientError, startLoad } from "@/lib/api";
 import { COLOR_MODE_COOKIE } from "@/lib/browser-settings";
 import AdminLayout from "@/views/admin/layout";
 import GlobalError from "@/views/error";
 import NotFound from "@/views/not-found";
 import { NextIntlClientProvider } from "next-intl";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { type Account, requireAccount } from "./accounts";
 import { cookie, getLocale, getTranslations, messages } from "./language";
 import { adminLink, PagePath, useRouter } from "./navigation";
@@ -81,11 +81,17 @@ function Reference({ admin }: { admin: boolean }) {
     );
 }
 
-type Screen = { account?: Account; content: ReactNode; key: string };
+type Screen = { account?: Account; content: ReactNode; key: string; signal: AbortSignal };
 
 function Content() {
     const [page, setPage] = useState<Screen>();
     const router = useRouter();
+
+    useLayoutEffect(() => {
+        if (page) {
+            activatePage(page.signal);
+        }
+    }, [page]);
 
     useEffect(() => {
         function followLink(event: MouseEvent) {
@@ -134,7 +140,7 @@ function Content() {
                 }
 
                 if (docs) {
-                    setPage({ key, content: <Reference admin={!!account} /> });
+                    setPage({ key, signal, content: <Reference admin={!!account} /> });
                     return;
                 }
 
@@ -146,7 +152,7 @@ function Content() {
 
                 document.title =
                     typeof title === "string" ? `${title} | better-apiv3` : "better-apiv3";
-                setPage({ account, key, content: element });
+                setPage({ account, key, signal, content: element });
 
                 if (url.hash) {
                     requestAnimationFrame(() =>
@@ -169,7 +175,7 @@ function Content() {
                     );
 
                 if (!signal.aborted) {
-                    setPage({ key, content, account });
+                    setPage({ key, signal, content, account });
                 }
             }
         }

@@ -2,14 +2,22 @@ import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/brow
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import type messages from "../../messages/zh-CN.json";
 
+export type ConfirmationChange = {
+    field: keyof typeof messages.Security.fields;
+    before?: string;
+    after?: string;
+};
+
 type Confirmation = {
     action: keyof typeof messages.Security.actions;
     labels?: string[];
-    changes?: { field: keyof typeof messages.Security.fields; before?: string; after?: string }[];
+    changes?: ConfirmationChange[];
 };
 
 export type ConfirmationRequest = Required<Confirmation> & {
     options: PublicKeyCredentialRequestOptionsJSON;
+    sudoTimeoutMinutes?: number;
+    signal: AbortSignal;
 };
 
 type Confirm = (request: ConfirmationRequest) => Promise<AuthenticationResponseJSON>;
@@ -119,43 +127,83 @@ export function post<T>(path: string, payload: unknown, signal?: AbortSignal) {
     return apiFetch<T>(path, { method: "POST", body: JSON.stringify(payload), signal });
 }
 
+export function securityChannel() {
+    try {
+        return new BroadcastChannel("apiv3:security");
+    } catch {
+        return undefined;
+    }
+}
+
+export function notifySecurityChange() {
+    const channel = securityChannel();
+    channel?.postMessage("refresh");
+    channel?.close();
+}
+
 type Step<T> =
     | ({ status: "ready" } & T)
-    | { status: "confirm"; options: { publicKey: PublicKeyCredentialRequestOptionsJSON } };
+    | {
+          status: "confirm";
+          options: { publicKey: PublicKeyCredentialRequestOptionsJSON };
+          sudoTimeoutMinutes?: number;
+      };
 
 export async function confirmAction<T = void>(
     path: string,
     payload: object,
     prompt: Confirmation,
+    signal = actionSignal(),
 ): Promise<T> {
-    const first = await post<Step<T>>(path, payload);
+    signal.throwIfAborted();
+    const submitted = structuredClone(payload);
+    const first = await post<Step<T>>(path, submitted);
 
     if (first.status === "ready") {
+        if (prompt.action === "members" || prompt.action === "rules") {
+            notifySecurityChange();
+        }
+
+        signal.throwIfAborted();
         return first;
     }
 
-    if (!confirm) {
+    if (!confirm || signal.aborted) {
         throw new ApiClientError(428, "CONFIRM_CANCELLED", "Confirmation cancelled");
     }
 
     const proof = await confirm({
+        signal,
         action: prompt.action,
         labels: prompt.labels ?? [],
         changes: prompt.changes ?? [],
         options: first.options.publicKey,
+        sudoTimeoutMinutes: first.sudoTimeoutMinutes,
     });
 
-    const next = await post<Step<T>>(path, { ...payload, proof });
+    signal.throwIfAborted();
+    const next = await post<Step<T>>(path, { ...submitted, proof }).finally(notifySecurityChange);
 
     if (next.status !== "ready") {
         throw new ApiClientError(409, "CHALLENGE_CHANGED", "Confirmation expired");
     }
 
+    signal.throwIfAborted();
     return next;
 }
 
 let requests = new Map<string, Promise<unknown>>();
 let lifecycle = new AbortController();
+let displayed = lifecycle.signal;
+
+export function activatePage(signal: AbortSignal) {
+    displayed = signal;
+}
+
+export function actionSignal() {
+    displayed.throwIfAborted();
+    return displayed;
+}
 
 export function startLoad() {
     lifecycle.abort();

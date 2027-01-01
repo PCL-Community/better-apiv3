@@ -4,6 +4,7 @@ import { constants, createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
+import { enrollTestPasskey } from "./passkeys.mjs";
 
 const { BASE_URL, APIV3_DATABASE_URL, APIV3_PUBLIC_KEYS } = process.env;
 
@@ -26,7 +27,8 @@ test("Connect a repository, configure channels, register this device, publish a 
     const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH });
     t.after(() => browser.close());
 
-    const page = await browser.newPage({ baseURL: BASE_URL, locale: "en-US" });
+    const context = await browser.newContext({ baseURL: BASE_URL, locale: "en-US" });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
 
     const errors = [];
@@ -44,6 +46,11 @@ test("Connect a repository, configure channels, register this device, publish a 
 
     const dialog = page.getByRole("dialog");
     const main = page.getByRole("main");
+
+    async function confirm(title) {
+        const prompt = page.getByRole("alertdialog", { name: title, exact: true });
+        await button("Confirm with passkey", prompt).click();
+    }
 
     const mobile = async () => {
         await page.setViewportSize({ width: 375, height: 780 });
@@ -66,6 +73,8 @@ test("Connect a repository, configure channels, register this device, publish a 
                 .first(),
         ).toBeVisible();
 
+        await enrollTestPasskey(page, "en-US");
+
         await page.goto(`${root}/repositories/apt/settings`);
         await label("Allowed package names").fill("one-desktop, test");
         await label("Component").fill("main");
@@ -81,6 +90,17 @@ test("Connect a repository, configure channels, register this device, publish a 
         await label("Allowed package names").fill("two-desktop");
         await button("Save configuration").click();
         await expect(page.getByText("RPM settings saved")).toBeVisible();
+
+        const sudoPrompt = page.getByRole("alertdialog", {
+            name: "Confirm access to enter sudo mode",
+        });
+        const criticalPrompt = page.getByRole("alertdialog", { name: "Confirm changes" });
+        await page.goto(`${root}/repositories/rpm/settings`);
+        await button("Require RPM package signatures").click();
+        await button("Save configuration").click();
+        await expect(sudoPrompt.locator("dt")).toHaveText(["Require RPM package signatures"]);
+        await expect(sudoPrompt.locator("dd")).toHaveText("Enabled → Disabled");
+        await button("Cancel", sudoPrompt).click();
 
         await page.goto(`${root}/repositories/apt/settings`);
         await expect(label("Allowed package names")).toHaveValue("one-desktop\ntest");
@@ -105,7 +125,7 @@ test("Connect a repository, configure channels, register this device, publish a 
             format: "der",
         });
 
-        for (const [i, bytes] of [ed.subarray(-32), ml, rsa].entries()) {
+        async function registerKey(i, bytes) {
             await page.goto(`${root}/settings/signing-keys`);
             await button("Register public key", main).click();
             await dialog
@@ -121,20 +141,103 @@ test("Connect a repository, configure channels, register this device, publish a 
                 createHash("sha256").update(`token-fixture-${i}`).digest("hex"),
             );
             await button("Register", dialog).click();
+            await expect(criticalPrompt.locator("dd")).toHaveText(
+                createHash("sha256").update(bytes).digest("hex"),
+            );
+            await confirm("Confirm changes");
             await expect(page.getByText("Signing public key registered")).toBeVisible();
+        }
+
+        for (const [i, bytes] of [ed.subarray(-32), ml, rsa].entries()) {
+            await registerKey(i, bytes);
         }
 
         await mobile();
 
-        await page.goto(`${root}/settings/repository`);
-        await label("Repository").selectOption("sample/project");
-        await expect(label("Protected branch")).toHaveValue("dev");
+        await db.query(`
+            WITH org AS (
+                INSERT INTO organizations(slug, name) VALUES ('other', 'Other organization') RETURNING id
+            )
+            INSERT INTO memberships(organization_id,identity_id,role)
+            SELECT org.id, identities.id, 'owner' FROM org CROSS JOIN identities WHERE github_id = 71`);
 
-        await label("Enable GitHub Releases").check();
+        async function selectRepository() {
+            await page.goto(`${root}/settings/repository`);
+            await label("Repository").selectOption("sample/project");
+            await expect(label("Protected branch")).toHaveValue("dev");
+            await label("Enable GitHub Releases").check();
+        }
+
+        await selectRepository();
+        const resume = Promise.withResolvers();
+        await page.route(
+            "**/repositories",
+            async (route) => {
+                const response = await route.fetch();
+                await resume.promise;
+                await route.fulfill({ response });
+            },
+            { times: 1 },
+        );
+
+        const inspection = page.waitForRequest(
+            (r) => r.method() === "POST" && r.url().endsWith("/repositories"),
+        );
         await button("Connect and import").click();
+        const request = await inspection;
+        const cancelled = page.waitForEvent("requestfailed", (r) => r === request);
+        try {
+            await button("Switch organization").click();
+            await page.getByRole("menuitem", { name: /Other organization/ }).click();
+            await expect(button("Switch organization")).toContainText("Other organization");
+        } finally {
+            resume.resolve();
+        }
+        await cancelled;
+        await expect(sudoPrompt).toHaveCount(0);
+        assert.equal((await db.query("SELECT 1 FROM release_sources")).rowCount, 0);
+
+        await selectRepository();
+        await button("Connect and import").click();
+        await confirm("Confirm access to enter sudo mode");
         await expect(main.getByText("build.yml", { exact: true })).toBeVisible();
+        await button("User menu").click();
+        await page.getByRole("menuitem", { name: /Exit sudo mode/ }).click();
+        await expect(page.getByText("You exited sudo mode for this organization.")).toBeVisible();
 
         await mobile();
+
+        await expect(button("Reimport configuration")).toBeEnabled();
+        await page.route(
+            "**/repositories",
+            async (route) => {
+                const response = await route.fetch();
+                const profile = await response.json();
+                profile.workflows["build.yml"] = createHash("sha256")
+                    .update("changed workflow")
+                    .digest("hex");
+                await route.fulfill({ response, json: profile });
+            },
+            { times: 1 },
+        );
+        await button("Reimport configuration").click();
+        await expect(sudoPrompt.locator("dt")).toHaveText(["Modified workflow files"]);
+        await expect(sudoPrompt.locator("dd")).toHaveText("build.yml");
+
+        const other = await context.newPage();
+        await other.goto(root);
+        const before = other.waitForResponse((response) => response.url().endsWith("/sudo"));
+        await button("User menu", other).click();
+        assert.equal((await (await before).json()).remainingSeconds, 0);
+        const exit = other.getByRole("menuitem", { name: /Exit sudo mode/ });
+        await expect(exit).toHaveCount(0);
+        await confirm("Confirm access to enter sudo mode");
+        await expect(main.getByText(/The repository changed during verification/)).toBeVisible();
+        await expect(exit).toBeVisible();
+        await exit.click();
+        await expect(other.getByText("You exited sudo mode for this organization.")).toBeVisible();
+        await other.close();
+        await page.bringToFront();
 
         await page.goto(`${root}/channels`);
 
@@ -164,6 +267,22 @@ test("Connect a repository, configure channels, register this device, publish a 
 
             await mobile();
             await button("Save channel settings").click();
+            await expect(criticalPrompt).toContainText("Key epoch");
+            for (const key of keys) {
+                await expect(criticalPrompt).toContainText(
+                    createHash("sha256")
+                        .update(Buffer.from(key.spkiBase64, "base64"))
+                        .digest("hex"),
+                );
+                await expect(criticalPrompt).not.toContainText(key.tokenDigest);
+            }
+            if (channel === "Release") {
+                await expect(
+                    criticalPrompt.locator("dd").filter({ hasText: "GitHub #71" }),
+                ).toHaveText(/GitHub #71 \([a-f0-9]{64}\)/);
+            }
+            await mobile();
+            await confirm("Confirm changes");
             await expect(page.getByText("Channel settings saved")).toBeVisible();
         };
 
@@ -182,6 +301,27 @@ test("Connect a repository, configure channels, register this device, publish a 
 
         await configure("Nightly", nightlyKeys);
         await configure("Release", keys);
+
+        await page.goto(`${root}/channels`);
+        await link("Release", main).click();
+        await main.locator('a[href$="?tab=settings"]').first().click();
+        await main.locator('input[name="renewHours"]').fill("10");
+        await button("Save channel settings").click();
+        await expect(sudoPrompt.locator("dt")).toHaveText(["Renewal lead time (hours)"]);
+        await expect(sudoPrompt.locator("dd")).toHaveText("12 → 10");
+        await button("Cancel", sudoPrompt).click();
+
+        await page.goto(`${root}/settings/repository`);
+        const warning = main.getByText(/Reimporting will disable these channels/);
+        await expect(warning).toContainText("Nightly");
+        await expect(warning).toContainText("Release");
+        await expect(main.getByText(/Scheduled builds will stop/)).toBeVisible();
+        await mobile();
+        await button("Reimport configuration").click();
+        await expect(sudoPrompt.locator("dt")).toHaveText(["Channels to disable"]);
+        await expect(sudoPrompt.locator("dd")).toContainText("Nightly");
+        await expect(sudoPrompt.locator("dd")).toContainText("Release");
+        await button("Cancel", sudoPrompt).click();
 
         await page.goto(`${root}/settings/signing-keys`);
         await button("Export policies").click();
@@ -239,6 +379,7 @@ test("Connect a repository, configure channels, register this device, publish a 
             buffer: Buffer.from(JSON.stringify(bundle)),
         });
         await button("Verify and register", dialog).click();
+        await confirm("Confirm changes");
         await expect(page.getByText("Update authorization registered")).toBeVisible();
 
         const scopeFile = page.waitForEvent("download", { timeout: 5000 });
@@ -254,6 +395,11 @@ test("Connect a repository, configure channels, register this device, publish a 
         assert.equal(scope.delivery.settings.apt, null);
 
         await page.goto(`${root}/releases`);
+        const sudo = page.waitForResponse((response) => response.url().endsWith("/sudo"));
+        await button("User menu").click();
+        assert.equal((await (await sudo).json()).remainingSeconds, 0);
+        await expect(page.getByRole("menuitem", { name: /Exit sudo mode/ })).toHaveCount(0);
+        await page.keyboard.press("Escape");
         await link("Publish a new release", main).click();
         await label("Version").fill("2.15.2");
         await label("Update description").fill("Faster startup & fewer downloads");
@@ -291,14 +437,33 @@ test("Connect a repository, configure channels, register this device, publish a 
             "cancelled",
         );
 
+        const replacement = generateKeyPairSync("ml-dsa-87").publicKey.export({
+            type: "spki",
+            format: "der",
+        });
+        await registerKey(3, replacement);
+        await expect(main.getByText(/Sparkle feed keys changed/)).toBeVisible();
+        await expect(button("Export policies")).toBeDisabled();
+        await expect(button("Register authorization")).toBeDisabled();
+        await mobile();
+        await link("Release", main).click();
+        await expect(main.getByText(/Increase this version to authorize/)).toBeVisible();
+        await main.locator('input[name="policyVersion"]').fill("2");
+        await button("Save channel settings").click();
+        await confirm("Confirm access to enter sudo mode");
+        await expect(page.getByText("Channel settings saved")).toBeVisible();
+        await page.goto(`${root}/settings/signing-keys`);
+        await expect(button("Export policies")).toBeEnabled();
+        await expect(button("Register authorization")).toBeEnabled();
+
         assert.deepEqual(errors, []);
     } catch (error) {
-        const context = await page
+        const content = await page
             .locator("body")
             .innerText({ timeout: 1000 })
             .catch(() => "");
 
-        console.error(errors, context.slice(-1280));
+        console.error(errors, content.slice(-1280));
         throw error;
     }
 });

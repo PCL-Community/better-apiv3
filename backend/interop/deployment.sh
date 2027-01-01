@@ -68,6 +68,7 @@ console:
     assets: /app/console/dist
     allowed_github_ids: [71]
     require_passkey: true
+    sudo_timeout_minutes: 15
 YAML
 
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)

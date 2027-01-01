@@ -4,7 +4,8 @@ import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
 import { saveChannel } from "@/client/releases";
 import type { Channel } from "./release-dialogs";
-import { ApiClientError } from "@/lib/api";
+import { actionSignal, ApiClientError } from "@/lib/api";
+import { fingerprint } from "@/lib/key-fingerprint";
 
 import type { BuildProfile } from "@/client/releases";
 import type { AutomationSettings, TargetDto } from "@/client/types";
@@ -132,6 +133,7 @@ export function ChannelSettings({
     const [view] = useState(channel);
     const [owner, setOwner] = useState(channel.actor);
     const [owners, setOwners] = useState(channel.deviceOwners);
+    const [fingerprints, setFingerprints] = useState(channel.deviceFingerprints);
     const [devices, setDevices] = useState(() => [...new Set(settings?.approvalKeys)]);
     const [createdKey, setCreatedKey] = useState("");
     const currentDevice = createdKey || device;
@@ -235,6 +237,10 @@ export function ChannelSettings({
             }
             await validateApprovers(candidates);
 
+            const digests = await Promise.all(
+                candidates.map(async (key) => [key, await fingerprint(key)]),
+            );
+            setFingerprints((current) => ({ ...current, ...Object.fromEntries(digests) }));
             setOwners((current) => ({
                 ...Object.fromEntries(
                     candidates.map((key) => [key, local ? channel.actor : owner]),
@@ -329,6 +335,14 @@ export function ChannelSettings({
             return report("target", t("macRequired"));
         }
         if (
+            view.delegation
+            && settings?.sparkle !== delivery.sparkle
+            && view.delegation.sparkle !== delivery.sparkle
+            && Number(read("policyVersion")) <= view.delegation.policyVersion
+        ) {
+            return report("policyVersion", errors("SPARKLE_POLICY_VERSION_REQUIRED"));
+        }
+        if (
             Object.keys(delivery).some(
                 (key) =>
                     delivery[key as keyof Distribution] && !available[key as keyof Distribution],
@@ -370,6 +384,7 @@ export function ChannelSettings({
         setSaving(true);
         setError(null);
         try {
+            const signal = actionSignal();
             const keys: AutomationSettings["keys"] = [];
             for (const algorithm of algorithms) {
                 try {
@@ -427,10 +442,15 @@ export function ChannelSettings({
                         : null,
             };
 
-            await saveChannel(view, config, {
-                ...Object.fromEntries(split(read("approvers")).map((key) => [key, owner])),
-                ...owners,
-            });
+            await saveChannel(
+                view,
+                config,
+                {
+                    ...Object.fromEntries(split(read("approvers")).map((key) => [key, owner])),
+                    ...owners,
+                },
+                signal,
+            );
 
             setSubmitted(true);
             showFlash(t("saved"), "success");
@@ -441,7 +461,11 @@ export function ChannelSettings({
             if (e instanceof ApiClientError && e.code === "INVALID_CRON") {
                 return report("cron", t("invalidSchedule"));
             }
-            if (e instanceof ApiClientError && e.code === "BUILD_POLICY_UPDATE") {
+            if (
+                e instanceof ApiClientError
+                && (e.code === "BUILD_POLICY_UPDATE"
+                    || e.code === "SPARKLE_POLICY_VERSION_REQUIRED")
+            ) {
                 return report("policyVersion", message);
             }
             if (
@@ -557,12 +581,16 @@ export function ChannelSettings({
                     prerelease={prerelease}
                     onPrerelease={setPrerelease}
                 />
-                <SigningSettings {...fields} />
+                <SigningSettings
+                    {...fields}
+                    staleSparkle={view.staleSparkle}
+                />
                 {!scheduled && (
                     <AccessSettings
                         members={view.members}
                         owner={owner}
                         owners={owners}
+                        fingerprints={fingerprints}
                         onOwner={setOwner}
                         input={input}
                         disabled={locked}

@@ -3,7 +3,7 @@ use crate::{
     access::{Access, Role},
     http::ApiError,
     identity::Session,
-    passkeys::{Approval, Command, Step},
+    passkeys::{Approval, Command, Level, Step},
 };
 use serde::{Deserialize, Serialize};
 use tokio_postgres::Transaction;
@@ -35,6 +35,7 @@ impl<T: Serialize> Action<T> {
         project: Uuid,
         name: &'static str,
         role: Role,
+        level: Level,
     ) -> Result<Step<Authorized>, ApiError> {
         let org =
             c.db.get()
@@ -60,7 +61,7 @@ impl<T: Serialize> Action<T> {
         Ok(
             match c
                 .passkeys
-                .authorize_for(&c.db, session, &command, self.proof.as_ref(), role)
+                .authorize_level(&c.db, session, &command, self.proof.as_ref(), role, level)
                 .await?
             {
                 Step::Confirm(opts) => Step::Confirm(opts),
@@ -105,4 +106,18 @@ impl Authorized {
 
         Ok((self.org, access))
     }
+}
+
+pub(super) fn confirmation(
+    options: webauthn_rs::prelude::RequestChallengeResponse,
+    level: Level,
+    c: &App,
+) -> super::Reply {
+    let mut response = serde_json::json!({"status": "confirm", "options": options});
+
+    if level == Level::Sensitive {
+        response["sudoTimeoutMinutes"] = c.options.sudo_timeout_minutes.into();
+    }
+
+    Ok(axum::Json(response))
 }

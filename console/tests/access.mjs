@@ -1,16 +1,24 @@
 import { chromium, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
+import { enrollTestPasskey } from "./passkeys.mjs";
 
 const { BASE_URL, APIV3CTL, APIV3_DATABASE_URL } = process.env;
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const link = (root, name) => root.getByRole("link", { name, exact: true });
 
+async function exitSudo(page) {
+    await button(page, "用户菜单").click();
+    const exit = page.getByRole("menuitem", { name: /退出 Sudo 模式/ });
+    await expect(exit).toContainText(/剩余 \d+:\d{2}/);
+    await exit.click();
+    await expect(page.getByText("已退出当前组织的 Sudo 模式。")).toBeVisible();
+}
+
 test(
-    "Organization owner confirms changes and filters the resulting audit trail",
+    "Owner reuses sudo across tabs, exits before another sensitive change and filters the audit trail",
     {
         skip:
             !(BASE_URL && APIV3CTL)
@@ -34,46 +42,55 @@ test(
         });
         t.after(() => browser.close());
 
-        const page = await browser.newPage({ baseURL: BASE_URL, locale: "zh-CN" });
-        page.setDefaultTimeout(7000);
+        const context = await browser.newContext({ baseURL: BASE_URL, locale: "zh-CN" });
+        context.setDefaultTimeout(7000);
+        const page = await context.newPage();
 
         const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
+        context.on("weberror", (event) => errors.push(event.error().message));
 
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send("WebAuthn.enable");
-
-        await cdp.send("WebAuthn.addVirtualAuthenticator", {
-            options: {
-                protocol: "ctap2",
-                transport: "internal",
-                hasResidentKey: true,
-                hasUserVerification: true,
-                isUserVerified: true,
-                automaticPresenceSimulation: true,
-            },
-        });
-
-        await page.goto("/login?destination=/admin/security");
+        await page.goto("/login");
         await page.getByRole("button", { name: /GitHub/ }).click();
+        await expect(link(page.getByRole("main"), "Test organization")).toBeVisible();
+        await enrollTestPasskey(page, "zh-CN");
 
         const prompt = page.getByRole("alertdialog");
-        const consent = button(prompt, "使用通行密钥确认");
+        const sudo = page.getByRole("alertdialog", { name: "验证身份并进入 Sudo 模式" });
+        const consent = button(sudo, "使用通行密钥确认");
         const dialog = page.getByRole("dialog");
 
-        await button(page, "添加通行密钥").click();
-        await dialog.getByLabel("通行密钥名称").fill("Test");
-
-        const code = execFileSync(APIV3CTL, ["enroll", "71"], { encoding: "utf8" }).trim();
-        await dialog.getByLabel("一次性设置码").fill(code);
-        await button(dialog, "继续").click();
-        await expect(page.getByText("Test", { exact: true })).toBeVisible();
+        const addMember = async () => {
+            await button(page, "添加成员").click();
+            await dialog.getByLabel("GitHub 数字 ID").fill("72");
+            await dialog.getByRole("combobox").selectOption("editor");
+            await button(dialog, "添加成员").click();
+        };
+        const {
+            rows: [second],
+        } = await db.query(`
+            WITH org AS (INSERT INTO organizations(slug,name) VALUES ('second','Second organization') RETURNING id)
+            INSERT INTO memberships(organization_id, identity_id, role)
+            SELECT org.id, i.id, 'owner' FROM org CROSS JOIN identities i WHERE i.github_id = 71
+            RETURNING organization_id AS id`);
+        await page.goto(`/admin/organizations/${second.id}`);
+        await button(page, "切换组织").click();
+        await page.getByRole("menuitem", { name: /Test organization/ }).click();
+        await link(page, "成员").click();
+        await addMember();
+        await expect(sudo).toContainText("Test organization");
+        await expect(sudo).toContainText("7 分钟");
+        await page.goBack();
+        await expect(sudo).toHaveCount(0);
+        await page.goBack();
+        await expect(button(page, "切换组织")).toContainText("Second organization");
+        await expect(prompt).toHaveCount(0);
+        const pending = await db.query(
+            "SELECT 1 FROM memberships m JOIN identities i ON m.identity_id=i.id WHERE i.github_id=72",
+        );
+        assert.equal(pending.rowCount, 0);
 
         await page.goto(`/admin/organizations/${org.id}/members`);
-        await button(page, "添加成员").click();
-        await dialog.getByLabel("GitHub 数字 ID").fill("72");
-        await dialog.getByRole("combobox").selectOption("editor");
-        await button(dialog, "添加成员").click();
+        await addMember();
         await consent.click();
         await expect(
             page.getByText("librarian", { exact: true }).filter({ visible: true }),
@@ -85,14 +102,36 @@ test(
         await button(member, "管理 librarian").click();
         await page.getByRole("menuitem", { name: "禁用成员" }).click();
         await button(prompt, "确认禁用").click();
-        await consent.click();
         await expect(member).toContainText("已禁用");
 
-        await button(member, "管理 librarian").click();
-        await page.getByRole("menuitem", { name: "恢复成员" }).click();
-        await button(prompt, "恢复访问").click();
-        await consent.click();
-        await expect(member).toContainText("正常");
+        await addMember();
+        await expect(dialog).toContainText("此账号已是组织成员");
+        await expect(prompt).toHaveCount(0);
+        await button(dialog, "取消").click();
+        await expect(member).toContainText("已禁用");
+
+        const other = await context.newPage();
+        await other.goto(page.url());
+        const otherMember = other.getByRole("row").filter({ hasText: "librarian" });
+        await button(otherMember, "管理 librarian").click();
+        await other.getByRole("menuitem", { name: "恢复成员" }).click();
+        await button(other.getByRole("alertdialog"), "恢复访问").click();
+        await expect(otherMember).toContainText("正常");
+        const statusUrl = `**/organizations/${org.id}/sudo`;
+        const unavailable = (route) =>
+            route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+        await other.route(statusUrl, unavailable);
+        await button(other, "用户菜单").click();
+        const exit = other.getByRole("menuitem", { name: /退出 Sudo 模式/ });
+        await expect(other.getByText("暂时无法获取 Sudo 状态。")).toBeVisible();
+        await expect(exit).toBeVisible();
+        await other.unroute(statusUrl, unavailable);
+        await other.getByRole("menuitem", { name: /重新查询 Sudo 状态/ }).click();
+        await expect(exit).toContainText(/剩余 (?:7:00|6:\d{2})/);
+        await exit.click();
+        await expect(other.getByText("已退出当前组织的 Sudo 模式。")).toBeVisible();
+        await other.close();
+        await page.bringToFront();
 
         await link(page, "登录规则").click();
         await button(page, "新建规则").click();
@@ -103,9 +142,9 @@ test(
         await consent.click();
         await expect(page.getByText("sample/qa", { exact: true })).toBeVisible();
 
+        await exitSudo(page);
         await button(page, "删除登录规则").click();
         await button(prompt, "删除").click();
-        await consent.click();
         await expect(page.getByText("还没有登录规则")).toBeVisible();
 
         await link(page, "审计日志").click();

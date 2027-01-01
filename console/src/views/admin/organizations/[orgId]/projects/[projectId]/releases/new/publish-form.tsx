@@ -4,7 +4,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
-import { ApiClientError, apiFetch, post, confirmAction } from "@/lib/api";
+import { actionSignal, ApiClientError, apiFetch, post, confirmAction } from "@/lib/api";
 import { githubUrl } from "@/lib/github-url";
 import { renderMarkdown } from "@/lib/markdown";
 import {
@@ -205,6 +205,7 @@ export function PublishForm({
         setError("");
         setSubmitting(action);
         try {
+            const signal = actionSignal();
             if (action === "delete" && draft) {
                 await post(`${api}/drafts`, {
                     kind: "delete",
@@ -212,6 +213,7 @@ export function PublishForm({
                     revision: draft.revision,
                 });
 
+                signal.throwIfAborted();
                 startNavigation(() => router.replace(list));
                 return;
             }
@@ -253,11 +255,13 @@ export function PublishForm({
             };
 
             async function persist() {
+                signal.throwIfAborted();
                 const updated = await post<{ id: string; revision: number }>(`${api}/drafts`, {
                     kind: "save",
                     draft: input,
                 });
 
+                signal.throwIfAborted();
                 return { ...input, ...updated, translations: savedNotes };
             }
 
@@ -308,10 +312,14 @@ export function PublishForm({
                 history.replaceState(null, "", `${project}/releases/new${query}`);
             }
 
-            const { body } = await post<{ body: string }>(`${api}/proposals`, {
-                draft: saved.id,
-                revision: saved.revision,
-            });
+            const { body } = await post<{ body: string }>(
+                `${api}/proposals`,
+                {
+                    draft: saved.id,
+                    revision: saved.revision,
+                },
+                signal,
+            );
 
             const approval = await authorize(
                 body,
@@ -335,6 +343,7 @@ export function PublishForm({
                         { field: "branch", after: settings.ref },
                     ],
                 },
+                signal,
             );
 
             showFlash(a("queued"), "success");

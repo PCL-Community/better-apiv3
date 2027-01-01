@@ -4,7 +4,7 @@ use crate::{
     access::Role,
     http::ApiError,
     identity::Session,
-    passkeys::Step,
+    passkeys::{Level, Step, sudo},
     release::{
         self,
         github::Connection,
@@ -20,6 +20,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio_postgres::Transaction;
 use uuid::Uuid;
 
 pub(super) fn routes() -> Router<App> {
@@ -83,10 +84,9 @@ async fn context(
     let mut data = settings::context(&tx, project, s.identity_id).await?;
     super::channel::describe(&tx, project, role, &mut data).await?;
 
-    data["trust"] = trust::summary(&*tx, project).await?;
-    if role == Role::Owner {
-        data["policies"] = match trust::policies(&*tx, project).await {
-            Ok(items) => json!(items),
+    let policies = if role == Role::Owner {
+        let items = match trust::policies(&*tx, project).await {
+            Ok(items) => items,
             Err(err)
                 if matches!(
                     err.code(),
@@ -94,11 +94,16 @@ async fn context(
                 ) =>
             {
                 data["policyError"] = json!(err.code());
-                json!([])
+                Vec::new()
             }
             Err(err) => return Err(err),
         };
-    }
+        data["policies"] = json!(items);
+        items
+    } else {
+        Vec::new()
+    };
+    data["trust"] = trust::summary(&*tx, project, &policies).await?;
 
     let delivery = crate::publication::delivery::load(&*tx, project).await?.1;
     if let Some(channels) = data["channels"].as_array_mut() {
@@ -239,6 +244,7 @@ pub(super) enum SettingsEdit {
     },
     Bind {
         revision: i64,
+        project_revision: i64,
         profile: Box<Source>,
     },
     Policy {
@@ -262,6 +268,72 @@ pub(super) enum SettingsEdit {
     },
 }
 
+fn source_change(current: &Source, next: &Source) -> Level {
+    if current.repository_id != next.repository_id
+        || current.owner_id != next.owner_id
+        || current.repository != next.repository
+        || current.branch != next.branch
+        || current.github != next.github
+        || current.workflows != next.workflows
+        || current.descriptor.build != next.descriptor.build
+        || current.descriptor.channels != next.descriptor.channels
+        || current.follow_up_inputs != next.follow_up_inputs
+    {
+        return Level::Sensitive;
+    }
+
+    Level::Normal
+}
+
+impl SettingsEdit {
+    async fn level(&self, tx: &Transaction<'_>, project: Uuid) -> Result<Level, ApiError> {
+        match self {
+            Self::Channel { settings } => settings.level(tx, project).await,
+            Self::Policy {
+                revision,
+                channel,
+                policy,
+            } => super::channel::policy_level(tx, project, *channel, *revision, policy).await,
+            Self::Bind {
+                revision,
+                project_revision,
+                profile,
+            } => {
+                let current = tx
+                    .query_one(
+                        "SELECT p.settings_revision, COALESCE(s.revision, 0) AS revision, s.profile, EXISTS (
+                             SELECT FROM channel_policies WHERE project_id = $1 AND enabled
+                         ) AS disables_channels
+                         FROM projects p LEFT JOIN release_sources s ON s.project_id = p.id
+                         WHERE p.id = $1",
+                        &[&project],
+                    )
+                    .await?;
+
+                if current.get::<_, i64>("revision") != *revision
+                    || current.get::<_, i64>("settings_revision") != *project_revision
+                {
+                    return Err(release::conflict(
+                        "ROW_VERSION_CONFLICT",
+                        "发布设置已变更，请重新确认",
+                    ));
+                }
+
+                match current.get::<_, Option<Value>>("profile") {
+                    Some(previous) if !current.get::<_, bool>("disables_channels") => {
+                        Ok(source_change(&release::decode(previous)?, profile))
+                    }
+                    _ => Ok(Level::Sensitive),
+                }
+            }
+            Self::Delegation { .. }
+            | Self::Keys { .. }
+            | Self::Device { .. }
+            | Self::Revoke { .. } => Ok(Level::Critical),
+        }
+    }
+}
+
 async fn change(
     State(c): State<App>,
     Extension(s): Extension<Session>,
@@ -278,13 +350,17 @@ async fn change(
         SettingsEdit::Revoke { .. } => ("release.device_revoked", Role::Owner),
     };
 
-    let auth = match data.authorize(&c, &s, project, name, role).await? {
-        Step::Confirm(options) => {
-            return Ok(Json(json!({
-                "status": "confirm",
-                "options": options
-            })));
-        }
+    let level = {
+        let mut db = c.db.get().await?;
+        let tx = db.transaction().await?;
+        require(&tx, &s, project, role).await?;
+        let level = data.edit.level(&tx, project).await?;
+        tx.commit().await?;
+        level
+    };
+
+    let auth = match data.authorize(&c, &s, project, name, role, level).await? {
+        Step::Confirm(options) => return super::actions::confirmation(options, level, &c),
         Step::Ready(approval) => approval,
     };
 
@@ -304,7 +380,7 @@ async fn change(
 
         if observed != **profile {
             return Err(release::conflict(
-                "BUILD_PROFILE_INVALID",
+                "BUILD_PROFILE_CHANGED",
                 "仓库信息已变化，请重新检查",
             ));
         }
@@ -312,7 +388,33 @@ async fn change(
 
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
+
+    if level == Level::Critical
+        && matches!(
+            data.edit,
+            SettingsEdit::Device { .. }
+                | SettingsEdit::Revoke { .. }
+                | SettingsEdit::Channel { .. }
+        )
+    {
+        // Serialize device grants and revocations with sudo issuance before acquiring session locks.
+        tx.query_opt(
+            "SELECT o.id FROM organizations o JOIN projects p ON p.organization_id = o.id
+             WHERE p.id = $1 FOR UPDATE OF o",
+            &[&project],
+        )
+        .await?
+        .ok_or_else(release::missing)?;
+    }
+
     let (org, _) = auth.consume(&tx, &s).await?;
+
+    if data.edit.level(&tx, project).await? != level {
+        return Err(release::conflict(
+            "ROW_VERSION_CONFLICT",
+            "发布设置已变更，请重新确认",
+        ));
+    }
 
     let target = match data.edit {
         SettingsEdit::Channel { settings } => settings.save(&tx, project, org).await?,
@@ -320,7 +422,9 @@ async fn change(
             trust::register(&tx, project, *registration).await?;
             project
         }
-        SettingsEdit::Bind { revision, profile } => {
+        SettingsEdit::Bind {
+            revision, profile, ..
+        } => {
             settings::bind(&tx, project, revision, &profile).await?;
             project
         }
@@ -359,18 +463,23 @@ async fn change(
                 .ok_or_else(|| release::invalid("githubId"))?
                 .get(0);
 
-            settings::add_device(&tx, project, actor, &label, &spki, &channels).await?
+            let id = settings::add_device(&tx, project, actor, &label, &spki, &channels).await?;
+            sudo::revoke_access(&tx, org, &[actor]).await?;
+            id
         }
         SettingsEdit::Revoke { device } => {
-            tx.query_opt(
-                "UPDATE release_devices SET revoked_at = clock_timestamp()
+            let actor = tx
+                .query_opt(
+                    "UPDATE release_devices SET revoked_at = clock_timestamp()
                  WHERE project_id = $1 AND id = $2 AND revoked_at IS NULL
-                 RETURNING id",
-                &[&project, &device],
-            )
-            .await?
-            .ok_or_else(release::missing)?;
+                 RETURNING identity_id",
+                    &[&project, &device],
+                )
+                .await?
+                .ok_or_else(release::missing)?
+                .get(0);
 
+            sudo::revoke_access(&tx, org, &[actor]).await?;
             device
         }
     };
@@ -484,15 +593,17 @@ async fn publish(
     Json(data): Json<Action<Publish>>,
 ) -> Reply {
     let auth = match data
-        .authorize(&c, &s, project, "release.publish", Role::Maintainer)
+        .authorize(
+            &c,
+            &s,
+            project,
+            "release.publish",
+            Role::Maintainer,
+            Level::Normal,
+        )
         .await?
     {
-        Step::Confirm(options) => {
-            return Ok(Json(json!({
-                "status": "confirm",
-                "options": options
-            })));
-        }
+        Step::Confirm(options) => return super::actions::confirmation(options, Level::Normal, &c),
         Step::Ready(approval) => approval,
     };
 
@@ -534,15 +645,17 @@ async fn command(
     }
 
     let auth = match data
-        .authorize(&c, &s, project, "release.command", Role::Maintainer)
+        .authorize(
+            &c,
+            &s,
+            project,
+            "release.command",
+            Role::Maintainer,
+            Level::Normal,
+        )
         .await?
     {
-        Step::Confirm(options) => {
-            return Ok(Json(json!({
-                "status": "confirm",
-                "options": options
-            })));
-        }
+        Step::Confirm(options) => return super::actions::confirmation(options, Level::Normal, &c),
         Step::Ready(approval) => approval,
     };
 

@@ -263,7 +263,9 @@ async fn grants_preserve_personal_rules_apply_any_and_all_and_age_only_dynamic_s
         f.check(&f.subject, Role::Maintainer).await,
         "GRANT_REFRESH_REQUIRED",
     );
-    let pending = access::stale(&db, f.subject.identity_id).await.unwrap();
+    let pending = access::due_for_refresh(&db, f.subject.identity_id)
+        .await
+        .unwrap();
     assert_eq!(pending.len(), 1);
 
     let tx = db.transaction().await.unwrap();
@@ -282,7 +284,7 @@ async fn grants_preserve_personal_rules_apply_any_and_all_and_age_only_dynamic_s
     );
 
     assert!(
-        access::stale(&db, f.subject.identity_id)
+        access::due_for_refresh(&db, f.subject.identity_id)
             .await
             .unwrap()
             .is_empty()

@@ -100,7 +100,45 @@ function ensureSecret(key) {
     }
 }
 
-function start(part, args) {
+function listServices() {
+    const { stdout } = podman([
+        "ps",
+        "--all",
+        "--external",
+        "--no-trunc",
+        "--format",
+        `{{.Names}} {{.ID}} {{.State}} {{eq (.Label "${owner}") "${instance}"}}`,
+    ]);
+    const pattern = new RegExp(`^${name}-(db|cache|web|gateway)(?:-[0-9]+)?$`);
+    const occupied = new Set();
+    const services = new Map();
+
+    for (const row of stdout.split("\n")) {
+        const [container, id, state, owned] = row.split(" ");
+        const part = pattern.exec(container)?.[1];
+        if (!part) {
+            continue;
+        }
+
+        occupied.add(container);
+        if (state !== "storage" && owned === "true") {
+            services.set(part, { id, state });
+        }
+    }
+
+    function nameFor(part) {
+        const base = `${name}-${part}`;
+        let candidate = base;
+        for (let suffix = 2; occupied.has(candidate); suffix++) {
+            candidate = `${base}-${suffix}`;
+        }
+        return candidate;
+    }
+
+    return { services, nameFor };
+}
+
+function start(containerName, args) {
     const id = podman([
         "run",
         "--detach",
@@ -108,19 +146,22 @@ function start(part, args) {
         "--http-proxy=false",
         "--image-volume=ignore",
         "--name",
-        `${name}-${part}`,
+        containerName,
         "--label",
         label,
         ...args,
     ]).stdout.trim();
 
-    containers.unshift(id);
+    containers.unshift({ id, state: "running" });
 
     return id;
 }
 
-function stop(id) {
-    const result = podman(["stop", "--ignore", "--time", "5", id], { allowFailure: true });
+function stop({ id, state }) {
+    const args = ["created", "configured", "exited", "stopped"].includes(state)
+        ? ["rm", "--ignore", id]
+        : ["stop", "--ignore", "--time", "5", id];
+    const result = podman(args, { allowFailure: true });
 
     if (
         result.status !== 0
@@ -293,39 +334,49 @@ async function ready(id, check, signal) {
 async function main() {
     const option = process.argv[2];
 
-    if (process.argv.length > 3 || (option && option !== "--stop" && option !== "--rebuild")) {
-        throw new Error("Usage: bun run demo [--stop | --rebuild]");
+    if (
+        process.argv.length > 3
+        || (option && !["--stop", "--rebuild", "--enroll"].includes(option))
+    ) {
+        throw new Error("Usage: bun run demo [--stop | --rebuild | --enroll]");
+    }
+
+    const { services, nameFor } = listServices();
+    const currentWeb = services.get("web");
+
+    if (option === "--enroll") {
+        if (currentWeb?.state !== "running") {
+            throw new Error("Start the demo with bun run demo before enrolling a passkey.");
+        }
+
+        const code = podman(["exec", currentWeb.id, "/apiv3-demo", "enroll"]).stdout.trim();
+        console.log(`Demo owner setup code (valid for 10 minutes): ${code}`);
+        return;
     }
 
     if (option === "--stop") {
-        const ids = podman(["ps", "--filter", `label=${label}`, "--format", "{{.Names}} {{.ID}}"])
-            .stdout.trim()
-            .split("\n");
-
-        const idFor = (part) =>
-            ids.find((row) => row.startsWith(`${name}-${part} `))?.split(" ")[1];
-
-        const gateway = idFor("gateway");
-        if (gateway) {
-            stop(gateway);
-        }
-
-        const web = idFor("web");
-        const services = [idFor("cache"), idFor("db")].filter(Boolean);
-
-        if (!web && !services.length) {
+        if (!services.size) {
             console.log(
                 "No running demo containers. To cancel an image build, press Ctrl+C in its terminal.",
             );
+            return;
         }
 
-        if (web) {
-            stop(web);
+        const gateway = services.get("gateway");
+        if (gateway) {
+            stop(gateway);
+        }
+        if (currentWeb) {
+            stop(currentWeb);
+        }
+
+        const dependencies = [services.get("cache"), services.get("db")].filter(Boolean);
+        if (currentWeb?.state === "running" && dependencies.length) {
             // The foreground launcher cleans up when its web log stream ends.
-            for (let attempt = 0; services.length && attempt < 25; attempt++) {
+            for (let attempt = 0; attempt < 25; attempt++) {
                 if (
-                    services.every(
-                        (id) =>
+                    dependencies.every(
+                        ({ id }) =>
                             podman(["container", "exists", id], { allowFailure: true }).status
                             === 1,
                     )
@@ -337,10 +388,26 @@ async function main() {
             }
         }
 
-        for (const id of services) {
-            stop(id);
+        for (const service of dependencies) {
+            stop(service);
         }
         return;
+    }
+
+    if (services.size) {
+        if (
+            services.size === 4
+            && [...services.values()].every(({ state }) => state === "running")
+        ) {
+            console.log(
+                `Demo running  ${origin}/preview\nRun bun run demo --stop before rebuilding.`,
+            );
+            return;
+        }
+
+        throw new Error(
+            "A demo is starting or incomplete. Wait for it or run bun run demo --stop.",
+        );
     }
 
     if (!["", "console"].some((dir) => existsSync(join(root, dir, "node_modules/.bin/next")))) {
@@ -352,11 +419,6 @@ async function main() {
 
     for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(event, () => controller.abort());
-    }
-
-    if (podman(["container", "exists", `${name}-web`], { allowFailure: true }).status === 0) {
-        console.log(`Demo running  ${origin}/preview\nRun bun run demo --stop before rebuilding.`);
-        return;
     }
 
     let shared = false;
@@ -372,7 +434,7 @@ async function main() {
         ensureSecret(password);
         ensureSecret(mirrorKey);
 
-        const db = start("db", [
+        const db = start(nameFor("db"), [
             "--network=none",
             "--volume",
             `${storage}:/var/lib/postgresql:Z`,
@@ -390,7 +452,7 @@ async function main() {
 
         const network = `--network=container:${db}`;
 
-        const cache = start("cache", [
+        const cache = start(nameFor("cache"), [
             network,
             "docker.io/library/redis:8-alpine",
             "redis-server",
@@ -430,7 +492,7 @@ async function main() {
             signal,
         );
 
-        const web = start("web", [
+        const web = start(nameFor("web"), [
             network,
             "--pull=never",
             "--cap-drop=all",
@@ -449,7 +511,7 @@ async function main() {
         const finished = once(logs, "exit");
 
         try {
-            const gateway = start("gateway", [
+            const gateway = start(nameFor("gateway"), [
                 "--pull=never",
                 "--cap-drop=all",
                 "--security-opt=no-new-privileges",
@@ -510,8 +572,8 @@ Ctrl+C stops the demo and keeps your data.
             throw error;
         }
     } finally {
-        for (const id of containers) {
-            stop(id);
+        for (const container of containers) {
+            stop(container);
         }
 
         if (shared) {

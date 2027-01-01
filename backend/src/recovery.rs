@@ -363,6 +363,7 @@ pub async fn backup(pool: &Pool, store: &Store, url: &str, dir: &Path) -> Result
         "--schema=public",
         "--format=custom",
         "--exclude-table-data=public.sessions",
+        "--exclude-table-data=public.sudo_grants",
         "--exclude-table-data=public.passkey_challenges",
         "--exclude-table-data=public.passkey_enrollments",
         "--exclude-table-data=public.oauth_pending",

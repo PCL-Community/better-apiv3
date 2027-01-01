@@ -150,7 +150,7 @@ impl Sessions {
         ))
     }
 
-    pub async fn resolve(&self, db: &Pool, token: &str) -> Result<Session, ApiError> {
+    pub async fn resolve(&self, db: &Pool, token: &str, renew: bool) -> Result<Session, ApiError> {
         if token.len() != 43 {
             return Err(unauthenticated());
         }
@@ -178,7 +178,7 @@ impl Sessions {
             login: row.try_get(3)?,
         };
 
-        if row.try_get::<_, bool>(4)? {
+        if renew && row.try_get::<_, bool>(4)? {
             conn.query_opt(
                 "UPDATE sessions
                  SET
@@ -236,6 +236,10 @@ pub async fn revoke_others(
             &[&session.identity_id, &session.id, &other],
         )
         .await?;
+
+    if count > 0 {
+        crate::passkeys::sudo::security_changed(&tx, session.identity_id).await?;
+    }
 
     if other.is_some() && count == 0 {
         return Err(ApiError::new(404, "NOT_FOUND", "找不到指定会话"));

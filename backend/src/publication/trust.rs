@@ -135,6 +135,25 @@ impl PolicyFile {
             .find(|p| p.channel_id == id)
             .context("Missing delegated channel")
     }
+
+    fn stale_sparkle_channels(&self, next: &[Authority]) -> Vec<Uuid> {
+        next.iter()
+            .filter(|policy| {
+                self.channel(policy.channel_id).is_ok_and(|old| {
+                    old.sparkle_keys != policy.sparkle_keys
+                        && policy.policy_version <= old.policy_version
+                })
+            })
+            .map(|policy| policy.channel_id)
+            .collect()
+    }
+
+    fn check_sparkle_versions(&self, next: &[Authority]) -> Result<()> {
+        if !self.stale_sparkle_channels(next).is_empty() {
+            return Err(sparkle_version_required());
+        }
+        Ok(())
+    }
 }
 
 impl Bundle {
@@ -169,6 +188,13 @@ fn invalid() -> ApiError {
 
 pub fn required() -> ApiError {
     conflict("DELEGATION_REQUIRED", "请先在签名密钥中登记有效的频道授权")
+}
+
+pub fn sparkle_version_required() -> ApiError {
+    conflict(
+        "SPARKLE_POLICY_VERSION_REQUIRED",
+        "更改 Sparkle 分发设置或签名公钥后，请提高相关频道的策略版本，保存后重新登记频道授权",
+    )
 }
 
 pub async fn policies(db: &impl GenericClient, project: Uuid) -> Result<Vec<Authority>> {
@@ -292,16 +318,25 @@ pub async fn current(
     Ok((digest, bundle, active))
 }
 
-pub async fn summary(db: &impl GenericClient, project: Uuid) -> Result<Value> {
+pub async fn summary(
+    db: &impl GenericClient,
+    project: Uuid,
+    proposed: &[Authority],
+) -> Result<Value> {
     let item = latest(db, project).await?;
     let mut ready = BTreeMap::new();
 
     if let Some((digest, bundle, file)) = item {
+        let stale = file.stale_sparkle_channels(proposed);
         if file.expires_at > Utc::now() {
             for channel in file.policies {
                 ready.insert(
                     channel.channel_id,
-                    json!({"epoch": channel.epoch, "policyVersion": channel.policy_version}),
+                    json!({
+                        "epoch": channel.epoch,
+                        "policyVersion": channel.policy_version,
+                        "sparkle": channel.sparkle_keys.is_some(),
+                    }),
                 );
             }
         }
@@ -311,7 +346,8 @@ pub async fn summary(db: &impl GenericClient, project: Uuid) -> Result<Value> {
             "revision": file.revision,
             "expiresAt": file.expires_at,
             "pins": bundle.pins(),
-            "channels": ready
+            "channels": ready,
+            "staleSparkleChannels": stale,
         }))
     } else {
         Ok(Value::Null)
@@ -323,11 +359,14 @@ pub async fn export(
     project: Uuid,
     expires: DateTime<Utc>,
 ) -> Result<PolicyFile> {
+    let policies = policies(db, project).await?;
     let revision = match latest(db, project).await? {
         None => 1,
-        Some((_, _, f)) => f.revision.checked_add(1).ok_or_else(invalid)?,
+        Some((_, _, previous)) => {
+            previous.check_sparkle_versions(&policies)?;
+            previous.revision.checked_add(1).ok_or_else(invalid)?
+        }
     };
-    let policies = policies(db, project).await?;
 
     if policies.is_empty() || expires <= Utc::now() {
         return Err(invalid());
@@ -373,6 +412,7 @@ pub async fn register(tx: &Transaction<'_>, project: Uuid, input: Registration) 
             return Err(invalid());
         }
 
+        previous.check_sparkle_versions(&file.policies)?;
         for p in &file.policies {
             if let Ok(old) = previous.channel(p.channel_id)
                 && (p.epoch < old.epoch

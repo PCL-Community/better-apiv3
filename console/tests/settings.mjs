@@ -1,6 +1,7 @@
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { enrollTestPasskey } from "./passkeys.mjs";
 
 const { BASE_URL, APIV3_DATABASE_URL } = process.env;
 
@@ -26,6 +27,9 @@ test("Create a project and manage its languages, destinations and channels", asy
 
     await page.goto("/login");
     await page.getByRole("button", { name: /GitHub/ }).click();
+    await expect(link(main, "Test organization")).toBeVisible();
+    await enrollTestPasskey(page, "zh-CN");
+    await page.goto("/admin");
     await link(main, "Test organization").click();
     await link(page, "组织设置").click();
     await main.getByLabel("组织名称", { exact: true }).fill("Sample organization");
@@ -73,6 +77,7 @@ test("Create a project and manage its languages, destinations and channels", asy
     await expect(page.getByRole("combobox", { name: "受保护分支" })).toHaveValue("dev");
 
     await button(main, "关联并导入").click();
+    await button(page.getByRole("alertdialog"), "使用通行密钥确认").click();
     await expect(main.getByText("build.yml", { exact: true })).toBeVisible();
 
     await page.goto(`${app}/targets`);
