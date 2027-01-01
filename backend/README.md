@@ -49,20 +49,17 @@ tools and readiness checks. Install the [signing programs](../signer/README.md) 
 
 ## Verify changes
 
-```sh
-cargo fmt --all --check
-bun run lint
-bun run typecheck
-bun run openapi:check
-bun run test
-```
+Run `bun run check` to check Rust and Prettier formatting, lint, types, the OpenAPI contracts and
+the workspace, console and development script tests.
 
 The default test command skips cases that require external services. For full integration tests, run
-as an unprivileged user with rootless Podman or export `CONTAINER_ENGINE=docker`. The scripts create
-disposable PostgreSQL and Redis instances bound to random loopback ports. Use a host with OpenSSL,
-GnuPG and its agent, gpgv, OpenSSH, curl with SFTP and FTPS, RPM signing and build tools,
-createrepo_c, dpkg, dpkg-deb, xz, gzip, zip, unzip, bsdiff, bspatch and PostgreSQL 18 client tools
-on PATH. The browser and interoperability suites run TypeScript directly with Node.js 26.
+as an unprivileged user. `bun run test:interop` and `bun run test:capacity` select Podman first,
+then Docker. Set `CONTAINER_ENGINE` to choose a specific executable. On Docker-only hosts, export
+`CONTAINER_ENGINE=docker` for the recovery and TLS scripts. The scripts create disposable PostgreSQL
+and Redis instances bound to random loopback ports. Use a host with OpenSSL, GnuPG and its agent,
+gpgv, OpenSSH, curl with SFTP and FTPS, RPM signing and build tools, createrepo_c, dpkg, dpkg-deb,
+xz, gzip, zip, unzip, bsdiff, bspatch and PostgreSQL 18 client tools on PATH. The browser and
+interoperability suites run TypeScript directly with Node.js 26.
 
 ```sh
 (cd console && bunx playwright install chromium)

@@ -1,0 +1,225 @@
+{
+    "folders": [
+        {
+            "name": "root",
+            "path": ".",
+        },
+        {
+            "name": "backend",
+            "path": "backend",
+        },
+        {
+            "name": "signer",
+            "path": "signer",
+        },
+        {
+            "name": "console",
+            "path": "console",
+        },
+        {
+            "name": "openapi",
+            "path": "openapi",
+        },
+        {
+            "name": "infra",
+            "path": "infra",
+        },
+        {
+            "name": "docs",
+            "path": "docs",
+        },
+        {
+            "name": "scripts",
+            "path": "scripts",
+        },
+    ],
+    "settings": {
+        "files.exclude": {
+            "**/target": true,
+            "**/node_modules": true,
+            "**/test-results": true,
+            "**/playwright-report": true,
+            "**/dist": true,
+            "**/dist-demo": true,
+        },
+        "search.exclude": {
+            "**/target": true,
+            "**/node_modules": true,
+            "**/bun.lock": true,
+            "**/Cargo.lock": true,
+            "**/dist": true,
+            "**/dist-demo": true,
+        },
+        "files.watcherExclude": {
+            "**/target/**": true,
+            "**/node_modules/**": true,
+            "**/dist/**": true,
+            "**/dist-demo/**": true,
+        },
+        "rust-analyzer.linkedProjects": ["Cargo.toml"],
+        "rust-analyzer.check.command": "clippy",
+        "rust-analyzer.check.extraArgs": [
+            "--locked",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+        ],
+        "rust-analyzer.cargo.buildScripts.enable": true,
+        "[rust]": {
+            "editor.tabSize": 4,
+            "editor.formatOnSave": true,
+        },
+        "js/ts.tsdk.path": "node_modules/typescript/lib",
+        "js/ts.tsdk.promptToUseWorkspaceVersion": true,
+        "eslint.workingDirectories": [
+            {
+                "mode": "auto",
+            },
+        ],
+        "[typescript]": {
+            "editor.tabSize": 4,
+            "editor.defaultFormatter": "esbenp.prettier-vscode",
+        },
+        "[typescriptreact]": {
+            "editor.tabSize": 4,
+            "editor.defaultFormatter": "esbenp.prettier-vscode",
+        },
+        "[sql]": {
+            "editor.tabSize": 4,
+            "editor.defaultFormatter": "esbenp.prettier-vscode",
+        },
+        "files.associations": {
+            "*.sql": "sql",
+        },
+        "editor.formatOnSave": true,
+        "editor.tabSize": 4,
+        "files.eol": "\n",
+        "files.trimTrailingWhitespace": true,
+        "files.insertFinalNewline": true,
+        "terminal.integrated.cwd": "${workspaceFolder:root}",
+        "search.useIgnoreFiles": true,
+    },
+    "tasks": {
+        "version": "2.0.0",
+        "tasks": [
+            {
+                "label": "doctor: check local environment",
+                "type": "shell",
+                "command": "bun run doctor",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "console: build",
+                "type": "shell",
+                "command": "bun run console:build",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": "build",
+                "problemMatcher": [],
+            },
+            {
+                "label": "dev: console + web",
+                "type": "shell",
+                "command": "bun run dev",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "isBackground": true,
+                "problemMatcher": [],
+            },
+            {
+                "label": "dev: web only",
+                "type": "shell",
+                "command": "bun run dev:web",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "isBackground": true,
+                "problemMatcher": [],
+            },
+            {
+                "label": "cargo: check workspace",
+                "type": "shell",
+                "command": "cargo check --locked --workspace --all-targets",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": "build",
+                "problemMatcher": ["$rustc"],
+            },
+            {
+                "label": "cargo: test workspace",
+                "type": "shell",
+                "command": "cargo test --locked --workspace",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": "test",
+                "problemMatcher": ["$rustc"],
+            },
+            {
+                "label": "test: all (cargo + console)",
+                "type": "shell",
+                "command": "bun run test",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": {
+                    "kind": "test",
+                    "isDefault": true,
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "lint: clippy + eslint",
+                "type": "shell",
+                "command": "bun run lint",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "openapi: export",
+                "type": "shell",
+                "command": "bun run openapi:export",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "openapi: check",
+                "type": "shell",
+                "command": "bun run openapi:check",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "ctl: check config",
+                "type": "shell",
+                "command": "bun run ctl check",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "check: workspace",
+                "type": "shell",
+                "command": "bun run check",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": "test",
+                "problemMatcher": [],
+            },
+        ],
+    },
+}

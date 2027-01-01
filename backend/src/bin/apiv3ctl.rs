@@ -1,6 +1,11 @@
 use anyhow::{Context, Result};
-use apiv3::{access, config::Config, db, passkeys};
+use apiv3::{access, config::Config, db, passkeys, storage::Store};
 use std::env;
+
+fn storage(config: &Config) -> Result<Store> {
+    Store::new(config)?
+        .context("Configure object_root or s3 in the YAML file selected by APIV3_CONFIG")
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -51,7 +56,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    let url = env::var("APIV3_DATABASE_URL").context("Set APIV3_DATABASE_URL")?;
+    let url = db::url_from_env()?;
     let pool = db::pool(&url, 2, None)?;
 
     match args.as_slice() {
@@ -67,26 +72,26 @@ async fn main() -> Result<()> {
 
         ["checkpoint"] => println!("{}", apiv3::recovery::checkpoint(&pool).await?),
         ["backup", path] => {
-            let store = apiv3::storage::Store::new(&config)?.context("Configure object storage")?;
+            let store = storage(&config)?;
             let (digest, checkpoint) =
                 apiv3::recovery::backup(&pool, &store, &url, path.as_ref()).await?;
             println!("manifest {digest}\ncheckpoint {checkpoint}");
         }
         ["restore", path, digest, checkpoint] => {
-            let store = apiv3::storage::Store::new(&config)?.context("Configure object storage")?;
+            let store = storage(&config)?;
             apiv3::recovery::restore(&pool, &store, &url, path.as_ref(), digest, checkpoint)
                 .await?;
             println!("Restore verified");
         }
 
         ["storage-init"] => {
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = storage(&config)?;
             store.init().await.map_err(|e| anyhow::anyhow!(e.code()))?;
             println!("Storage ready");
         }
         ["reconcile"] => {
             db::require_current(&pool).await?;
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = storage(&config)?;
 
             let bad = store
                 .reconcile(&pool)
@@ -102,7 +107,7 @@ async fn main() -> Result<()> {
         }
         ["gc"] | ["gc", "--apply"] => {
             db::require_current(&pool).await?;
-            let store = apiv3::storage::Store::new(&config)?.context("Set object_root or s3")?;
+            let store = storage(&config)?;
             let report = apiv3::retention::run(&pool, &store, args.len() == 2)
                 .await
                 .map_err(|e| anyhow::anyhow!(e.code()))?;

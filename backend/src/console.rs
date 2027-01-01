@@ -116,12 +116,16 @@ pub fn mount(
 
     let callback = options.origin()?.join("control/callback")?;
     let github = Github::new(
-        env::var("APIV3_GITHUB_ID")?,
-        env::var("APIV3_GITHUB_SECRET")?,
+        env::var("APIV3_GITHUB_ID")
+            .context("Set APIV3_GITHUB_ID to the console OAuth App client ID")?,
+        env::var("APIV3_GITHUB_SECRET")
+            .context("Set APIV3_GITHUB_SECRET to the console OAuth App client secret")?,
         callback,
     )?;
-    let session_key = hex::decode(env::var("APIV3_SESSION_KEY")?)
-        .context("APIV3_SESSION_KEY must contain 64 hex digits")?;
+    let session_key = env::var("APIV3_SESSION_KEY")
+        .context("Set APIV3_SESSION_KEY to 64 hex digits generated with openssl rand -hex 32")?;
+    let session_key =
+        hex::decode(session_key).context("APIV3_SESSION_KEY must contain 64 hex digits")?;
 
     let db = crate::db::pool(url, config.pool_size.min(12), None)?;
     let state = Control::new(

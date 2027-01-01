@@ -33,6 +33,7 @@ coverage/
 
 .idea/
 .vscode/
+.unipi
 .DS_Store
 Thumbs.db
 *.log

@@ -23,6 +23,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/014_sudo.sql"),
 ];
 
+pub fn url_from_env() -> Result<String> {
+    std::env::var("APIV3_DATABASE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .context("Set APIV3_DATABASE_URL in the process environment or in .env.local for the Bun scripts")
+}
+
 pub fn pool(url: &str, size: usize, schema: Option<&str>) -> Result<Pool> {
     let mut cfg = url
         .parse::<tokio_postgres::Config>()

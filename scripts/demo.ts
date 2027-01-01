@@ -36,6 +36,7 @@ const caBundle = `${rootCertificates.join("\n")}\n`;
 type Service = { id: string; state: string };
 
 const containers: Service[] = [];
+const engine = process.env.CONTAINER_ENGINE || "podman";
 
 function digest(files: string[], seed = "") {
     const hash = createHash("sha256").update(seed);
@@ -64,7 +65,7 @@ function podman(
     args: string[],
     { allowFailure = false, input }: { allowFailure?: boolean; input?: string } = {},
 ) {
-    const result = spawnSync("podman", [...cli, ...args], {
+    const result = spawnSync(engine, [...cli, ...args], {
         cwd: root,
         encoding: "utf8",
         input,
@@ -75,7 +76,7 @@ function podman(
     }
 
     if (result.status !== 0 && !allowFailure) {
-        throw new Error(result.stderr?.trim() || `Podman failed: ${args[0]}`);
+        throw new Error(result.stderr?.trim() || `${engine} failed: ${args[0]}`);
     }
 
     return result;
@@ -301,7 +302,7 @@ async function build(signal: AbortSignal, rebuild: boolean) {
         );
 
         await run(
-            "podman",
+            engine,
             [
                 ...cli,
                 "build",
@@ -350,6 +351,16 @@ async function main() {
         || (option && !["--stop", "--rebuild", "--enroll"].includes(option))
     ) {
         throw new Error("Usage: bun run demo [--stop | --rebuild | --enroll]");
+    }
+
+    const version = spawnSync(engine, ["--version"], { encoding: "utf8", timeout: 5000 });
+    if (version.status !== 0 || !/^podman\s/i.test(version.stdout)) {
+        const reason = version.error
+            ? `Cannot run ${engine}: ${version.error.message}`
+            : `Expected Podman, got ${engine}.`;
+        throw new Error(
+            `${reason} The demo requires Podman. For Docker Compose, see docs/quickstart/02-services.md.`,
+        );
     }
 
     const { services, nameFor } = listServices();
@@ -520,7 +531,7 @@ async function main() {
             "console",
         ]);
 
-        const logs = spawn("podman", [...cli, "logs", "--follow", web], { stdio: "inherit" });
+        const logs = spawn(engine, [...cli, "logs", "--follow", web], { stdio: "inherit" });
         const finished = once(logs, "exit");
 
         try {

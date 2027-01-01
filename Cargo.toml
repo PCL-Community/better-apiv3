@@ -4,5 +4,4 @@ default-members = ["backend", "signer"]
 resolver = "3"
 
 [profile.dev]
-debug = 0
-incremental = false
+debug = "line-tables-only"

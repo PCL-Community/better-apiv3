@@ -13,7 +13,8 @@ share one runtime image and run without Node.js or Bun.
 ## Try the console
 
 From the repository root on Linux, install Bun 1.5, stable Rust, a C toolchain, pkg-config, OpenSSL
-development files with ML-DSA support (3.5 or later) and rootless Podman.
+development files with ML-DSA support (3.5 or later) and rootless Podman. If you use Docker Compose,
+follow the [local development quickstart](docs/quickstart/00-index.md).
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -44,14 +45,18 @@ a time.
 
 ## Develop locally
 
+The [quickstart](docs/quickstart/00-index.md) covers prerequisites, first sign-in and
+troubleshooting.
+
 The development stack uses PostgreSQL 18 and Redis 8. The test profile has its own services. Use a
 fresh database with the [Rust schema](backend/sql). Keep the development, test and demo databases
 separate.
 
 ```sh
+bun install --frozen-lockfile --ignore-scripts
 cp -n .env.example .env.local
 cp -n backend/apiv3.example.yaml backend/apiv3.yaml
-podman-compose up -d postgres redis
+docker compose up -d postgres redis   # or podman-compose
 ```
 
 Edit [the local environment](.env.example) and the [YAML settings](backend/apiv3.example.yaml). Set
@@ -62,10 +67,13 @@ containing your numeric GitHub ID and use `http://localhost:3400` for the origin
 `APIV3_GITHUB_SECRET` and independent 32-byte keys for `APIV3_SESSION_KEY` and `APIV3_MIRROR_KEY`.
 Generate each key separately with `openssl rand -hex 32`.
 
-Once PostgreSQL is ready, run these commands from the repository root. Bun loads `.env.local`. When
-calling binaries directly, export the variables in their process environment.
+Once PostgreSQL is ready, run these commands from the repository root. The `ctl`, `dev`, `dev:web`,
+`worker`, `start` and `doctor` scripts read `.env.local` through [scripts/env.ts](scripts/env.ts).
+Exported variables take precedence. For direct binary runs,
+[set the process environment](docs/quickstart/03-configure.md) first.
 
 ```sh
+bun run doctor
 bun run ctl check
 bun run ctl migrate
 bun run ctl storage-init
@@ -87,9 +95,10 @@ resumes the action in sudo mode. The default window lasts 15 minutes in the same
 organization. Open the profile menu to see the time left or exit early. Critical changes such as
 transferring ownership or rotating signing keys require fresh confirmation every time.
 
-For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart
-`bun run dev` after changing page assets or Rust code. See the [backend guide](backend/README.md)
-for build requirements, tests and direct binary commands.
+For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart with
+`bun run dev` after changing the console. For Rust or configuration changes alone, use
+`bun run dev:web` to reuse the built assets. See the [backend guide](backend/README.md) for build
+requirements, tests and direct binary commands.
 
 To use the development containers, stop host processes listening on port 3400. Supply the four
 console and mirror credentials in `.env.local`, copy `infra/runtime/development.yaml` to
@@ -124,7 +133,9 @@ The macOS build counter advances separately. See the
 | Command                             | Purpose                                                                          |
 | ----------------------------------- | -------------------------------------------------------------------------------- |
 | `bun run demo`                      | Open an isolated local preview with sample content                               |
+| `bun run doctor`                    | Check tools, config, environment and service connections in one pass             |
 | `bun run dev`                       | Build the console and run the Rust web process in debug mode                     |
+| `bun run dev:web`                   | Run the Rust web process without rebuilding the console                          |
 | `bun run build`                     | Build the Vite console and build the workspace binaries in release mode          |
 | `bun run start`, `bun run worker`   | Run the built Web or Worker                                                      |
 | `bun run ctl …`                     | Run `apiv3ctl` with the local configuration                                      |
@@ -132,8 +143,9 @@ The macOS build counter advances separately. See the
 | `bun run format:check`              | Check formatting with Prettier without writing files                             |
 | `bun run format`                    | Apply Prettier to supported files across the workspace                           |
 | `bun run lint`, `bun run typecheck` | Run ESLint, Clippy and TypeScript checks                                         |
+| `bun run check`                     | Run formatting, lint, typecheck, OpenAPI and test checks                         |
 | `bun run console:test`              | Run the console unit tests with Bun                                              |
-| `bun run test`                      | Run workspace tests and the console unit tests                                   |
+| `bun run test`                      | Run Rust workspace, console and development script tests                         |
 | `bun run test:interop`              | Run the public API, database, publication, mirror and browser suites             |
 | `bun run test:capacity`             | Exercise a signed pause and console activity during 300 concurrent reads         |
 | `bun run openapi:export`            | Regenerate the public and console specifications and console API types           |
@@ -148,7 +160,7 @@ The macOS build counter advances separately. See the
 | [signer](signer)               | PKCS #11 hardware helper, test module and signing host setup                          |
 | [infra](infra)                 | Container configuration, database roles, alerts and Grafana dashboard                 |
 | [openapi](openapi)             | Generated [public](openapi/public.json) and [console](openapi/admin.json) contracts   |
-| [scripts](scripts)             | Local demo launcher                                                                   |
+| [scripts](scripts)             | Bun environment loader, development diagnostics and isolated demo launcher            |
 | [docs/runbooks](docs/runbooks) | Deployment, publishing, monitoring and recovery procedures                            |
 
 The public API is available at `/v3/openapi.json`. Enabling the console adds the interactive

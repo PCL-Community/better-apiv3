@@ -2,9 +2,10 @@
 
 Use [apiv3.example.yaml](../../backend/apiv3.example.yaml) for settings and
 [.env.example](../../.env.example) for local process variables. Use different values for
-development, tests, staging and production. Bun reads `.env.local` at the repository root. The
-binaries read their process environment. Supply it through the service manager, the shell or
-Compose.
+development, tests, staging and production. The `dev`, `dev:web`, `start`, `worker`, `ctl` and
+`doctor` commands read the repository's `.env.local` through [scripts/env.ts](../../scripts/env.ts).
+Exported variables take precedence. For direct binary runs, supply the environment through the
+service manager, the shell or Compose. The local preview uses its own isolated configuration.
 
 ## Service credentials
 
