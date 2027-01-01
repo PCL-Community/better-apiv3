@@ -33,9 +33,11 @@ const host = `127.0.0.1:${port}`;
 const origin = `http://${host}`;
 const caBundle = `${rootCertificates.join("\n")}\n`;
 
-const containers = [];
+type Service = { id: string; state: string };
 
-function digest(files, seed = "") {
+const containers: Service[] = [];
+
+function digest(files: string[], seed = "") {
     const hash = createHash("sha256").update(seed);
 
     for (const file of files.sort()) {
@@ -58,25 +60,28 @@ const password = `${name}-password`;
 const mirrorKey = `${name}-mirror`;
 const cli = ["--remote=false"];
 
-function podman(args, options = {}) {
+function podman(
+    args: string[],
+    { allowFailure = false, input }: { allowFailure?: boolean; input?: string } = {},
+) {
     const result = spawnSync("podman", [...cli, ...args], {
         cwd: root,
         encoding: "utf8",
-        ...options,
+        input,
     });
 
     if (result.error) {
         throw result.error;
     }
 
-    if (result.status !== 0 && !options.allowFailure) {
+    if (result.status !== 0 && !allowFailure) {
         throw new Error(result.stderr?.trim() || `Podman failed: ${args[0]}`);
     }
 
     return result;
 }
 
-function ensureStorage(volume) {
+function ensureStorage(volume: string) {
     podman(["volume", "create", "--ignore", "--label", label, volume]);
     const [info] = JSON.parse(podman(["volume", "inspect", volume]).stdout);
 
@@ -89,7 +94,7 @@ function ensureStorage(volume) {
     }
 }
 
-function ensureSecret(key) {
+function ensureSecret(key: string) {
     podman(["secret", "create", "--ignore", "--label", label, key, "-"], {
         input: randomBytes(32).toString("hex"),
     });
@@ -110,8 +115,8 @@ function listServices() {
         `{{.Names}} {{.ID}} {{.State}} {{eq (.Label "${owner}") "${instance}"}}`,
     ]);
     const pattern = new RegExp(`^${name}-(db|cache|web|gateway)(?:-[0-9]+)?$`);
-    const occupied = new Set();
-    const services = new Map();
+    const occupied = new Set<string>();
+    const services = new Map<string, Service>();
 
     for (const row of stdout.split("\n")) {
         const [container, id, state, owned] = row.split(" ");
@@ -126,7 +131,7 @@ function listServices() {
         }
     }
 
-    function nameFor(part) {
+    function nameFor(part: "db" | "cache" | "web" | "gateway") {
         const base = `${name}-${part}`;
         let candidate = base;
         for (let suffix = 2; occupied.has(candidate); suffix++) {
@@ -138,7 +143,7 @@ function listServices() {
     return { services, nameFor };
 }
 
-function start(containerName, args) {
+function start(containerName: string, args: string[]) {
     const id = podman([
         "run",
         "--detach",
@@ -157,7 +162,7 @@ function start(containerName, args) {
     return id;
 }
 
-function stop({ id, state }) {
+function stop({ id, state }: Service) {
     const args = ["created", "configured", "exited", "stopped"].includes(state)
         ? ["rm", "--ignore", id]
         : ["stop", "--ignore", "--time", "5", id];
@@ -196,17 +201,23 @@ function sourceDigest() {
         "package.json",
         "bun.lock",
         "console/package.json",
-        "console/next.config.ts",
+        "console/vite.config.ts",
+        "console/index.html",
         "console/tsconfig.json",
-        "scripts/demo.mjs",
-        "console/build.mjs",
+        "scripts/demo.ts",
         "backend/Cargo.toml",
         "Cargo.toml",
         "Cargo.lock",
         "backend/openapi.json",
     ];
 
-    for (const dir of ["console/src", "console/messages", "backend/src", "backend/sql"]) {
+    for (const dir of [
+        "console/src",
+        "console/public",
+        "console/messages",
+        "backend/src",
+        "backend/sql",
+    ]) {
         const entries = readdirSync(join(root, dir), { recursive: true, withFileTypes: true });
 
         for (const entry of entries) {
@@ -221,7 +232,7 @@ function sourceDigest() {
     return digest(files, caBundle);
 }
 
-async function run(command, args, signal) {
+async function run(command: string, args: string[], signal: AbortSignal) {
     signal.throwIfAborted();
     const child = spawn(command, args, { cwd: root, stdio: "inherit", signal });
     const [code] = await once(child, "exit");
@@ -230,7 +241,7 @@ async function run(command, args, signal) {
     }
 }
 
-function packageBinary(context, binary) {
+function packageBinary(context: string, binary: string) {
     const linked = spawnSync("ldd", [binary], { encoding: "utf8" });
 
     if (linked.status !== 0 || linked.stdout.includes("not found")) {
@@ -251,7 +262,7 @@ function packageBinary(context, binary) {
     }
 }
 
-async function build(signal, rebuild) {
+async function build(signal: AbortSignal, rebuild: boolean) {
     const sourceLabel = `${owner}.source`;
     const hash = sourceDigest();
     const cached = podman(["image", "inspect", image], { allowFailure: true });
@@ -265,7 +276,7 @@ async function build(signal, rebuild) {
         return;
     }
 
-    await run(process.execPath, ["console/build.mjs", "--demo"], signal);
+    await run("bun", ["run", "--cwd", "console", "build", "--mode", "demo"], signal);
     await run("cargo", ["build", "--locked", "--bin", "apiv3-demo", "--features", "demo"], signal);
 
     const context = mkdtempSync("/tmp/better-apiv3-build-");
@@ -313,7 +324,7 @@ async function build(signal, rebuild) {
     }
 }
 
-async function ready(id, check, signal) {
+async function ready(id: string, check: () => boolean | Promise<boolean>, signal: AbortSignal) {
     for (let i = 0; i < 90; i++) {
         signal.throwIfAborted();
 
@@ -370,7 +381,9 @@ async function main() {
             stop(currentWeb);
         }
 
-        const dependencies = [services.get("cache"), services.get("db")].filter(Boolean);
+        const dependencies = [services.get("cache"), services.get("db")].filter(
+            (item) => item !== undefined,
+        );
         if (currentWeb?.state === "running" && dependencies.length) {
             // The foreground launcher cleans up when its web log stream ends.
             for (let attempt = 0; attempt < 25; attempt++) {
@@ -410,7 +423,7 @@ async function main() {
         );
     }
 
-    if (!["", "console"].some((dir) => existsSync(join(root, dir, "node_modules/.bin/next")))) {
+    if (!["", "console"].some((dir) => existsSync(join(root, dir, "node_modules/.bin/vite")))) {
         throw new Error("Run bun install --frozen-lockfile first.");
     }
 

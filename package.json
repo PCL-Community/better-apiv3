@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "dev": "bun run console:build && cargo run --bin apiv3-web",
-        "demo": "node scripts/demo.mjs",
+        "demo": "bun --no-env-file scripts/demo.ts",
         "build": "bun run console:build && cargo build --release --locked --workspace --bins",
         "start": "target/release/apiv3-web",
         "worker": "target/release/apiv3-worker",
