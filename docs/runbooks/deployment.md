@@ -2,7 +2,7 @@
 
 Use one release of the application for the web server, worker, schema and console. The
 [production Compose example](../../compose.prod.example.yaml) runs PostgreSQL 18, Redis 8 and two
-processes from the same non-root application image. The image includes the exported Next.js console,
+processes from the same non-root application image. The image includes the Vite-built React console,
 Rust binaries, PostgreSQL client tools and distribution utilities. Install signing services on
 [independent hosts](../../signer/README.md).
 

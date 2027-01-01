@@ -6,14 +6,14 @@ GitHub Actions, collects the build outputs, verifies signatures and updates each
 destination. Scheduled channels follow new commits on the same project.
 
 The API, authentication, worker, signing programs and operations CLI are written in Rust. The
-administration console uses Next.js, React, Primer and next-intl. Next.js exports static assets at
-build time. The Rust web process serves the pages and their same-origin API. Web and Worker use one
-runtime image. Neither process needs Node.js or Bun on the server.
+administration console uses React, Primer, TanStack Router, TanStack Query and use-intl. Vite builds
+the static assets. The Rust web process serves the pages and their same-origin API. Web and Worker
+share one runtime image and run without Node.js or Bun.
 
 ## Try the console
 
-From the repository root on Linux, install Node.js 26, Bun 1.5, stable Rust, a C toolchain,
-pkg-config, OpenSSL development files with ML-DSA support (3.5 or later) and rootless Podman.
+From the repository root on Linux, install Bun 1.5, stable Rust, a C toolchain, pkg-config, OpenSSL
+development files with ML-DSA support (3.5 or later) and rootless Podman.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -125,13 +125,14 @@ The macOS build counter advances separately. See the
 | ----------------------------------- | -------------------------------------------------------------------------------- |
 | `bun run demo`                      | Open an isolated local preview with sample content                               |
 | `bun run dev`                       | Build the console and run the Rust web process in debug mode                     |
-| `bun run build`                     | Export the Next.js console and build the workspace binaries in release mode      |
+| `bun run build`                     | Build the Vite console and build the workspace binaries in release mode          |
 | `bun run start`, `bun run worker`   | Run the built Web or Worker                                                      |
 | `bun run ctl …`                     | Run `apiv3ctl` with the local configuration                                      |
-| `bun run console:build`             | Export the console to `console/dist`                                             |
+| `bun run console:build`             | Build the console to `console/dist`                                              |
 | `bun run format:check`              | Check formatting with Prettier without writing files                             |
 | `bun run format`                    | Apply Prettier to supported files across the workspace                           |
 | `bun run lint`, `bun run typecheck` | Run ESLint, Clippy and TypeScript checks                                         |
+| `bun run console:test`              | Run the console unit tests with Bun                                              |
 | `bun run test`                      | Run workspace tests and the console unit tests                                   |
 | `bun run test:interop`              | Run the public API, database, publication, mirror and browser suites             |
 | `bun run test:capacity`             | Exercise a signed pause and console activity during 300 concurrent reads         |
@@ -140,15 +141,15 @@ The macOS build counter advances separately. See the
 
 ## Repository layout
 
-| Directory                      | Contents                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| [backend](backend)             | Rust services, CLI, signing orchestration, SQL, integration tests and sample projects    |
-| [console](console)             | Next.js pages and components, Primer styles, messages, client adapters and browser tests |
-| [signer](signer)               | PKCS #11 hardware helper, test module and signing host setup                             |
-| [infra](infra)                 | Container configuration, database roles, alerts and Grafana dashboard                    |
-| [openapi](openapi)             | Generated [public](openapi/public.json) and [console](openapi/admin.json) contracts      |
-| [scripts](scripts)             | Local demo launcher                                                                      |
-| [docs/runbooks](docs/runbooks) | Deployment, publishing, monitoring and recovery procedures                               |
+| Directory                      | Contents                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| [backend](backend)             | Rust services, CLI, signing orchestration, SQL, integration tests and sample projects |
+| [console](console)             | React pages, Primer styles, TanStack routes and queries, messages and browser tests   |
+| [signer](signer)               | PKCS #11 hardware helper, test module and signing host setup                          |
+| [infra](infra)                 | Container configuration, database roles, alerts and Grafana dashboard                 |
+| [openapi](openapi)             | Generated [public](openapi/public.json) and [console](openapi/admin.json) contracts   |
+| [scripts](scripts)             | Local demo launcher                                                                   |
+| [docs/runbooks](docs/runbooks) | Deployment, publishing, monitoring and recovery procedures                            |
 
 The public API is available at `/v3/openapi.json`. Enabling the console adds the interactive
 reference at `/docs` and the authenticated console reference at `/admin/docs`. The client protocol

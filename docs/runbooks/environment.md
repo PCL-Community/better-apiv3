@@ -45,8 +45,8 @@ connects over its private local network.
   hyphens. Give each environment a distinct value as well as its own stores.
 - `console.origin` is the browser origin, including a nonstandard port if used. Use an HTTPS DNS
   name without path, credentials, query or fragment. For local development use
-  `http://localhost:3400`. `console.assets` points at the exported Next.js directory. For the image
-  use `/app/console/dist`.
+  `http://localhost:3400`. `console.assets` points at the Vite output directory. For the image use
+  `/app/console/dist`.
 - `console.allowed_github_ids` accepts numeric user IDs. Include the first operator. An ID grants
   sign-in eligibility. Use `bootstrap` to assign ownership. `require_all_rules` selects all enabled
   login rules instead of any one rule for other users.
