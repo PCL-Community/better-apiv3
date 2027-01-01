@@ -12,7 +12,7 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { rootCertificates } from "node:tls";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,8 @@ const caBundle = `${rootCertificates.join("\n")}\n`;
 type Service = { id: string; state: string };
 
 const containers: Service[] = [];
-const engine = process.env.CONTAINER_ENGINE || "podman";
+const configuredEngine = process.env.CONTAINER_ENGINE?.trim() || "podman";
+const engine = basename(configuredEngine) === "docker" ? "podman" : configuredEngine;
 
 function digest(files: string[], seed = "") {
     const hash = createHash("sha256").update(seed);
@@ -60,6 +61,22 @@ const bridge = `${name}-socket-${randomBytes(5).toString("hex")}`;
 const password = `${name}-password`;
 const mirrorKey = `${name}-mirror`;
 const cli = ["--remote=false"];
+
+function checkPodman() {
+    const version = spawnSync(engine, ["--version"], { encoding: "utf8", timeout: 5000 });
+    const hint =
+        "The demo requires local Podman. For Docker Compose, see docs/quickstart/02-services.md.";
+
+    if (version.error || version.status !== 0) {
+        const reason = version.error?.message || version.stderr?.trim() || "Version check failed";
+        throw new Error(`Cannot run ${engine}: ${reason}
+${hint}`);
+    }
+
+    if (!/^podman\s/i.test(version.stdout.trimStart())) {
+        throw new Error(`Expected Podman, got ${engine}. ${hint}`);
+    }
+}
 
 function podman(
     args: string[],
@@ -353,15 +370,7 @@ async function main() {
         throw new Error("Usage: bun run demo [--stop | --rebuild | --enroll]");
     }
 
-    const version = spawnSync(engine, ["--version"], { encoding: "utf8", timeout: 5000 });
-    if (version.status !== 0 || !/^podman\s/i.test(version.stdout)) {
-        const reason = version.error
-            ? `Cannot run ${engine}: ${version.error.message}`
-            : `Expected Podman, got ${engine}.`;
-        throw new Error(
-            `${reason} The demo requires Podman. For Docker Compose, see docs/quickstart/02-services.md.`,
-        );
-    }
+    checkPodman();
 
     const { services, nameFor } = listServices();
     const currentWeb = services.get("web");
