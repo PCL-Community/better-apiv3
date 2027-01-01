@@ -269,7 +269,7 @@ export function ReleasesListPage() {
             </div>
 
             {filtered.length === 0 ? (
-                <Empty className="border py-10">
+                <Empty className="border border-solid py-10">
                     <EmptyHeader>
                         <EmptyTitle>
                             {rows.length === 0 ? t("empty") : t("emptyFiltered")}

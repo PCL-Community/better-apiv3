@@ -18,6 +18,9 @@ import { ProjectOverviewPage } from "@/pages/project-overview";
 import { ProjectSettingsGeneralPage } from "@/pages/project-settings-general";
 import { ProjectSettingsLocalesPage } from "@/pages/project-settings-locales";
 import { ReleasesListPage } from "@/pages/releases-list";
+import { AnnouncementsListPage } from "@/pages/announcements-list";
+import { AnnouncementEditorPage } from "@/pages/announcement-editor";
+import { ReleaseNewPage } from "@/pages/release-new";
 import { DocsPage, PlaceholderPage } from "@/pages/placeholders";
 import { NotFoundPage } from "@/pages/not-found";
 import { SecurityPage } from "@/pages/security";
@@ -108,7 +111,7 @@ export const router = createBrowserRouter([
                     { path: "releases", element: <ReleasesListPage /> },
                     {
                         path: "releases/new",
-                        element: <PlaceholderPage section="releases" />,
+                        element: <ReleaseNewPage />,
                     },
                     {
                         path: "releases/:releaseId",
@@ -116,11 +119,11 @@ export const router = createBrowserRouter([
                     },
                     {
                         path: "announcements",
-                        element: <PlaceholderPage section="announcements" />,
+                        element: <AnnouncementsListPage />,
                     },
                     {
                         path: "announcements/:announcementId",
-                        element: <PlaceholderPage section="announcements" />,
+                        element: <AnnouncementEditorPage />,
                     },
                     { path: "lobby", element: <PlaceholderPage section="lobby" /> },
                     {

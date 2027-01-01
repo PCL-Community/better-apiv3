@@ -22,6 +22,7 @@
         "test:interop": "bash backend/interop/check.sh",
         "test:capacity": "bash backend/interop/check.sh --capacity",
         "console:build": "bun run --cwd console build",
+        "console:dev": "bun run --cwd console dev",
         "console:test": "bun run --cwd console test"
     },
     "devDependencies": {

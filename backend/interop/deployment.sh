@@ -40,7 +40,7 @@ trap 'exit 130' INT TERM
     ! command -v node
     ! command -v bun
     test -s /app/console/dist/index.html
-    test -s /app/console/dist/_next/static/scalar.js
+    test -n "$(ls -A /app/console/dist/assets)"
     for tool in apiv3-web apiv3-worker apiv3ctl rpm rpmkeys gpg gpgv dpkg-deb bsdiff bspatch createrepo_c; do
         command -v "$tool" >/dev/null
     done
@@ -190,7 +190,7 @@ grep -Fq '"status":"ready"' "$dir/ready"
 
 "$engine" exec "$web" sh -ec '
     curl -fsS http://127.0.0.1:3400/admin/security -o /tmp/account.html
-    grep -Fq "/_next/static/" /tmp/account.html
+    grep -Fq "/assets/" /tmp/account.html
 
     curl -fsS http://127.0.0.1:3400/v3/openapi.json -o /tmp/public.json
     grep -Fq "Public API" /tmp/public.json

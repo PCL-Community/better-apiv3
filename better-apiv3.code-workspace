@@ -86,7 +86,7 @@
         // ── TypeScript / Next.js ────────────────────────────────────────
         "js/ts.tsdk.path": "console/node_modules/typescript/lib",
         "js/ts.tsdk.promptToUseWorkspaceVersion": true,
-        "eslint.workingDirectories": [{ "directory": "console", "changeProcessCWD": true }],
+        "eslint.workingDirectories": ["!console"],
         "[typescript]": {
             "editor.tabSize": 4,
             "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -113,6 +113,11 @@
         "files.insertFinalNewline": true,
         "terminal.integrated.cwd": "${workspaceFolder:root}",
         "search.useIgnoreFiles": true,
+        "i18n-ally.localesPaths": [
+            "console/messages",
+            "console/src/i18n",
+            "console/src/views/admin/organizations/[orgId]/projects/[projectId]/settings/locales",
+        ],
     },
 
     "tasks": {

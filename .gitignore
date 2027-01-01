@@ -23,6 +23,7 @@ coverage/
 /migrator.url
 /objects/
 /backups/
+/temp/
 *.key
 *.pem
 *.pin

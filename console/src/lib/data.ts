@@ -132,9 +132,13 @@ export type ReleasePlanRow = {
 
 export type ReleaseDraftRow = {
     id: string;
+    revision?: number;
     channelId: string;
     channelName?: string;
     version: string;
+    versionCode?: number | null;
+    locales?: string[];
+    translations?: Record<string, string>;
     createdAt: string;
     updatedAt?: string;
 };
@@ -164,7 +168,7 @@ export type ReleaseSettings = {
         id: string;
         name: string;
         slug: string;
-        policy: { enabled: boolean } | null;
+        policy: { enabled: boolean; schedule?: unknown } | null;
     }>;
 };
 
@@ -205,6 +209,104 @@ export type ProjectOverview = {
     mirrors: Array<{ enabled: boolean; required: boolean }>;
     activeKeys?: Array<{ usage: string; scheme: string }>;
 };
+
+export type AnnouncementListItem = {
+    id: string;
+    state: "draft" | "published" | "archived";
+    revision: number;
+    pinned: boolean;
+    published_at: string | null;
+    title: string | null;
+    updated_at: string;
+    translated: number;
+    translations: Array<{ locale: string; title: string }>;
+};
+
+export type AnnouncementTranslation = {
+    locale: string;
+    title: string;
+    bodyMarkdown: string;
+    actions: Array<{ label: string; url: string }>;
+    sourceVersion: number;
+    reviewedAt: string | null;
+    stale: boolean;
+};
+
+export type AnnouncementDetail = {
+    id: string;
+    state: "draft" | "published" | "archived";
+    startsAt: string | null;
+    endsAt: string | null;
+    publishedAt: string | null;
+    pinned: boolean;
+    scopeChannels: string[];
+    scopePlatforms: string[];
+    scopePackages: string[];
+    rowVersion: number;
+    sourceVersion: number;
+    translations: AnnouncementTranslation[];
+};
+
+export function mapAnnouncement(item: ResultOf<"announcement">): AnnouncementDetail {
+    const { schedule, version } = item;
+    return {
+        id: version.id,
+        state: item.state,
+        startsAt: schedule.starts_at,
+        endsAt: schedule.ends_at,
+        publishedAt: item.published_at,
+        pinned: schedule.pinned,
+        scopeChannels: schedule.channels,
+        scopePlatforms: schedule.platforms,
+        scopePackages: schedule.packages,
+        rowVersion: version.revision,
+        sourceVersion: version.source_revision,
+        translations: item.translations.map((t) => ({
+            locale: t.locale,
+            title: t.title,
+            bodyMarkdown: t.body_markdown,
+            actions: t.actions,
+            sourceVersion: t.source_revision,
+            reviewedAt: t.reviewed_at,
+            stale: t.source_revision < version.source_revision,
+        })),
+    };
+}
+
+export function announcementsQuery(projectId: string) {
+    return queryOptions({
+        queryKey: ["announcements", projectId],
+        queryFn: async () => {
+            const items: AnnouncementListItem[] = [];
+            let cursor: string | null = null;
+            const base = `/control/projects/${projectId}/announcements`;
+            do {
+                const page: {
+                    items: AnnouncementListItem[];
+                    next_cursor: string | null;
+                } = await apiFetch<{
+                    items: AnnouncementListItem[];
+                    next_cursor: string | null;
+                }>(`${base}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+                items.push(...page.items);
+                cursor = page.next_cursor;
+            } while (cursor);
+            return items;
+        },
+    });
+}
+
+export function announcementQuery(projectId: string, itemId: string) {
+    return queryOptions({
+        queryKey: ["announcement", projectId, itemId],
+        queryFn: async () => {
+            const item = await apiFetch<ResultOf<"announcement">>(
+                `/control/projects/${projectId}/announcements/${itemId}`,
+            );
+            return mapAnnouncement(item);
+        },
+    });
+}
 
 export function projectSettingsQuery(id: string) {
     return queryOptions({
