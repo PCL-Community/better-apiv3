@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Failure } from "@/app/route-error";
 import { organizationProjects } from "@/features/organizations/queries";
+import { ProjectCreateDialog } from "@/features/projects/project-create-dialog";
 import { ProjectTable } from "@/features/projects/project-table";
 import { AdminPage } from "@/layouts/admin-page";
 
@@ -24,11 +25,21 @@ function Screen() {
     return (
         <>
             <title>{`${title} | better-apiv3`}</title>
-            <AdminPage title={title}>
+            <AdminPage
+                title={title}
+                actions={
+                    canManage ? (
+                        <ProjectCreateDialog
+                            key={orgId}
+                            organizationId={orgId}
+                            canManage={canManage}
+                        />
+                    ) : null
+                }
+            >
                 <ProjectTable
                     key={orgId}
                     organizationId={orgId}
-                    canManage={canManage}
                 />
             </AdminPage>
         </>

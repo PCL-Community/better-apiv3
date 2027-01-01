@@ -329,7 +329,6 @@ body {
 }
 
 .admin-org-main {
-    max-width: 1280px;
     min-width: 0;
     padding: 20px 24px 24px;
     width: 100%;
@@ -360,7 +359,7 @@ body {
 
 .admin-page-header {
     border-bottom: 1px solid var(--borderColor-muted);
-    padding-bottom: 12px;
+    padding-bottom: 16px;
 }
 
 .project-overview-actions {
