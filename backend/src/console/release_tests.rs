@@ -749,7 +749,7 @@ impl Lab {
         let mut command = tokio::process::Command::new("node");
 
         command
-            .arg(Path::new("interop/actions.mjs").canonicalize().unwrap())
+            .arg(Path::new("interop/actions.ts").canonicalize().unwrap())
             .current_dir(temp.path())
             .kill_on_drop(true)
             .env_clear()

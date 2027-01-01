@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
-import { Agent, get } from "node:http";
-import { createHistogram, performance } from "node:perf_hooks";
+import { Agent, get, type IncomingHttpHeaders } from "node:http";
+import { createHistogram, performance, type RecordableHistogram } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
+
+type Head = {
+    operation: "publish" | "pause";
+    sequence: number;
+    index: { sha256: string; bytes: number };
+};
+
+type Reply = { body: Buffer; headers: IncomingHttpHeaders };
 
 const port = Number(process.argv[2]);
 
@@ -12,20 +20,25 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 
 const agent = new Agent({ keepAlive: true, maxSockets: 300 });
 const start = performance.now();
-const histograms = new Map();
-const failures = new Map();
-const counts = new Map();
+const histograms = new Map<string, RecordableHistogram>();
+const failures = new Map<string, number>();
+const counts = new Map<string, number>();
 const base = "/v3/test/desktop";
-const operations = new Map();
-const participants = new Set();
+const operations = new Map<string, number>();
+const participants = new Set<number>();
 const head = `${base}/channels/stable/head`;
 
-async function read(route, path, validate, tag) {
+async function read(
+    route: string,
+    path: string,
+    validate: (data: Buffer, headers: IncomingHttpHeaders, status: number) => boolean,
+    tag?: string,
+) {
     const before = performance.now();
     let status = 0;
 
     try {
-        const { body, headers } = await new Promise((resolve, reject) => {
+        const { body, headers } = await new Promise<Reply>((resolve, reject) => {
             const request = get(
                 {
                     hostname: "127.0.0.1",
@@ -38,8 +51,8 @@ async function read(route, path, validate, tag) {
                     },
                 },
                 (response) => {
-                    status = response.statusCode;
-                    const chunks = [];
+                    status = response.statusCode ?? 0;
+                    const chunks: Buffer[] = [];
                     response.on("data", (chunk) => chunks.push(chunk));
                     response.on("end", () =>
                         resolve({ body: Buffer.concat(chunks), headers: response.headers }),
@@ -55,7 +68,7 @@ async function read(route, path, validate, tag) {
         const data = headers["content-encoding"] === "gzip" ? gunzipSync(body) : body;
 
         if (status !== 200 && !(tag && status === 304)) {
-            throw new Error(JSON.parse(data).code ?? "status");
+            throw new Error(JSON.parse(data.toString("utf8")).code ?? "status");
         }
 
         if (!validate(data, headers, status)) {
@@ -64,7 +77,8 @@ async function read(route, path, validate, tag) {
 
         return { data, headers };
     } catch (error) {
-        const key = `${route} ${status} ${error.message.slice(0, 80)}`;
+        const message = error instanceof Error ? error.message : String(error);
+        const key = `${route} ${status} ${message.slice(0, 80)}`;
         failures.set(key, (failures.get(key) ?? 0) + 1);
     } finally {
         const hist = histograms.get(route) ?? createHistogram();
@@ -76,7 +90,7 @@ async function read(route, path, validate, tag) {
     }
 }
 
-function users(t) {
+function users(t: number) {
     if (t < 6) {
         return 5 + (25 * t) / 6;
     }
@@ -100,14 +114,14 @@ function users(t) {
     return 10 - 5 * (t - 41);
 }
 
-function parseHead(data) {
-    const { signatures, payload } = JSON.parse(data);
+function parseHead(data: Buffer) {
+    const { signatures, payload } = JSON.parse(data.toString("utf8"));
 
     if (signatures?.length !== 2) {
         throw new Error("missing signatures");
     }
 
-    const head = JSON.parse(Buffer.from(payload, "base64"));
+    const head: Head = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
 
     if (
         head.operation !== (head.sequence === 1 ? "publish" : "pause")
@@ -120,10 +134,10 @@ function parseHead(data) {
     return head;
 }
 
-async function client(id) {
+async function client(id: number) {
     let latest = 0;
 
-    function observe(data) {
+    function observe(data: Buffer) {
         const current = parseHead(data);
 
         if (current.sequence < latest) {
@@ -146,12 +160,17 @@ async function client(id) {
             continue;
         }
 
-        await read("ready", "/v3/ready", (data) => JSON.parse(data).status === "ready");
+        await read(
+            "ready",
+            "/v3/ready",
+            (data) => JSON.parse(data.toString("utf8")).status === "ready",
+        );
 
-        let current;
+        const seen: { current?: Head } = {};
+
         const result = await read("head", head, (data, headers) => {
-            current = observe(data);
-            return headers.etag;
+            seen.current = observe(data);
+            return Boolean(headers.etag);
         });
 
         if (result) {
@@ -172,15 +191,15 @@ async function client(id) {
                     }
 
                     const previous = latest;
-                    current = observe(data);
-                    return current.sequence > previous && headers.etag !== result.headers.etag;
+                    seen.current = observe(data);
+                    return seen.current.sequence > previous && headers.etag !== result.headers.etag;
                 },
                 result.headers.etag,
             );
         }
 
-        if (current?.operation === "publish") {
-            const { index } = current;
+        if (seen.current?.operation === "publish") {
+            const { index } = seen.current;
 
             await read(
                 "index",
@@ -194,7 +213,8 @@ async function client(id) {
         await read(
             "announcements",
             `${base}/announcements?channel=stable&locale=zh-CN`,
-            (data, headers) => headers.etag && Array.isArray(JSON.parse(data).items),
+            (data, headers) =>
+                Boolean(headers.etag) && Array.isArray(JSON.parse(data.toString("utf8")).items),
         );
 
         await sleep(200);
@@ -205,15 +225,19 @@ await Promise.all(Array.from({ length: 300 }, (_, i) => client(i)));
 agent.destroy();
 
 const metrics = Object.fromEntries(
-    Array.from(histograms, ([route, hist]) => [
-        route,
-        {
-            count: hist.count,
-            p95: hist.percentile(95) / 1000,
-            p99: hist.percentile(99) / 1000,
-            max: hist.max / 1000,
-        },
-    ]),
+    Array.from(
+        histograms,
+        ([route, hist]) =>
+            [
+                route,
+                {
+                    count: hist.count,
+                    p95: hist.percentile(95) / 1000,
+                    p99: hist.percentile(99) / 1000,
+                    max: hist.max / 1000,
+                },
+            ] as const,
+    ),
 );
 
 console.log(

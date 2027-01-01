@@ -1,12 +1,14 @@
+import type { Client } from "pg";
+import type { Content, Release } from "./fixtures.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export async function loadContent(db, dir, release) {
+export async function loadContent(db: Client, dir: string, release: Release) {
     const { projectId, channelId, releaseId, version, versionCode } = release;
-    const { notes, announcements, service, observation, feedTitle, feeds } = JSON.parse(
-        await readFile(join(dir, "content.json")),
+    const { notes, announcements, service, observation, feedTitle, feeds }: Content = JSON.parse(
+        await readFile(join(dir, "content.json"), "utf8"),
     );
 
     await db.query(
@@ -85,8 +87,11 @@ export async function loadContent(db, dir, release) {
         const xml = await readFile(join(dir, `${feed.arch}.xml`));
         assert.equal(createHash("sha256").update(xml).digest("hex"), feed.digest);
 
-        const signature = (scheme) =>
-            Buffer.from(feed.signatures.find((s) => s.scheme === scheme).signatureBase64, "base64");
+        const signature = (scheme: "ml-dsa-87" | "rsa-4096") => {
+            const entry = feed.signatures.find((s) => s.scheme === scheme);
+            assert.ok(entry);
+            return Buffer.from(entry.signatureBase64, "base64");
+        };
 
         await db.query(
             `INSERT INTO sparkle_publications(project_id,channel_id,release_id,arch,package_format,revision,kind,xml,mldsa,rsa,expires_at,verified_at,published_at,is_current)

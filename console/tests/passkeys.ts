@@ -1,9 +1,10 @@
+import { BASE_URL, APIV3_DATABASE_URL, APIV3CTL } from "./fixture.ts";
+import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-export async function enrollTestPasskey(page, locale) {
-    const { APIV3CTL, APIV3_DATABASE_URL, BASE_URL } = process.env;
+export async function enrollTestPasskey(page: Page, locale: string) {
     const fixture = new URL(APIV3_DATABASE_URL);
     assert.match(fixture.pathname, /_test$/);
     assert.match(fixture.searchParams.get("options") ?? "", /search_path=auth_[a-f0-9]{32}$/);

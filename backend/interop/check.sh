@@ -46,7 +46,7 @@ cleanup() {
     done
 
     for cid in "${containers[@]}"; do
-        "$engine" rm -f "$cid" >/dev/null || :
+        "$engine" rm -fv "$cid" >/dev/null || :
     done
 
     rm -rf -- "$work"
@@ -130,8 +130,8 @@ serve "$work/two.log"
 
 fixture() {
     fixture_dir="$work/$1"
-    node interop/fixtures.mjs "$fixture_dir" "$origin" "$1"
-    node interop/load.mjs "$fixture_dir" "http://$host"
+    node interop/fixtures.ts "$fixture_dir" "$origin" "$1"
+    node interop/load.ts "$fixture_dir" "http://$host"
 }
 
 fixture updates
@@ -145,7 +145,7 @@ fi
 
 cargo test --locked --all-targets -- --include-ignored "${filters[@]}"
 cargo test --locked --features demo --lib console::demo::tests -- --include-ignored
-node interop/mirrors.mjs
+node interop/mirrors.ts
 
 (cd .. && bun run console:test && bun run console:build)
 

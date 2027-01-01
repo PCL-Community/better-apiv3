@@ -1,12 +1,14 @@
+import { BASE_URL, APIV3_DATABASE_URL, type Scope } from "./fixture.ts";
+import type { Request } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { constants, createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
-import { enrollTestPasskey } from "./passkeys.mjs";
+import { enrollTestPasskey } from "./passkeys.ts";
 
-const { BASE_URL, APIV3_DATABASE_URL, APIV3_PUBLIC_KEYS } = process.env;
+type SigningKey = { algorithm: string; spkiBase64: string; tokenDigest: string };
 
 test("Connect a repository, configure channels, register this device, publish a draft and cancel the queued release", async (t) => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -31,7 +33,7 @@ test("Connect a repository, configure channels, register this device, publish a 
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
 
-    const errors = [];
+    const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("response", (response) => {
         if (response.status() >= 400) {
@@ -39,15 +41,17 @@ test("Connect a repository, configure channels, register this device, publish a 
         }
     });
 
-    const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-    const link = (name, scope = page) => scope.getByRole("link", { name, exact: true });
-    const label = (name, scope = page) =>
+    const button = (name: string, scope: Scope = page) =>
+        scope.getByRole("button", { name, exact: true });
+    const link = (name: string, scope: Scope = page) =>
+        scope.getByRole("link", { name, exact: true });
+    const label = (name: string, scope: Scope = page) =>
         scope.getByLabel(new RegExp(`^${RegExp.escape(name)}\\s*\\*?$`));
 
     const dialog = page.getByRole("dialog");
     const main = page.getByRole("main");
 
-    async function confirm(title) {
+    async function confirm(title: string) {
         const prompt = page.getByRole("alertdialog", { name: title, exact: true });
         await button("Confirm with passkey", prompt).click();
     }
@@ -125,7 +129,7 @@ test("Connect a repository, configure channels, register this device, publish a 
             format: "der",
         });
 
-        async function registerKey(i, bytes) {
+        async function registerKey(i: number, bytes: Buffer) {
             await page.goto(`${root}/settings/signing-keys`);
             await button("Register public key", main).click();
             await dialog
@@ -162,14 +166,39 @@ test("Connect a repository, configure channels, register this device, publish a 
             SELECT org.id, identities.id, 'owner' FROM org CROSS JOIN identities WHERE github_id = 71`);
 
         async function selectRepository() {
-            await page.goto(`${root}/settings/repository`);
+            const reads: string[] = [];
+            function record(request: Request) {
+                const path = new URL(request.url()).pathname;
+                if (request.method() === "GET" && /\/(release-settings|repositories)$/.test(path)) {
+                    reads.push(path);
+                }
+            }
+
+            const catalog = [
+                `/control/projects/${project.id}/release-settings`,
+                `/control/projects/${project.id}/repositories`,
+            ];
+
+            page.on("request", record);
+            try {
+                await page.goto(`${root}/settings/repository`);
+                await expect(button("Refresh")).toBeEnabled();
+                assert.deepEqual(reads, catalog);
+
+                await button("Refresh").click();
+                await expect(button("Refresh")).toBeEnabled();
+                assert.deepEqual(reads, [...catalog, ...catalog]);
+            } finally {
+                page.off("request", record);
+            }
+
             await label("Repository").selectOption("sample/project");
             await expect(label("Protected branch")).toHaveValue("dev");
             await label("Enable GitHub Releases").check();
         }
 
         await selectRepository();
-        const resume = Promise.withResolvers();
+        const resume = Promise.withResolvers<void>();
         await page.route(
             "**/repositories",
             async (route) => {
@@ -241,7 +270,7 @@ test("Connect a repository, configure channels, register this device, publish a 
 
         await page.goto(`${root}/channels`);
 
-        const configure = async (channel, keys) => {
+        const configure = async (channel: string, keys: SigningKey[]) => {
             await page.goto(`${root}/channels`);
             await link(channel, main).click();
             await main.locator('a[href$="?tab=settings"]').first().click();
@@ -286,7 +315,9 @@ test("Connect a repository, configure channels, register this device, publish a 
             await expect(page.getByText("Channel settings saved")).toBeVisible();
         };
 
-        const keys = JSON.parse(APIV3_PUBLIC_KEYS);
+        const { APIV3_PUBLIC_KEYS } = process.env;
+        assert.ok(APIV3_PUBLIC_KEYS);
+        const keys: SigningKey[] = JSON.parse(APIV3_PUBLIC_KEYS);
 
         const nightlyKeys = keys.map((k, i) => ({
             algorithm: k.algorithm,
@@ -421,6 +452,22 @@ test("Connect a repository, configure channels, register this device, publish a 
             rows: [plan],
         } = await db.query("SELECT state,approval FROM release_plans");
         assert.equal(plan.state, "queued");
+
+        const detail = `/control/projects/${project.id}/plans/${new URL(page.url()).pathname.split("/").pop()}`;
+        const reads: string[] = [];
+        const record = (request: Request) => {
+            const path = new URL(request.url()).pathname;
+            if (request.method() === "GET" && path.startsWith("/control/")) {
+                reads.push(path);
+            }
+        };
+
+        page.on("request", record);
+        await page.waitForResponse((response) => new URL(response.url()).pathname === detail, {
+            timeout: 15000,
+        });
+        page.off("request", record);
+        assert.deepEqual(reads, [detail]);
 
         const approval = JSON.parse(plan.approval.toString());
         assert.equal(approval.snapshot.policy.targets.length, 6);

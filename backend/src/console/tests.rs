@@ -529,7 +529,7 @@ async fn browser() {
 
     let run = tokio::task::spawn_blocking(move || {
         std::process::Command::new("node")
-            .arg(format!("console/tests/{test}.mjs"))
+            .arg(format!("console/tests/{test}.ts"))
             .current_dir("..")
             .env_remove("APIV3_CONFIG")
             .env("BASE_URL", &origin)
@@ -735,7 +735,7 @@ async fn mirror_fixture() -> (
 }
 
 #[tokio::test]
-#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.mjs"]
+#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.ts"]
 async fn mirror_transfers() {
     use crate::{jobs, mirrors, worker::Worker};
 
@@ -1026,7 +1026,7 @@ async fn job_stream_resume_quota_revocation_and_mirror_edits() {
 }
 
 #[tokio::test]
-#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.mjs"]
+#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.ts"]
 async fn mirror_transfers_restart() {
     use crate::{jobs, worker::Worker};
     use tokio::time::{Duration, sleep, timeout};

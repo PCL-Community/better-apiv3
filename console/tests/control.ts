@@ -1,13 +1,13 @@
+import { BASE_URL, APIV3_DATABASE_URL } from "./fixture.ts";
+import type { Browser, Page } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import pg from "pg";
 
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
-
-let browser;
-let org;
-let project;
+let browser: Browser;
+let org: string;
+let project: string;
 
 before(async () => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -40,9 +40,9 @@ before(async () => {
 
 after(async () => await browser?.close());
 
-async function fixture(t) {
+async function fixture(t: TestContext) {
     const page = await browser.newPage({ baseURL: BASE_URL, locale: "en-US" });
-    const errors = [];
+    const errors: string[] = [];
 
     t.after(async () => {
         await page.close();
@@ -55,7 +55,7 @@ async function fixture(t) {
     return page;
 }
 
-async function login(page, path) {
+async function login(page: Page, path: string) {
     await page.goto(path);
     await page.getByRole("button", { name: "Sign in with GitHub" }).click();
 }
@@ -96,7 +96,7 @@ test("Locale and color mode survive navigation after a login error", async (t) =
     await page.getByRole("menuitemradio", { name: /简体中文/ }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("组织");
 
-    const scripts = Promise.withResolvers();
+    const scripts = Promise.withResolvers<void>();
     await page.route("**/*.js", async (route) => {
         await scripts.promise;
         await route.continue();
@@ -122,7 +122,8 @@ test("Project navigation keeps the current screen visible while the next page lo
 
     const sidebar = page.locator(".project-sidebar");
     const original = await sidebar.elementHandle();
-    const response = Promise.withResolvers();
+    assert.ok(original);
+    const response = Promise.withResolvers<void>();
     await page.route(
         "**/control/me",
         async (route) => {
@@ -144,13 +145,81 @@ test("Project navigation keeps the current screen visible while the next page lo
     }
 
     await expect(heading).toHaveText("Releases");
+
+    const reads: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/^\/control\/(me|projects\/[^/]+\/(settings|announcements|plans))$/.test(path)) {
+            reads.push(path.slice(path.lastIndexOf("/") + 1));
+        }
+    });
     await sidebar.getByRole("link", { name: "Announcements" }).click();
     await expect(heading).toHaveText("Announcements");
+    assert.deepEqual(reads.sort(), ["announcements", "me", "settings"]);
+    reads.length = 0;
     await page.goBack();
     await expect(heading).toHaveText("Releases");
+    assert.deepEqual(reads.sort(), ["me", "plans", "settings"]);
     await page.goForward();
     await expect(heading).toHaveText("Announcements");
     assert.equal(await original.evaluate((element) => element.isConnected), true);
+});
+
+test("A delayed announcement list cannot replace a newer screen", async (t) => {
+    const page = await fixture(t);
+    await login(page, project);
+    const sidebar = page.locator(".project-sidebar");
+    const started = page.waitForRequest("**/control/projects/*/announcements");
+    const resume = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+
+    await page.route("**/control/projects/*/announcements", async (route) => {
+        await resume.promise;
+        await route.continue();
+        finished.resolve();
+    });
+
+    try {
+        await sidebar.getByRole("link", { name: "Announcements" }).click();
+        await started;
+        await sidebar.getByRole("link", { name: "Releases" }).click();
+        await expect(page.locator("h1")).toHaveText("Releases");
+    } finally {
+        resume.resolve();
+    }
+
+    await finished.promise;
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(BASE_URL + project + "/releases");
+    await expect(page.locator("h1")).toHaveText("Releases");
+    await expect(page.locator("main .admin-page-stack")).toHaveJSProperty("inert", false);
+});
+
+test("Release filters keep literal search text and do not reload the page", async (t) => {
+    const page = await fixture(t);
+    await login(page, project + "/releases?state=published&q=123");
+    const search = page.locator(".project-main input").first();
+    await expect(search).toHaveValue("123");
+
+    const reads: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/^\/control\/(me|projects\/[^/]+\/(settings|plans))$/.test(path)) {
+            reads.push(path);
+        }
+    });
+
+    for (const text of ["001", "true", "null", "build+207 测试"]) {
+        await search.fill(text);
+        await expect(page).toHaveURL((url) => url.searchParams.get("q") === text);
+    }
+    assert.deepEqual(reads, []);
+
+    await page.locator(".project-sidebar").getByRole("link", { name: "Announcements" }).click();
+    await expect(page.locator("h1")).toHaveText("Announcements");
+    await page.goBack();
+    await expect(search).toHaveValue("build+207 测试");
+    assert.equal(new URL(page.url()).searchParams.get("state"), "published");
 });
 
 test("Project search and keyboard navigation work on both layouts", async (t) => {
@@ -177,6 +246,26 @@ test("Project search and keyboard navigation work on both layouts", async (t) =>
 
     await page.goBack();
     await expect(page).toHaveURL(`${BASE_URL + org}/projects`);
+});
+
+test("An organization load failure keeps navigation available during recovery", async (t) => {
+    const page = await fixture(t);
+
+    await page.route(
+        "**/control/organizations/*",
+        (route) => route.fulfill({ status: 503, json: { code: "SERVICE_UNAVAILABLE" } }),
+        { times: 1 },
+    );
+    await login(page, `${org}/projects`);
+
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    await expect(page.locator(".admin-topbar")).toBeVisible();
+    await expect(page.locator(".admin-sidebar")).toBeVisible();
+
+    await retry.click();
+    await expect(page.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Desktop", exact: true })).toBeVisible();
 });
 
 test("Missing projects and transient load failures have different recovery paths", async (t) => {

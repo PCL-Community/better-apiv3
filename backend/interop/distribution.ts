@@ -1,17 +1,28 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, writeFile, readFile, copyFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const env = process.env;
 
-const run = (cmd, args, cwd) =>
+const run = (cmd: string, args: string[], cwd: string) =>
     execFileSync(cmd, args, {
         cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...env, HOME: process.cwd() },
     });
 
-export async function packageFixture({ name, arch, version: release, repository, sparkleVersion }) {
+type Package = { name: string; arch: string; version: string } & (
+    | { repository: "apt" | "rpm"; sparkleVersion?: never }
+    | { sparkleVersion: string; repository?: never }
+);
+
+export async function packageFixture({
+    name,
+    arch,
+    version: release,
+    repository,
+    sparkleVersion,
+}: Package) {
     const target = resolve(name);
     const work = resolve("packages", arch);
     const version = release

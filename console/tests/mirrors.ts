@@ -1,9 +1,8 @@
+import { BASE_URL, APIV3_DATABASE_URL, button } from "./fixture.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
-
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
 
 test("Mirror setup, job stream, cancellation, retries, edits and removal", async (t) => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -30,10 +29,8 @@ test("Mirror setup, job stream, cancellation, retries, edits and removal", async
     const page = await browser.newPage({ baseURL: BASE_URL, locale: "en-US" });
     page.setDefaultTimeout(7000);
 
-    const errors = [];
+    const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
-
-    const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 
     const main = page.getByRole("main");
     const dialog = page.getByRole("dialog");

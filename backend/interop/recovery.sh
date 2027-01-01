@@ -32,11 +32,11 @@ cleanup() {
     done
 
     if [[ -n "$rd" ]]; then
-        "$engine" rm -f "$rd" >/dev/null || :
+        "$engine" rm -fv "$rd" >/dev/null || :
     fi
 
     if [[ -n "$pg" ]]; then
-        "$engine" rm -f "$pg" >/dev/null || :
+        "$engine" rm -fv "$pg" >/dev/null || :
     fi
 
     rm -rf -- "$work"
@@ -147,8 +147,8 @@ ctl backup "$work/before" >"$work/first"
 before=$(awk '/^manifest / {print $2}' "$work/first")
 
 for kind in updates content; do
-    node interop/fixtures.mjs "$work/$kind" "$source_origin" "$kind"
-    node interop/load.mjs "$work/$kind"
+    node interop/fixtures.ts "$work/$kind" "$source_origin" "$kind"
+    node interop/load.ts "$work/$kind"
 done
 
 key=$(sql apiv3_test <<'SQL'

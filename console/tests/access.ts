@@ -1,15 +1,12 @@
+import { BASE_URL, APIV3_DATABASE_URL, APIV3CTL, button, link } from "./fixture.ts";
+import type { Page, Route } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
-import { enrollTestPasskey } from "./passkeys.mjs";
+import { enrollTestPasskey } from "./passkeys.ts";
 
-const { BASE_URL, APIV3CTL, APIV3_DATABASE_URL } = process.env;
-
-const button = (root, name) => root.getByRole("button", { name, exact: true });
-const link = (root, name) => root.getByRole("link", { name, exact: true });
-
-async function exitSudo(page) {
+async function exitSudo(page: Page) {
     await button(page, "用户菜单").click();
     const exit = page.getByRole("menuitem", { name: /退出 Sudo 模式/ });
     await expect(exit).toContainText(/剩余 \d+:\d{2}/);
@@ -46,7 +43,7 @@ test(
         context.setDefaultTimeout(7000);
         const page = await context.newPage();
 
-        const errors = [];
+        const errors: string[] = [];
         context.on("weberror", (event) => errors.push(event.error().message));
 
         await page.goto("/login");
@@ -74,7 +71,23 @@ test(
             RETURNING organization_id AS id`);
         await page.goto(`/admin/organizations/${second.id}`);
         await button(page, "切换组织").click();
-        await page.getByRole("menuitem", { name: /Test organization/ }).click();
+        const switching = Promise.withResolvers<void>();
+        await page.route(
+            "**/control/me",
+            async (route) => {
+                await switching.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        try {
+            await page.getByRole("menuitem", { name: /Test organization/ }).click();
+            await expect(page).toHaveURL(`${BASE_URL}/admin/organizations/${org.id}`);
+            await expect(page.locator(".admin-sidebar")).toHaveJSProperty("inert", true);
+        } finally {
+            switching.resolve();
+        }
+        await expect(button(page, "切换组织")).toContainText("Test organization");
         await link(page, "成员").click();
         await addMember();
         await expect(sudo).toContainText("Test organization");
@@ -118,7 +131,7 @@ test(
         await button(other.getByRole("alertdialog"), "恢复访问").click();
         await expect(otherMember).toContainText("正常");
         const statusUrl = `**/organizations/${org.id}/sudo`;
-        const unavailable = (route) =>
+        const unavailable = (route: Route) =>
             route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
         await other.route(statusUrl, unavailable);
         await button(other, "用户菜单").click();

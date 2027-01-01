@@ -1,11 +1,21 @@
+import type { Release, Manifest } from "./fixtures.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const payload = (obj) => JSON.parse(Buffer.from(obj.payload, "base64").toString("utf8"));
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const payload = <T>(obj: { payload: string }): T =>
+    JSON.parse(Buffer.from(obj.payload, "base64").toString("utf8"));
+
+type ChannelHead = Pick<Release, "projectId" | "channelId" | "releaseId"> & {
+    epoch: number;
+    sequence: number;
+    policyVersion: number;
+    operation: string;
+    index: { sha256: string };
+};
 
 async function open() {
     const address = process.env.APIV3_TEST_DATABASE_URL;
@@ -28,12 +38,12 @@ async function open() {
     return db;
 }
 
-async function dataset(dir) {
-    const read = (key) => readFile(join(dir, `${key}.json`));
+async function dataset(dir: string) {
+    const read = (key: string) => readFile(join(dir, `${key}.json`));
 
     const index = await read("index");
-    const release = JSON.parse(index);
-    const manifest = JSON.parse(await read("manifest"));
+    const release: Release = JSON.parse(index.toString("utf8"));
+    const manifest: Manifest = JSON.parse((await read("manifest")).toString("utf8"));
     assert.equal(release.project, "app");
     assert.equal(release.channel, "stable");
     assert.equal(sha(index), manifest.hash);
@@ -49,7 +59,7 @@ async function dataset(dir) {
     return { index, release, delegations, read, manifest };
 }
 
-async function load(dir, replica) {
+async function load(dir: string, replica?: string) {
     const data = await dataset(dir);
     const { index, release, delegations, read, manifest } = data;
     assert.equal(manifest.org, manifest.content ? "sample-content" : "sample");
@@ -75,7 +85,9 @@ async function load(dir, replica) {
         );
 
         for (const [i, bundle] of delegations.entries()) {
-            const { revision, expiresAt } = payload(JSON.parse(bundle).delegation);
+            const { revision, expiresAt } = payload<{ revision: number; expiresAt: string }>(
+                JSON.parse(bundle.toString("utf8")).delegation,
+            );
             assert.equal(manifest.content ? 2 : i + 1, revision);
 
             await db.query(
@@ -86,7 +98,7 @@ async function load(dir, replica) {
 
         for (const key of manifest.content ? ["head"] : ["head", "renewed", "paused", "expired"]) {
             const bytes = await read(key);
-            const h = payload(JSON.parse(bytes));
+            const h = payload<ChannelHead>(JSON.parse(bytes.toString("utf8")));
             assert.equal(h.projectId, projectId);
             assert.equal(h.channelId, channelId);
             assert.equal(h.releaseId, releaseId);
@@ -115,7 +127,7 @@ async function load(dir, replica) {
         );
 
         if (manifest.content) {
-            const { loadContent } = await import("./load-content.mjs");
+            const { loadContent } = await import("./load-content.ts");
             await loadContent(db, dir, release);
         }
 
@@ -129,14 +141,18 @@ async function load(dir, replica) {
     }
 }
 
-async function checkHeads(db, { release, delegations, index, manifest, read }, replica) {
+async function checkHeads(
+    db: Client,
+    { release, delegations, index, manifest, read }: Awaited<ReturnType<typeof dataset>>,
+    replica: string,
+) {
     const origins = [manifest.origin, replica];
 
     for (const origin of origins) {
         assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     }
 
-    const select = async (sequence, revision) => {
+    const select = async (sequence: number, revision: number) => {
         const result = await db.query(
             `UPDATE active_heads a SET sequence=$1,delegation_digest=$2
             FROM signed_heads h
@@ -156,7 +172,7 @@ async function checkHeads(db, { release, delegations, index, manifest, read }, r
         assert.equal(result.rowCount, 1);
     };
 
-    let etag;
+    let etag: string | null = null;
 
     try {
         for (const [key, sequence, revision] of [
@@ -165,9 +181,9 @@ async function checkHeads(db, { release, delegations, index, manifest, read }, r
             ["renewed", 2, 2],
             ["paused", 3, 2],
             ["expired", 4, 2],
-        ]) {
+        ] as const) {
             await select(sequence, revision);
-            const headers = etag ? { "If-None-Match": etag } : {};
+            const headers: Record<string, string> = etag ? { "If-None-Match": etag } : {};
             const path = "/v3/sample/app/channels/stable/head";
             const response = await fetch(origins[0] + path, { headers });
 

@@ -1,13 +1,11 @@
+import { BASE_URL, APIV3_DATABASE_URL, APIV3CTL, button } from "./fixture.ts";
+import type { Browser, Page, CDPSession } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 
-const { BASE_URL, APIV3CTL, APIV3_DATABASE_URL } = process.env;
-
-const button = (root, name) => root.getByRole("button", { name, exact: true });
-
-async function login(browser, width) {
+async function login(browser: Browser, width: number) {
     const context = await browser.newContext({
         baseURL: BASE_URL,
         locale: "zh-CN",
@@ -24,7 +22,7 @@ async function login(browser, width) {
     return page;
 }
 
-async function device(cdp) {
+async function device(cdp: CDPSession) {
     const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
         options: {
             protocol: "ctap2",
@@ -39,7 +37,7 @@ async function device(cdp) {
     return authenticatorId;
 }
 
-async function assertFits(page) {
+async function assertFits(page: Page) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 

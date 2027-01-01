@@ -1,9 +1,8 @@
+import { BASE_URL, APIV3_DATABASE_URL } from "./fixture.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
-
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
 
 test("Browse published releases as a viewer, filter across pages and read translated notes", async (t) => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -56,7 +55,7 @@ test("Browse published releases as a viewer, filter across pages and read transl
     await page.goto(`/login?destination=${encodeURIComponent(path)}`);
     await page.getByRole("button", { name: /GitHub/ }).click();
 
-    const version = (name) => page.getByRole("link", { name, exact: true });
+    const version = (name: string) => page.getByRole("link", { name, exact: true });
 
     await expect(version("2.15.105")).toBeVisible();
 

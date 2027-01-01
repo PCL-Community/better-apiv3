@@ -1,12 +1,8 @@
+import { BASE_URL, APIV3_DATABASE_URL, button, link } from "./fixture.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { enrollTestPasskey } from "./passkeys.mjs";
-
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
-
-const button = (root, name) => root.getByRole("button", { name, exact: true });
-const link = (root, name) => root.getByRole("link", { name, exact: true });
+import { enrollTestPasskey } from "./passkeys.ts";
 
 test("Create a project and manage its languages, destinations and channels", async (t) => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -20,7 +16,7 @@ test("Create a project and manage its languages, destinations and channels", asy
 
     const page = await browser.newPage({ baseURL: BASE_URL, locale: "zh-CN" });
     page.setDefaultTimeout(6000);
-    const failures = [];
+    const failures: string[] = [];
     page.on("pageerror", (e) => failures.push(e.message));
     const main = page.getByRole("main");
     const dialog = page.getByRole("dialog");
@@ -93,7 +89,15 @@ test("Create a project and manage its languages, destinations and channels", asy
     const response = await page.request.get("/v3/lab/app/");
     assert.equal(response.status(), 200);
 
-    const { project, channels, targets } = await response.json();
+    const {
+        project,
+        channels,
+        targets,
+    }: {
+        project: { name: string; defaultLocale: string; supportedLocales: string[] };
+        channels: { slug: string; name: string }[];
+        targets: { platform: string; arch: string; packageFormat: string; delivery: string }[];
+    } = await response.json();
     assert.equal(project.name, "Sample App");
     assert.equal(project.defaultLocale, "en-US");
     assert.ok(project.supportedLocales.includes("fr-CA"));

@@ -1,12 +1,8 @@
+import { BASE_URL, APIV3_DATABASE_URL, button, link } from "./fixture.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
-
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
-
-const button = (root, name) => root.getByRole("button", { name, exact: true });
-const link = (root, name) => root.getByRole("link", { name, exact: true });
 
 test(
     "Announcements edited in the console reach the public API only after review and publication",
@@ -39,7 +35,7 @@ test(
         const page = await context.newPage();
         page.setDefaultTimeout(7000);
 
-        const errors = [];
+        const errors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));
 
         async function read(packageFormat = "rpm") {
@@ -61,6 +57,18 @@ test(
 
         const draft = page.url();
         await title.fill("Local unsaved changes");
+        await page.goBack();
+        await button(page.getByRole("dialog"), "继续编辑").click();
+        await expect(page).toHaveURL(draft);
+        await expect(title).toHaveValue("Local unsaved changes");
+
+        const leaving = page.waitForEvent("dialog");
+        await page.close({ runBeforeUnload: true });
+        const warning = await leaving;
+        assert.equal(warning.type(), "beforeunload");
+        await warning.dismiss();
+        await expect(title).toHaveValue("Local unsaved changes");
+
         await link(page, "公告").first().click();
         await button(page.getByRole("dialog"), "放弃并离开").click();
         await expect(page).toHaveURL(BASE_URL + list);

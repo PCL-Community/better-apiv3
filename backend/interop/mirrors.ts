@@ -3,41 +3,55 @@ import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as httpsServer } from "node:https";
-import { createServer } from "node:net";
+import { createServer, type Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSecureContext, TLSSocket } from "node:tls";
+import { createSecureContext, type SecureContextOptions, TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import ssh2 from "ssh2";
 
 const { Server, utils } = ssh2;
 
-const files = new Map();
+const files = new Map<string, Buffer>();
 const host = "127.0.0.1";
 const temp = mkdtempSync(join(tmpdir(), "mirror-test-"));
 const pass = randomBytes(20).toString("hex");
 const name = "fixture";
-const services = [];
+const services: NetServer[] = [];
 
-const log = (...args) => {
+const log = (...args: unknown[]) => {
     if (process.env.MIRROR_FIXTURE_TRACE) {
         console.error(...args);
     }
 };
 
-async function listen(server) {
+function localPort(server: NetServer) {
+    const address = server.address();
+
+    if (!address || typeof address === "string") {
+        throw new Error("Expected a local TCP port");
+    }
+
+    return address.port;
+}
+
+async function listen(server: NetServer) {
     services.push(server);
     server.listen(0, host);
     await once(server, "listening");
 
-    return server.address().port;
+    return localPort(server);
 }
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
 const key = privateKey.export({ type: "pkcs1", format: "pem" });
-const fingerprint = createHash("sha256")
-    .update(utils.parseKey(key).getPublicSSH())
-    .digest("base64");
+const hostKey = utils.parseKey(key);
+
+if (hostKey instanceof Error) {
+    throw hostKey;
+}
+
+const fingerprint = createHash("sha256").update(hostKey.getPublicSSH()).digest("base64");
 
 function sftp() {
     return new Server({ hostKeys: [key] }, (client) => {
@@ -56,11 +70,11 @@ function sftp() {
                     accept().once("sftp", (acceptSftp) => {
                         const s = acceptSftp();
 
-                        const path = (p) => p.replace(/\/+/g, "/");
-                        const ok = (id) => s.status(id, 0);
-                        const missing = (id) => s.status(id, 2);
+                        const path = (p: string) => p.replace(/\/+/g, "/");
+                        const ok = (id: number) => s.status(id, 0);
+                        const missing = (id: number) => s.status(id, 2);
 
-                        const info = (dir, size) => ({
+                        const info = (dir: boolean, size: number) => ({
                             mode: dir ? 0o40755 : 0o100644,
                             size,
                             uid: 1,
@@ -69,7 +83,7 @@ function sftp() {
                             mtime: 1,
                         });
 
-                        const stat = (id, p) => {
+                        const stat = (id: number, p: string) => {
                             p = path(p);
                             const data = files.get(p);
 
@@ -108,6 +122,11 @@ function sftp() {
                         s.on("WRITE", (id, h, off, data) => {
                             const p = h.toString();
                             const prev = files.get(p);
+
+                            if (!prev) {
+                                return missing(id);
+                            }
+
                             const next = Buffer.alloc(Math.max(prev.length, off + data.length));
 
                             prev.copy(next);
@@ -131,11 +150,13 @@ function sftp() {
                         });
 
                         s.on("RENAME", (id, a, b) => {
-                            if (!files.has(path(a))) {
+                            const source = files.get(path(a));
+
+                            if (!source) {
                                 return missing(id);
                             }
 
-                            files.set(path(b), files.get(path(a)));
+                            files.set(path(b), source);
                             files.delete(path(a));
                             ok(id);
                         });
@@ -150,26 +171,26 @@ function sftp() {
     });
 }
 
-function ftps(options) {
+function ftps(options: SecureContextOptions) {
     const context = createSecureContext(options);
 
-    const secure = (s) => new TLSSocket(s, { isServer: true, secureContext: context });
+    const secure = (s: Socket) => new TLSSocket(s, { isServer: true, secureContext: context });
 
     return createServer((socket) => {
-        let control = socket,
-            cwd = "/",
-            user = false,
-            logged = false,
-            data,
-            from,
-            passive;
+        let control = socket;
+        let cwd = "/";
+        let user = false;
+        let logged = false;
+        let data: Promise<TLSSocket> | undefined;
+        let from: string | undefined;
+        let passive: NetServer | undefined;
 
-        const send = (line) => control.write(`${line}\r\n`);
-        const path = (v) => (v.startsWith("/") ? v : `${cwd}/${v}`).replace(/\/+/g, "/");
+        const send = (line: string) => control.write(`${line}\r\n`);
+        const path = (v: string) => (v.startsWith("/") ? v : `${cwd}/${v}`).replace(/\/+/g, "/");
 
         let pending = "";
 
-        async function line(input) {
+        async function line(input: string) {
             const [verb, ...words] = input.split(" ");
             const arg = words.join(" ");
             log("FTP", verb);
@@ -183,7 +204,7 @@ function ftps(options) {
                 return;
             }
 
-            if (!control.encrypted) {
+            if (!(control instanceof TLSSocket)) {
                 return send("530 TLS required");
             }
 
@@ -214,10 +235,11 @@ function ftps(options) {
             }
 
             if (verb === "EPSV") {
-                passive = createServer();
+                const listener = createServer();
+                passive = listener;
 
-                data = once(passive, "connection").then(([s]) => {
-                    passive.close();
+                data = once(listener, "connection").then(([s]) => {
+                    listener.close();
                     const tls = secure(s);
                     tls.on("error", () => {});
 
@@ -227,13 +249,14 @@ function ftps(options) {
                 passive.listen(0, host);
                 await once(passive, "listening");
 
-                return send(`229 Entering Extended Passive Mode (|||${passive.address().port}|)`);
+                return send(`229 Entering Extended Passive Mode (|||${localPort(passive)}|)`);
             }
 
             const p = path(arg);
 
             if (verb === "SIZE") {
-                return send(files.has(p) ? `213 ${files.get(p).length}` : "550 Missing");
+                const file = files.get(p);
+                return send(file ? `213 ${file.length}` : "550 Missing");
             }
 
             if (verb === "MDTM") {
@@ -241,18 +264,27 @@ function ftps(options) {
             }
 
             if (verb === "STOR" || verb === "RETR") {
-                const tls = await data;
-
-                if (verb === "RETR" && !files.has(p)) {
-                    tls.destroy();
-
-                    return send("550 Missing");
+                if (!data) {
+                    return send("425 Use EPSV first");
                 }
 
-                send("150 Opening");
+                const tls = await data;
+                data = undefined;
+                if (verb === "RETR") {
+                    const file = files.get(p);
 
-                if (verb === "STOR") {
-                    const chunks = [];
+                    if (!file) {
+                        tls.destroy();
+
+                        return send("550 Missing");
+                    }
+
+                    send("150 Opening");
+                    tls.end(file);
+                } else {
+                    send("150 Opening");
+
+                    const chunks: Buffer[] = [];
 
                     for await (const chunk of tls) {
                         chunks.push(chunk);
@@ -260,8 +292,6 @@ function ftps(options) {
 
                     files.set(p, Buffer.concat(chunks));
                     tls.end();
-                } else {
-                    tls.end(files.get(p));
                 }
 
                 return send("226 Transfer complete");
@@ -274,12 +304,15 @@ function ftps(options) {
             }
 
             if (verb === "RNTO") {
-                if (!files.has(from)) {
+                const source = from && files.get(from);
+
+                if (!source || !from) {
                     return send("550 Missing");
                 }
 
-                files.set(p, files.get(from));
+                files.set(p, source);
                 files.delete(from);
+                from = undefined;
 
                 return send("250 Renamed");
             }
@@ -297,7 +330,7 @@ function ftps(options) {
             send("200 OK");
         }
 
-        function read(chunk) {
+        function read(chunk: Buffer) {
             pending += chunk.toString();
             let n;
 
@@ -349,7 +382,9 @@ try {
 
     const web = await listen(
         httpsServer(options, (req, res) => {
-            if (req.url.startsWith("/delayed/")) {
+            const url = req.url ?? "";
+
+            if (url.startsWith("/delayed/")) {
                 if (delayed) {
                     delayed = false;
                     return;
@@ -359,10 +394,8 @@ try {
                 return;
             }
 
-            const data = req.url.startsWith("/external/")
-                ? Buffer.from("test data")
-                : files.get(req.url);
-            log("HTTPS", req.method, req.url.split("/")[1], data?.length);
+            const data = url.startsWith("/external/") ? Buffer.from("test data") : files.get(url);
+            log("HTTPS", req.method, url.split("/")[1], data?.length);
 
             if (!data && req.method !== "HEAD") {
                 res.writeHead(404);

@@ -12,13 +12,13 @@ const org = content ? "sample-content" : "sample";
 
 await mkdir(dir, { mode: 0o700 });
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const sha = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 const now = Date.now();
 
 const stamp = (hours = 0) => new Date(now + hours * 3600000).toISOString();
 
-const save = async (name, data) => {
+const save = async (name: string, data: object) => {
     const bytes = Buffer.from(JSON.stringify(data));
     await writeFile(join(dir, `${name}.json`), bytes);
 
@@ -41,7 +41,7 @@ function authority() {
         };
     });
 
-    const signatures = (input, domain) =>
+    const signatures = (input: Buffer, domain?: string) =>
         [
             sign(null, input, {
                 key: pairs[0].privateKey,
@@ -61,7 +61,7 @@ function authority() {
     return {
         keys,
         signatures,
-        seal(payloadType, data) {
+        seal(payloadType: string, data: object) {
             const raw = Buffer.from(JSON.stringify(data));
             const input = Buffer.concat([
                 Buffer.from(["DSSEv1", payloadType.length, payloadType, raw.length, ""].join(" ")),
@@ -90,10 +90,24 @@ const identity = {
 
 const scope = { ...identity, epoch: 1, policyVersion: 1 };
 const type = "application/vnd.apiv3.channel-head.v1+json";
-const policy = { ...scope, payloadType: type, keys: channel.keys };
+type SparkleKey = { keyId: string; scheme: "rsa-4096" | "ml-dsa-87"; spkiBase64: string };
+const sparkleKeys: SparkleKey[] = [];
+const policy = {
+    ...scope,
+    payloadType: type,
+    keys: channel.keys,
+    ...(content ? { sparkleKeys } : {}),
+};
 const releaseId = randomUUID();
-const targets = [],
-    files = [];
+type Artifact = { name: string; sha256: string; bytes: number; publish: boolean };
+type Archive = Artifact & {
+    sparkle: true;
+    arch: string;
+    sparkleSignature: string;
+    sparkleVersion: string;
+};
+const targets = [];
+const files: (Archive | (Artifact & { sparkle: false }))[] = [];
 const archive = generateKeyPairSync("ed25519");
 
 for (const [platform, packageFormat, format, ext] of [
@@ -119,22 +133,23 @@ for (const [platform, packageFormat, format, ext] of [
             repositoryPackages: [],
         });
 
-        const file = { ...metadata, publish: false, sparkle: false };
+        const file = { ...metadata, publish: false };
 
         if (content && platform === "macos") {
-            Object.assign(file, {
+            files.push({
+                ...file,
                 sparkle: true,
                 arch,
                 sparkleSignature: sign(null, body, archive.privateKey).toString("base64"),
                 sparkleVersion: "1203",
             });
+        } else {
+            files.push({ ...file, sparkle: false });
         }
-
-        files.push(file);
     }
 }
 
-const index = await save("index", {
+const release = {
     ...identity,
     releaseId,
     repositoryId: 77,
@@ -144,23 +159,28 @@ const index = await save("index", {
     changes: "版本说明\n\nRelease notes.",
     targets,
     files,
-});
+};
+export type Release = typeof release;
 
-if (content) {
+const index = await save("index", release);
+
+async function contentFixture() {
     const feed = authority();
 
-    policy.sparkleKeys = feed.keys.map(({ keyid, spkiBase64 }, i) => ({
-        keyId: keyid,
-        scheme: i ? "rsa-4096" : "ml-dsa-87",
-        spkiBase64,
-    }));
+    sparkleKeys.push(
+        ...feed.keys.map(({ keyid, spkiBase64 }, i): SparkleKey => ({
+            keyId: keyid,
+            scheme: i ? "rsa-4096" : "ml-dsa-87",
+            spkiBase64,
+        })),
+    );
 
     const feeds = [];
 
     for (const file of files.filter((f) => f.sparkle)) {
         const xml = appcast(file);
         const signatures = feed.signatures(xml, "apiv3-sparkle-v1").map((signatureBase64, i) => ({
-            scheme: policy.sparkleKeys[i].scheme,
+            scheme: sparkleKeys[i].scheme,
             signatureBase64,
         }));
         await writeFile(join(dir, `${file.arch}.xml`), xml);
@@ -184,7 +204,7 @@ if (content) {
         })),
     }));
 
-    await save("content", {
+    return {
         announcements,
         feedTitle: "Desktop Test",
         feeds,
@@ -200,10 +220,16 @@ if (content) {
             staleAfterSeconds: 3600,
         },
         observation: { observedAt: stamp(), status: "degraded", reason: "Maintenance pending" },
-    });
+    };
 }
 
-const delegate = (revision) => ({
+export type Content = Awaited<ReturnType<typeof contentFixture>>;
+
+if (content) {
+    await save("content", await contentFixture());
+}
+
+const delegate = (revision: number) => ({
     roots: roots.keys,
     delegation: roots.seal("application/vnd.apiv3.channel-policy.v1+json", {
         version: 1,
@@ -215,7 +241,7 @@ const delegate = (revision) => ({
 
 const bundle = await save("delegation", delegate(content ? 2 : 1));
 
-const head = (sequence, operation, offset = 0) =>
+const head = (sequence: number, operation: "publish" | "renew" | "pause", offset = 0) =>
     channel.seal(type, {
         ...scope,
         sequence,
@@ -236,7 +262,7 @@ if (!content) {
     await save("expired", head(4, "pause", -25));
 }
 
-await save("manifest", {
+const manifest = {
     org,
     project: "app",
     channel: "stable",
@@ -244,10 +270,13 @@ await save("manifest", {
     delegation: bundle.sha256,
     origin,
     content,
-});
+};
+export type Manifest = typeof manifest;
 
-function appcast(file) {
-    const keys = policy.sparkleKeys
+await save("manifest", manifest);
+
+function appcast(file: Archive) {
+    const keys = sparkleKeys
         .map((key) => `<apiv3:requiredKey scheme="${key.scheme}" keyId="${key.keyId}" />`)
         .join("\n      ");
 

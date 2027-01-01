@@ -1,11 +1,7 @@
+import { BASE_URL, APIV3_DATABASE_URL, button, link } from "./fixture.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import test from "node:test";
-
-const { BASE_URL, APIV3_DATABASE_URL } = process.env;
-
-const button = (root, name) => root.getByRole("button", { name, exact: true });
-const link = (root, name) => root.getByRole("link", { name, exact: true });
 
 test("Lobby settings and heartbeats reach the public API", async (t) => {
     assert.match(BASE_URL, /^http:\/\/localhost:\d+$/);
@@ -20,7 +16,7 @@ test("Lobby settings and heartbeats reach the public API", async (t) => {
     const page = await browser.newPage({ baseURL: BASE_URL, locale: "zh-CN" });
     page.setDefaultTimeout(7000);
 
-    const errors = [];
+    const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
 
     await page.goto("/login");
@@ -58,6 +54,7 @@ test("Lobby settings and heartbeats reach the public API", async (t) => {
         .locator("code")
         .filter({ hasText: /^lobby_/ })
         .textContent();
+    assert.ok(token);
     assert.ok(/^lobby_[\w-]+$/.test(token));
     await expect(main.getByText("有效", { exact: true })).toBeVisible();
 
@@ -80,7 +77,7 @@ test("Lobby settings and heartbeats reach the public API", async (t) => {
     await page.reload();
     await expect(main.getByText("正常", { exact: true })).toBeVisible();
     await expect(main.getByText(`${token.slice(0, 12)}…`, { exact: true })).toBeVisible();
-    assert.ok(!(await main.textContent()).includes(token));
+    assert.ok(!(await main.innerText()).includes(token));
 
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(main.getByTestId("admin-table-cards")).toBeVisible();

@@ -1,16 +1,44 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { packageFixture } from "./distribution.mjs";
+import { packageFixture } from "./distribution.ts";
 
 const { API_TEST_ORIGIN: origin, WORKFLOW_INPUTS } = process.env;
+assert.ok(origin && WORKFLOW_INPUTS);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 
-const { plan_id, plan_sha256, channel, version, build_spec } = JSON.parse(WORKFLOW_INPUTS);
-const { targets, github, repositories, sparkle, macBuildNumber } = JSON.parse(build_spec);
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+type WorkflowInputs = {
+    plan_id: string;
+    plan_sha256: string;
+    channel: string;
+    version: string;
+    build_spec: string;
+};
 
-async function send(path, audience, fields, body) {
+type BuildSpec = {
+    targets: Array<{ platform: string; arch: string; packageFormat: string }>;
+    github: boolean;
+    repositories: Array<"rpm" | "apt">;
+    sparkle: boolean;
+    macBuildNumber: number;
+};
+
+type Artifact = {
+    name: string;
+    target?: BuildSpec["targets"][number] & { format: string };
+    installerFor?: string;
+    publish?: boolean;
+    arch?: string;
+    repository?: "apt" | "rpm";
+};
+
+const { plan_id, plan_sha256, channel, version, build_spec }: WorkflowInputs =
+    JSON.parse(WORKFLOW_INPUTS);
+const { targets, github, repositories, sparkle, macBuildNumber }: BuildSpec =
+    JSON.parse(build_spec);
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+async function send(path: string, audience: string, fields: object, body: Buffer<ArrayBuffer>) {
     const metadata = Buffer.from(
         JSON.stringify({ ...fields, bytes: body.length, sha256: sha(body) }),
     );
@@ -43,7 +71,12 @@ async function send(path, audience, fields, body) {
     }
 }
 
-function sign(kind, arch, body, sparkleVersion) {
+function sign(
+    kind: "rpm" | "sparkle",
+    arch: string,
+    body: Buffer<ArrayBuffer>,
+    sparkleVersion?: string,
+) {
     return send(
         "/sign-package",
         "apiv3:package:v1",
@@ -52,7 +85,7 @@ function sign(kind, arch, body, sparkleVersion) {
     );
 }
 
-function upload(file, body) {
+function upload(file: Artifact, body: Buffer<ArrayBuffer>) {
     return send(
         `/api/v3/automation/plans/${plan_id}/files`,
         `apiv3:v1:${plan_id}:${plan_sha256}`,
@@ -61,9 +94,9 @@ function upload(file, body) {
     );
 }
 
-const published = new Map();
+const published = new Map<string, string>();
 
-async function artifact(file, body) {
+async function artifact(file: Artifact, body: Buffer<ArrayBuffer>) {
     await upload(file, body);
 
     if (github) {
