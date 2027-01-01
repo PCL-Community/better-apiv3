@@ -1,7 +1,10 @@
-import { UI_LOCALE_COOKIE, UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from "@/i18n/config";
 import { GlobeIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu } from "@primer/react";
+import { useContext } from "react";
 import { useLocale, useTranslations } from "use-intl";
+
+import { UI_LOCALE_COOKIE, UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from "@/i18n/config";
+import { LocaleContext } from "@/i18n/locale";
 
 function persistUiLocaleCookie(nextLocale: UiLocale) {
     const secure = window.location.protocol === "https:" ? "; secure" : "";
@@ -10,6 +13,7 @@ function persistUiLocaleCookie(nextLocale: UiLocale) {
 
 export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
     const locale = useLocale() as UiLocale;
+    const setLocale = useContext(LocaleContext);
     const t = useTranslations("Nav");
 
     const current = UI_LOCALE_LABELS[locale] ?? UI_LOCALE_LABELS["zh-CN"];
@@ -19,7 +23,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
             return;
         }
         persistUiLocaleCookie(nextLocale);
-        location.reload();
+        setLocale(nextLocale);
     }
 
     return (

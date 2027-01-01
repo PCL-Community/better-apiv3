@@ -4,6 +4,7 @@
     "private": true,
     "version": "0.1.0",
     "scripts": {
+        "routes": "bun --bun tsr generate",
         "build": "bun --bun vite build",
         "lint": "bun --bun eslint src vite.config.ts eslint.config.ts contracts.ts tests",
         "typecheck": "bun --bun tsc --noEmit",
@@ -26,6 +27,9 @@
     "devDependencies": {
         "@playwright/test": "^1.66.1",
         "@scalar/api-reference": "^1.89.0",
+        "@tanstack/router-cli": "1.168.4",
+        "@tanstack/router-generator": "1.169.3",
+        "@tanstack/router-plugin": "1.170.3",
         "@types/node": "^26.0.0",
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",

@@ -1,6 +1,7 @@
-import type { OrgRole } from "@/modules/access/roles";
 import { Label } from "@primer/react";
 import { useTranslations } from "use-intl";
+
+import type { OrgRole } from "@/features/organizations/roles";
 
 const roleVariants: Record<
     OrgRole,

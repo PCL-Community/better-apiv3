@@ -6,6 +6,10 @@
         "adminApiDocsTitle": "better-apiv3 Admin API Docs"
     },
     "Common": {
+        "pagination": "Pagination",
+        "previousPage": "Previous page",
+        "nextPage": "Next page",
+        "loadMore": "Load more",
         "confirm": "Confirm",
         "cancel": "Cancel",
         "close": "Close",
@@ -28,6 +32,7 @@
         "retry": "Retry",
         "backToAdmin": "Back to console",
         "loading": "Loading…",
+        "loadFailed": "Failed to load the list",
         "loadingAriaLabel": "Loading",
         "toggleOn": "On",
         "toggleOff": "Off"

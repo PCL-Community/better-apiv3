@@ -3,7 +3,7 @@ import { defineConfig } from "eslint/config";
 import typescript from "typescript-eslint";
 
 export default defineConfig([
-    { ignores: ["src/client/api.d.ts"] },
+    { ignores: ["src/api/generated/api.d.ts", "src/routeTree.gen.ts"] },
     ...typescript.configs.recommended,
     {
         files: ["src/**/*.{ts,tsx}", "vite.config.ts"],

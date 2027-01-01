@@ -6,6 +6,10 @@
         "adminApiDocsTitle": "better-apiv3 管理 API 文档"
     },
     "Common": {
+        "pagination": "分页",
+        "previousPage": "上一页",
+        "nextPage": "下一页",
+        "loadMore": "加载更多",
         "confirm": "确认",
         "cancel": "取消",
         "close": "关闭",
@@ -28,6 +32,7 @@
         "retry": "重试",
         "backToAdmin": "返回后台",
         "loading": "加载中…",
+        "loadFailed": "无法加载列表",
         "loadingAriaLabel": "正在加载",
         "toggleOn": "开",
         "toggleOff": "关"

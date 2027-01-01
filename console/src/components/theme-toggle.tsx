@@ -1,8 +1,9 @@
-import { COLOR_MODE_COOKIE } from "@/lib/browser-settings";
 import { DeviceDesktopIcon, MoonIcon, SunIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import { useTheme } from "@primer/react/next";
 import { useTranslations } from "use-intl";
+
+import { COLOR_MODE_COOKIE } from "@/lib/browser-settings";
 
 export function ThemeToggle() {
     const { colorMode, setColorMode } = useTheme();

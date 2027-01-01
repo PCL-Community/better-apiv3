@@ -1,4 +1,4 @@
-import { ApiClientError } from "@/lib/api";
+import { ApiClientError } from "@/api/errors";
 
 export const KNOWN_API_ERROR_CODES = [
     "INVALID_PASSKEY",

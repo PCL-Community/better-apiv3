@@ -7,7 +7,7 @@ import {
     releaseMarkdown,
     splitReleaseNotes,
 } from "../src/lib/release-notes.ts";
-import { repositorySource } from "../src/modules/repositories/client-config.ts";
+import { repositorySource } from "../src/features/repositories/client-config.ts";
 
 test("the launcher description survives a draft round trip without becoming changelog markup", () => {
     const description = "Speed < 10 ms & literal &amp;\n\n</summary> 是普通文本。";

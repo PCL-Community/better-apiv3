@@ -3,45 +3,6 @@ use axum::{body::Bytes, response::IntoResponse};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
-const PAGES: &[&str] = &[
-    "/login",
-    "/docs",
-    "/admin",
-    "/admin/docs",
-    "/admin/security",
-    "/admin/organizations/{org}",
-    "/admin/organizations/{org}/members",
-    "/admin/organizations/{org}/access-rules",
-    "/admin/organizations/{org}/audit",
-    "/admin/organizations/{org}/settings",
-    "/admin/organizations/{org}/projects",
-];
-
-const PROJECT: &[&str] = &[
-    "",
-    "/releases",
-    "/releases/new",
-    "/releases/{id}",
-    "/announcements",
-    "/announcements/{id}",
-    "/lobby",
-    "/lobby/{id}",
-    "/mirrors",
-    "/repositories",
-    "/repositories/apt",
-    "/repositories/rpm",
-    "/repositories/apt/settings",
-    "/repositories/rpm/settings",
-    "/sparkle",
-    "/channels",
-    "/channels/{id}",
-    "/targets",
-    "/settings",
-    "/settings/locales",
-    "/settings/repository",
-    "/settings/signing-keys",
-];
-
 fn policy(html: &str) -> HeaderValue {
     let mut policy = String::from(
         "default-src 'self'; \
@@ -118,15 +79,22 @@ pub(super) fn router(c: &Control) -> anyhow::Result<Router> {
         .route_service("/favicon.ico", ServeFile::new(assets.join("icon.svg")))
         .nest_service("/assets", ServeDir::new(assets.join("assets")));
 
-    for path in PAGES {
-        app = app.route(path, entry.clone());
-    }
+    let manifest = assets.join("pages.json");
+    let pages: Vec<String> =
+        serde_json::from_reader(std::fs::File::open(&manifest).with_context(|| {
+            format!(
+                "Cannot load {}. Run bun run console:build.",
+                manifest.display()
+            )
+        })?)?;
 
-    for suffix in PROJECT {
-        app = app.route(
-            &format!("/admin/organizations/{{org}}/projects/{{project}}{suffix}"),
-            entry.clone(),
+    anyhow::ensure!(!pages.is_empty(), "Empty console manifest");
+    for path in pages {
+        anyhow::ensure!(
+            matches!(path.as_str(), "/admin" | "/login" | "/docs") || path.starts_with("/admin/"),
+            "Invalid console entry: {path}"
         );
+        app = app.route(&path, entry.clone());
     }
 
     Ok(app)

@@ -10,7 +10,7 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
 }
 
 const schema = new URL("../openapi/admin.json", import.meta.url);
-const filepath = fileURLToPath(new URL("./src/client/api.d.ts", import.meta.url));
+const filepath = fileURLToPath(new URL("./src/api/generated/api.d.ts", import.meta.url));
 const options = { ...(await resolveConfig(filepath)), filepath };
 
 const types = await openapiTS(schema, { defaultNonNullable: false });
@@ -26,7 +26,9 @@ if (args[0] === "--check") {
     const current = await format(await readFile(filepath, "utf8"), options);
 
     if (printDeclarations(current) !== printDeclarations(generated)) {
-        throw new Error("Regenerate console/src/client/api.d.ts with bun run openapi:export");
+        throw new Error(
+            "Regenerate console/src/api/generated/api.d.ts with bun run openapi:export",
+        );
     }
 } else {
     await writeFile(filepath, generated);
