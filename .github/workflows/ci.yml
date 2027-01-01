@@ -56,6 +56,8 @@ jobs:
                   cargo fmt --all --check
                   bun run format:check
                   bun run lint
+                  bun run --cwd console routes
+                  git diff --exit-code -- console/src/routeTree.gen.ts console/src/routes
                   bun run typecheck
                   bun run console:test
                   bun test --no-env-file ./scripts

@@ -118,11 +118,17 @@ test("Create a project and manage its languages, destinations and channels", asy
     await button(page.getByRole("alertdialog"), "删除频道").click();
     await expect(page.getByText("频道已删除")).toBeVisible();
 
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page).toHaveURL(`${app}/channels`);
+    await expect(button(main, "新建频道")).toBeVisible();
+    await expect(link(main, "Preview")).toHaveCount(0);
     await page.locator(".admin-flash button").click();
 
     await page.setViewportSize({ width: 375, height: 800 });
     await button(main, "项目导航").click();
     await link(dialog, "概览").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(app);
     await expect(main.getByRole("heading", { name: "Sample App" })).toBeVisible();
     await expect(main.getByText("3 种语言", { exact: true })).toBeVisible();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

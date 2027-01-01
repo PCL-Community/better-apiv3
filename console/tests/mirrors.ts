@@ -90,8 +90,62 @@ test("Mirror setup, job stream, cancellation, retries, edits and removal", async
         true,
     );
 
+    await page.setViewportSize({ width: 1360, height: 780 });
+    const announcements = page
+        .locator(".project-sidebar")
+        .getByRole("link", { name: "Announcements" });
+    const mirrors = page.locator(".project-sidebar").getByRole("link", { name: "Mirrors" });
+    await announcements.click();
+    await expect(page.locator("h1")).toHaveText("Announcements");
+    await mirrors.click();
+    const toggle = button(main, "Enabled Backup");
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).toBeEnabled();
+    await button(main, "Edit mirror").click();
+    await dialog.getByRole("checkbox", { name: /Enable mirror/ }).check();
+    await button(dialog, "Save changes").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    const committed = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    await page.route(
+        "**/control/projects/*/mirrors",
+        async (route) => {
+            const response = await route.fetch();
+            committed.resolve(response.status());
+            await release.promise;
+            await route.fulfill({ response });
+        },
+        { times: 1 },
+    );
+    const completed = page.waitForEvent(
+        "requestfinished",
+        (req) => req.method() === "POST" && req.url().endsWith("/mirrors"),
+    );
+    try {
+        await toggle.click();
+        assert.equal(await committed.promise, 200);
+        await announcements.click();
+        await expect(page.locator("h1")).toHaveText("Announcements");
+    } finally {
+        release.resolve();
+    }
+    await completed;
+    await page.getByRole("link", { name: "General", exact: true }).click();
+    await main.getByRole("textbox", { name: "Project name" }).fill("After delayed mirror save");
+    await button(main, "Save settings").click();
+    await expect(page.getByText("Project settings updated")).toBeVisible();
+    await mirrors.click();
     await button(main, "Delete mirror").click();
     await button(confirm, "Delete mirror").click();
     await expect(main.getByText("No mirrors yet")).toBeVisible();
+    await page.setViewportSize({ width: 1360, height: 780 });
+    await page.getByRole("link", { name: "General", exact: true }).click();
+    await main.getByRole("textbox", { name: "Project name" }).fill("Desktop after mirror edit");
+    await button(main, "Save settings").click();
+    await expect(page.getByText("Project settings updated")).toBeVisible();
     assert.deepEqual(errors, []);
 });

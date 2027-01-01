@@ -52,10 +52,10 @@ test("Lobby settings and heartbeats reach the public API", async (t) => {
 
     const token = await main
         .locator("code")
-        .filter({ hasText: /^lobby_/ })
+        .filter({ hasText: /^lobby_[\w-]+$/ })
         .textContent();
     assert.ok(token);
-    assert.ok(/^lobby_[\w-]+$/.test(token));
+    await expect(main.getByText(`${token.slice(0, 12)}…`, { exact: true })).toBeVisible();
     await expect(main.getByText("有效", { exact: true })).toBeVisible();
 
     const heartbeat = () =>
@@ -74,10 +74,44 @@ test("Lobby settings and heartbeats reach the public API", async (t) => {
     assert.equal((await heartbeat()).status(), 200);
     assert.equal((await status()).status, "operational");
 
+    await page.clock.install();
     await page.reload();
     await expect(main.getByText("正常", { exact: true })).toBeVisible();
     await expect(main.getByText(`${token.slice(0, 12)}…`, { exact: true })).toBeVisible();
     assert.ok(!(await main.innerText()).includes(token));
+
+    let statusReads = 0;
+    let credentialReads = 0;
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() !== "GET") {
+            return;
+        }
+        if (path.endsWith("/lobby")) {
+            statusReads++;
+        }
+        if (path.endsWith("/credentials")) {
+            credentialReads++;
+        }
+    });
+
+    await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    });
+    await page.clock.fastForward(48000);
+    assert.equal(statusReads, 0);
+
+    const resumed = page.waitForResponse("**/control/projects/*/lobby");
+    await page.evaluate(() => {
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    });
+    await (await resumed).finished();
+    await expect.poll(() => statusReads).toBe(1);
+    await page.clock.runFor(16000);
+    await expect.poll(() => statusReads).toBe(2);
+    assert.equal(credentialReads, 0);
 
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(main.getByTestId("admin-table-cards")).toBeVisible();

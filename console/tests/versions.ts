@@ -24,7 +24,7 @@ test("Browse published releases as a viewer, filter across pages and read transl
     );
     await db.query(
         `INSERT INTO release_descriptions(id,project_id,version,version_code,published_at)
-        SELECT gen_random_uuid(),$1,'2.15.'||n,524+n,now()-make_interval(secs=>106-n) FROM generate_series(0,105) n`,
+        SELECT gen_random_uuid(),$1,'2.15.'||n,524+n,now()-make_interval(secs=>3000-n) FROM generate_series(0,2999) n`,
         [project.id],
     );
     await db.query(`INSERT INTO release_indexes(project_id,channel_id,release_id,body,published_at)
@@ -52,18 +52,50 @@ test("Browse published releases as a viewer, filter across pages and read transl
     page.setDefaultTimeout(7000);
     const path = `/admin/organizations/${project.organization_id}/projects/${project.id}/releases`;
 
+    const requests: URL[] = [];
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.endsWith("/plans")) {
+            requests.push(url);
+        }
+    });
+
     await page.goto(`/login?destination=${encodeURIComponent(path)}`);
     await page.getByRole("button", { name: /GitHub/ }).click();
 
     const version = (name: string) => page.getByRole("link", { name, exact: true });
 
-    await expect(version("2.15.105")).toBeVisible();
+    await expect(version("2.15.2999")).toBeVisible();
 
-    await page.getByLabel("Release channel", { exact: true }).selectOption({ label: "Stable" });
-    await expect(version("2.15.105")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /^2\.15\./ })).toHaveCount(50);
+    assert.equal(requests.length, 1);
+    const search = page.getByPlaceholder("Search versions or commits");
+    await search.fill("not-submitted");
+    await page.getByRole("link", { name: "Next page" }).click();
+    await expect(search).toHaveValue("");
+    await expect(version("2.15.2949")).toBeVisible();
+    assert.equal(requests.length, 2);
+    assert.ok(requests[1].searchParams.get("cursor"));
+    await page.getByRole("link", { name: "Previous page" }).click();
+    await expect(version("2.15.2999")).toBeVisible();
+    await page.goBack();
+    await expect(version("2.15.2949")).toBeVisible();
+    const channelFilter = page.getByLabel("Release channel", { exact: true });
+    await page.route("**/control/projects/*/plans?*", (route) => route.abort("timedout"), {
+        times: 1,
+    });
+    await channelFilter.selectOption({ label: "Stable" });
+    await expect(page.getByText("Request failed. Please try again.")).toBeVisible();
+    await expect(channelFilter.locator("option:checked")).toHaveText("Stable");
+    await expect(channelFilter).toHaveValue(new URL(page.url()).searchParams.get("channel")!);
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(version("2.15.2999")).toHaveCount(0);
     await expect(version("2.15.0")).toBeVisible();
 
+    assert.ok(requests.at(-1)?.searchParams.has("channel"));
+    assert.equal(requests.at(-1)?.searchParams.has("cursor"), false);
     await page.getByPlaceholder("Search versions or commits").fill("2.15.0");
+    await expect(page).toHaveURL((url) => url.searchParams.get("q") === "2.15.0");
 
     await page.reload();
     await expect(page.getByPlaceholder("Search versions or commits")).toHaveValue("2.15.0");
@@ -80,4 +112,57 @@ test("Browse published releases as a viewer, filter across pages and read transl
     await expect
         .poll(() => page.evaluate(() => document.body.scrollWidth <= innerWidth))
         .toBe(true);
+
+    const {
+        rows: [beta],
+    } = await db.query("SELECT id FROM channels WHERE project_id=$1 AND slug='beta'", [project.id]);
+    const channel = path.replace(/releases$/, `channels/${beta.id}`);
+    requests.length = 0;
+    await page.goto(channel);
+    await expect(version("2.15.2999")).toBeVisible();
+    await expect(page.getByRole("link", { name: /^2\.15\./ })).toHaveCount(4);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].searchParams.get("limit"), "4");
+    assert.equal(requests[0].searchParams.get("channel"), beta.id);
+    await page.goto(`${channel}?tab=history`);
+    await expect(page.getByRole("link", { name: /^2\.15\./ })).toHaveCount(50);
+    await page.getByRole("link", { name: "Next page" }).click();
+    await expect(version("2.15.2949")).toBeVisible();
+    assert.equal(requests.length, 3);
+    assert.equal(requests[2].searchParams.get("channel"), beta.id);
+    assert.ok(requests[2].searchParams.get("cursor"));
+    const changed = new URL(path, BASE_URL);
+    changed.searchParams.set("q", "2.15.0");
+    changed.searchParams.set("cursor", requests[2].searchParams.get("cursor")!);
+    await page.goto(changed.href);
+    await expect(version("2.15.0")).toBeVisible();
+    await expect(page).toHaveURL(`${path}?q=2.15.0`);
+    await page.goBack();
+    await expect(version("2.15.2949")).toBeVisible();
+
+    await page.clock.install();
+    await db.query(
+        "UPDATE release_plans SET state='building', published_at=NULL WHERE id = (SELECT id FROM release_descriptions WHERE version='2.15.2999')",
+    );
+    requests.length = 0;
+    await page.goto(`${path}?state=published&channel=${beta.id}`);
+    await expect(version("2.15.2998")).toBeVisible();
+    await expect(version("2.15.2999")).toHaveCount(0);
+    assert.equal(requests.length, 1);
+    await page.getByRole("link", { name: "Next page" }).click();
+    await expect(version("2.15.2948")).toBeVisible();
+    await page.getByRole("link", { name: "Previous page" }).click();
+    await expect(version("2.15.2998")).toBeVisible();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("cursor"));
+    assert.equal(requests.length, 3);
+    requests.length = 0;
+    await db.query(
+        "UPDATE release_plans SET state='published',published_at=now() WHERE state='building'",
+    );
+    await page.clock.runFor(11000);
+    await expect(version("2.15.2999")).toBeVisible();
+    await expect(page.getByRole("link", { name: /^2\.15\./ })).toHaveCount(50);
+    assert.equal(requests.length, 1);
+    await page.clock.runFor(22000);
+    assert.equal(requests.length, 1);
 });

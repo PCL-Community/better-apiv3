@@ -57,6 +57,14 @@ test(
 
         const draft = page.url();
         await title.fill("Local unsaved changes");
+        await button(page, "保存").click();
+        await expect(page.getByText("请输入公告正文。")).toBeVisible();
+        await button(page, "切换界面语言").click();
+        await page.getByRole("menuitemradio", { name: /English/ }).click();
+        await expect(page.getByText("Enter the announcement body.")).toBeVisible();
+        await button(page, "Switch interface language").click();
+        await page.getByRole("menuitemradio", { name: /简体中文/ }).click();
+        await expect(page.getByText("请输入公告正文。")).toBeVisible();
         await page.goBack();
         await button(page.getByRole("dialog"), "继续编辑").click();
         await expect(page).toHaveURL(draft);
@@ -168,6 +176,94 @@ test(
         await expect(button(page, "保存")).toHaveCount(0);
         await expect(button(page, "发布")).toHaveCount(0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await db.query(
+            `WITH drafts AS (
+                INSERT INTO announcements(project_id, updated_at)
+                SELECT $1, now() - make_interval(secs=>n) FROM generate_series(1,102) n
+                RETURNING id, updated_at
+            ), numbered AS (
+                SELECT id, row_number() OVER (ORDER BY updated_at DESC) n FROM drafts
+            )
+            INSERT INTO announcement_translations(announcement_id,locale,title,body_markdown)
+                SELECT id,'en-US','Notice '||n,'Document body' FROM numbered
+            UNION ALL
+                SELECT id,'zh-CN','跨页检索','Translated' FROM numbered WHERE n=102
+            UNION ALL
+                SELECT id,'de-DE','Inactive locale','Translation' FROM numbered WHERE n=102`,
+            [project.id],
+        );
+        const reads: URL[] = [];
+        page.on("request", (request) => {
+            const url = new URL(request.url());
+            if (url.pathname === `/control/projects/${project.id}/announcements`) {
+                reads.push(url);
+            }
+        });
+        await page.goto(`${list}?state=draft`);
+        await expect(link(page, "Notice 50")).toBeVisible();
+        await expect(link(page, "Notice 51")).toHaveCount(0);
+        assert.equal(reads.length, 1);
+        await link(page, "下一页").click();
+        await expect(link(page, "Notice 51")).toBeVisible();
+        assert.equal(reads.length, 2);
+        assert.ok(reads[1].searchParams.has("cursor"));
+
+        const search = page.getByLabel("搜索标题");
+        await search.dispatchEvent("compositionstart");
+        await search.fill("kua");
+        await page.waitForTimeout(350);
+        assert.equal(reads.length, 2);
+        await search.fill("跨页检索");
+        await search.dispatchEvent("compositionend", { data: "跨页检索" });
+        await expect(link(page, "Notice 102")).toBeVisible();
+        assert.equal(reads.length, 3);
+        assert.equal(reads[2].searchParams.has("cursor"), false);
+        await expect(page.getByText("2 / 2", { exact: true })).toBeVisible();
+        await search.fill("Inactive locale");
+        await expect(link(page, "Notice 102")).toHaveCount(0);
+        await search.fill("Document body");
+        await expect(page).toHaveURL((url) => url.searchParams.get("search") === "Document body");
+        await expect(link(page, "Notice 1")).toHaveCount(0);
+
+        await page.goto(list);
+        await expect(link(page, "Notice 1")).toBeVisible();
+        const gate = Promise.withResolvers<void>();
+        await page.route(
+            "**/control/projects/*/announcements?*",
+            async (route) => {
+                await gate.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        try {
+            const pending = page.waitForRequest(
+                (req) =>
+                    new URL(req.url()).pathname.endsWith("/announcements")
+                    && new URL(req.url()).searchParams.get("state") === "draft",
+            );
+            await button(page, "草稿").click();
+            await pending;
+            await expect(
+                page.locator('[aria-busy="true"][inert]').filter({ hasText: "Notice 1" }),
+            ).toHaveCount(1);
+            const stale = link(page, "Notice 1");
+            await stale.scrollIntoViewIfNeeded();
+            const box = await stale.boundingBox();
+            assert.ok(box);
+            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            await search.focus();
+            await page.keyboard.press("Tab");
+            await expect(stale).not.toBeFocused();
+            await expect(page).toHaveURL(`${list}?state=draft`);
+            await expect(search).toBeEnabled();
+        } finally {
+            gate.resolve();
+        }
+        await expect(
+            page.locator('[aria-busy="true"]').filter({ hasText: "Notice 1" }),
+        ).toHaveCount(0);
+        await expect(link(page, "Notice 1")).toBeVisible();
         assert.deepEqual(errors, []);
     },
 );

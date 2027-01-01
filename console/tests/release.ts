@@ -431,16 +431,118 @@ test("Connect a repository, configure channels, register this device, publish a 
         assert.equal((await (await sudo).json()).remainingSeconds, 0);
         await expect(page.getByRole("menuitem", { name: /Exit sudo mode/ })).toHaveCount(0);
         await page.keyboard.press("Escape");
-        await link("Publish a new release", main).click();
+        const selectedId = (
+            await db.query("SELECT id FROM channels WHERE project_id=$1 AND name='Release'", [
+                project.id,
+            ])
+        ).rows[0].id;
+        const gate = Promise.withResolvers<void>();
+        const started = page.waitForRequest(
+            (request) =>
+                new URL(request.url()).pathname.endsWith("/plans")
+                && new URL(request.url()).searchParams.get("channel") === selectedId,
+        );
+        await page.route(
+            "**/control/projects/*/plans?*",
+            async (route) => {
+                await gate.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        try {
+            await label("Release channel").selectOption(selectedId);
+            await started;
+            await expect(label("Release channel")).toHaveValue(selectedId);
+            const create = link("Publish a new release", main);
+            await expect(create).toHaveAttribute(
+                "href",
+                `${root}/releases/new?channel=${selectedId}&filterChannel=${selectedId}`,
+            );
+            await create.click();
+            await expect(label("Release channel")).toHaveValue(selectedId);
+        } finally {
+            gate.resolve();
+        }
         await label("Version").fill("2.15.2");
         await label("Update description").fill("Faster startup & fewer downloads");
         await page.locator("#release-notes").fill("## Runtime\n\n- Startup");
+        let initialSaves = 0;
+        const writes = (request: Request) => {
+            if (
+                request.method() === "POST"
+                && new URL(request.url()).pathname.endsWith("/drafts")
+            ) {
+                initialSaves++;
+            }
+        };
+        page.on("request", writes);
+        await page.route(
+            "**/control/projects/*/drafts",
+            async (route) => {
+                const response = await route.fetch();
+                assert.ok(response.ok());
+                await route.fulfill({ status: 200, contentType: "application/json", body: "{" });
+            },
+            { times: 1 },
+        );
+        const proposal = "**/control/projects/*/proposals";
+        const waiting = page.waitForRequest(proposal);
+        const respond = Promise.withResolvers<void>();
+        await page.route(
+            proposal,
+            async (route) => {
+                await respond.promise;
+                await route.fulfill({ status: 409, json: { code: "ROW_VERSION_CONFLICT" } });
+            },
+            { times: 1 },
+        );
+        try {
+            await button("Publish release").click();
+            await waiting;
+            page.off("request", writes);
+            assert.equal(initialSaves, 1);
+            await expect(page).toHaveURL((url) => url.searchParams.has("draft"));
+            await expect(button("Save draft")).toBeDisabled();
+            await expect(label("Version")).toHaveValue("2.15.2");
+        } finally {
+            respond.resolve();
+        }
+        await expect(
+            page.getByText(
+                "This record was modified by someone else. Please refresh and try again.",
+            ),
+        ).toBeVisible();
+        await expect(button("Publish release")).toBeEnabled();
+        await page.route("**/control/projects/*/drafts", (route) => route.abort("failed"), {
+            times: 1,
+        });
+        await page.route(
+            "**/control/projects/*/drafts/*",
+            (route) => route.fulfill({ status: 204 }),
+            { times: 1 },
+        );
+        await button("Save draft").click();
+        await expect(page.getByText("Request failed. Please try again.")).toBeVisible();
+        await expect(label("Version")).toHaveValue("2.15.2");
         await button("Save draft").click();
         await expect(page.getByText("Draft saved")).toBeVisible();
 
+        const draftReads: string[] = [];
+        const draftRequest = (request: Request) => {
+            const path = new URL(request.url()).pathname;
+            if (request.method() === "GET" && /\/(?:drafts\/[^/]+|plans)$/.test(path)) {
+                draftReads.push(path);
+            }
+        };
+        const draftId = new URL(page.url()).searchParams.get("draft");
+        assert.ok(draftId);
+        page.on("request", draftRequest);
         await page.reload();
         await expect(label("Update description")).toHaveValue("Faster startup & fewer downloads");
 
+        page.off("request", draftRequest);
+        assert.deepEqual(draftReads, [`/control/projects/${project.id}/drafts/${draftId}`]);
         await label("Version").fill("2.15.3");
 
         await mobile();
@@ -475,6 +577,36 @@ test("Connect a repository, configure channels, register this device, publish a 
         assert.match(approval.changes, /<summary>Faster startup &amp; fewer downloads<\/summary>/);
         assert.equal((await db.query("SELECT * FROM release_drafts")).rowCount, 0);
 
+        await db.query(
+            "UPDATE release_plans SET state='uncertain',failure_stage='signing',error_code='LEASE_EXPIRED' WHERE state='queued'",
+        );
+        await page.clock.install();
+        await page.reload();
+
+        const status = main.getByRole("heading", { level: 1 }).getByRole("status");
+        await expect(status).toHaveText("Failed");
+        await expect(button("Retry original commit", main)).toBeVisible();
+        await expect(main.getByText(/Another release is in progress/)).toHaveCount(0);
+
+        await db.query("UPDATE release_plans SET state='failed' WHERE state='uncertain'");
+        const [settings] = await Promise.all([
+            page.waitForResponse(
+                (response) =>
+                    new URL(response.url()).pathname
+                    === `/control/projects/${project.id}/release-settings`,
+            ),
+            page.clock.fastForward(11_000),
+        ]);
+        assert.equal(settings.status(), 200);
+        await expect(button("Retry original commit", main)).toBeVisible();
+        await expect(main.getByText(/Another release is in progress/)).toHaveCount(0);
+
+        await db.query(
+            "UPDATE release_plans SET state='queued',failure_stage=NULL,error_code=NULL WHERE state='failed'",
+        );
+        await page.reload();
+        await expect(status).toHaveText("Queued");
+
         await mobile();
         await button("Cancel release").click();
         await button("Cancel release", page.getByRole("alertdialog")).click();
@@ -503,6 +635,49 @@ test("Connect a repository, configure channels, register this device, publish a 
         await expect(button("Export policies")).toBeEnabled();
         await expect(button("Register authorization")).toBeEnabled();
 
+        for (const operation of ["drafts", "delegation"]) {
+            const expired = await context.newPage();
+            expired.setDefaultTimeout(8000);
+            const path = operation === "drafts" ? "/releases/new" : "/settings/signing-keys";
+            await expired.route(
+                `**/control/projects/*/${operation}`,
+                (route) => route.fulfill({ status: 401, json: { code: "UNAUTHENTICATED" } }),
+                { times: 1 },
+            );
+            await expired.goto(root + path);
+            if (operation === "drafts") {
+                await label("Version", expired).fill("2.15.4");
+                await button("Save draft", expired).click();
+            } else {
+                await button("Export policies", expired).click();
+                await expired
+                    .locator('input[type="date"]')
+                    .fill(new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 10));
+                await button("Download policy JSON", expired).click();
+            }
+            await expect(expired).toHaveURL(
+                (url) =>
+                    url.pathname === "/login"
+                    && url.searchParams.get("destination") === root + path,
+            );
+            await expired.close();
+        }
+
+        await db.query(
+            "UPDATE memberships SET role='maintainer' WHERE identity_id=(SELECT id FROM identities WHERE github_id=71)",
+        );
+        await page.goto(`${root}/channels`);
+        await link("Release", main).click();
+        await main.locator('a[href$="?tab=settings"]').first().click();
+        const targets = await db.query(
+            "SELECT platform,arch,package_format FROM project_targets WHERE project_id=$1 AND delivery='direct'",
+            [project.id],
+        );
+        assert.equal(targets.rowCount, 6);
+        for (const { platform, arch, package_format } of targets.rows) {
+            await expect(main).toContainText([platform, arch, package_format].join(" "));
+        }
+        await expect(button("Save channel settings", main)).toHaveCount(0);
         assert.deepEqual(errors, []);
     } catch (error) {
         const content = await page

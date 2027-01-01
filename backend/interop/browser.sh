@@ -40,7 +40,7 @@ collect() {
     cat "$logs/$name"
 }
 
-for flow in release control settings announcements lobby access security mirrors versions; do
+for flow in release control settings announcements lobby access security mirrors versions distribution development; do
     APIV3_BROWSER_TEST=$flow \
         cargo test --locked --lib console::tests::browser -- --ignored --nocapture \
         >"$logs/$flow" 2>&1 &

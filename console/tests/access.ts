@@ -163,6 +163,18 @@ test(
         await link(page, "审计日志").click();
         await expect(page.getByText("organization.member_added", { exact: true })).toBeVisible();
 
+        await db.query(
+            "INSERT INTO audit_events(organization_id,action) SELECT $1,'project.updated' FROM generate_series(1,53)",
+            [org.id],
+        );
+        await page.getByLabel("按动作筛选").fill("project.updated");
+        await button(page, "筛选").click();
+        const filtered = page.getByText("project.updated", { exact: true });
+        await expect(filtered).toHaveCount(50);
+        await button(page, "加载更多").click();
+        await expect(filtered).toHaveCount(53);
+        await expect(button(page, "加载更多")).toHaveCount(0);
+
         await page.getByLabel("按动作筛选").fill("organization.access_rule_created");
         await button(page, "筛选").click();
         await expect(page.getByText("organization.member_added", { exact: true })).toHaveCount(0);
@@ -187,6 +199,9 @@ test(
         await expect(button(page, "管理 librarian")).toHaveCount(0);
 
         await page.goto(`/admin/organizations/${org.id}/audit`);
+        await expect(page.getByText("project.updated", { exact: true }).first()).toBeVisible();
+        await page.getByLabel("按动作筛选").fill("organization.member_added");
+        await button(page, "筛选").click();
         await expect(page.getByText("暂无审计日志")).toBeVisible();
         assert.deepEqual(errors, []);
     },
