@@ -15,7 +15,8 @@ namespace: "apiv3"
 # Optional local content-addressed package directory.
 # object_root: "/var/lib/apiv3/objects"
 
-# Enable the console after building the static assets.
+# Keep assets configured for Web. The development API skips the bundle and runs on 127.0.0.1:3401.
+# Use http://localhost:3400 for Vite and set the OAuth callback to /control/callback on that origin.
 # Use HTTPS in production. Plain HTTP is restricted to localhost.
 # require_passkey shows the enrollment requirement to all accounts.
 # Sensitive actions share a fixed window per session and organization (1–720 minutes).

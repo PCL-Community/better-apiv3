@@ -132,7 +132,7 @@
                 "problemMatcher": [],
             },
             {
-                "label": "dev: web only",
+                "label": "dev: build and serve the static console",
                 "type": "shell",
                 "command": "bun run dev:web",
                 "options": {

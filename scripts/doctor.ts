@@ -1,8 +1,8 @@
+import { RedisClient, YAML } from "bun";
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, readFileSync, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, isIP } from "node:net";
 import { isAbsolute, join, resolve } from "node:path";
-import { RedisClient, YAML } from "bun";
 import pg from "pg";
 import { localEnvironment, root } from "./env.ts";
 
@@ -156,42 +156,44 @@ function checkStorage(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
 function checkAssets(assets: unknown) {
     if (typeof assets !== "string" || !assets) {
         report("fail", "console.assets", "missing", "Set console.assets to console/dist.");
-    } else {
-        const entry = resolve(root, assets, "index.html");
+        return;
+    }
+
+    const directory = resolve(root, assets);
+    for (const file of ["index.html", "pages.json"]) {
+        const path = join(directory, file);
+
         try {
-            const info = statSync(entry);
+            const info = statSync(path);
             if (!info.isFile() || !info.size) {
-                report(
-                    "fail",
-                    "console.assets",
-                    "invalid index.html",
-                    "Run bun run console:build.",
-                );
+                report("fail", "console.assets", `invalid ${file}`, "Run bun run console:build.");
                 return;
             }
-            accessSync(entry, constants.R_OK);
-            report("ok", "console.assets", assets);
+            accessSync(path, constants.R_OK);
         } catch (error) {
             if (
                 (error as NodeJS.ErrnoException).code === "ENOENT"
-                && entry === join(root, "console/dist/index.html")
+                && directory === join(root, "console/dist")
             ) {
                 report(
                     "warn",
                     "console.assets",
-                    "Vite entry not built yet",
-                    "Run bun run console:build or bun run dev.",
+                    `missing ${file}`,
+                    "Vite development can start without a bundle. Run bun run console:build for static Web.",
                 );
             } else {
                 report(
                     "fail",
                     "console.assets",
-                    "cannot read index.html",
+                    `cannot read ${file}`,
                     "Check the asset directory and its permissions.",
                 );
             }
+            return;
         }
     }
+
+    report("ok", "console.assets", assets);
 }
 
 function checkConsole(options: unknown, env: NodeJS.ProcessEnv) {
@@ -230,7 +232,7 @@ function checkConsole(options: unknown, env: NodeJS.ProcessEnv) {
         || origin.search
         || origin.hash
         || origin.pathname !== "/"
-        || isIP(origin.hostname.replace(/^\[|\]$/g, ""))
+        || isIP(origin.hostname.replace(/^\[|]$/g, ""))
         || !(
             origin.protocol === "https:"
             || (origin.protocol === "http:" && origin.hostname === "localhost")
@@ -365,7 +367,7 @@ async function checkDatabase(connectionString: string | undefined) {
                 "Check APIV3_DATABASE_URL and the checkout revision.",
             );
         } else {
-            report("ok", "PostgreSQL", address + " (schema present)");
+            report("ok", "PostgreSQL", `${address} (schema present)`);
         }
     } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
@@ -380,7 +382,7 @@ async function checkDatabase(connectionString: string | undefined) {
             report(
                 "fail",
                 "PostgreSQL",
-                "cannot connect or read the schema at " + address,
+                `cannot connect or read the schema at ${address}`,
                 "Check the service, database name and permissions.",
             );
         }
@@ -425,7 +427,7 @@ async function checkRedis(connectionString: string | undefined) {
         report(
             "fail",
             "Redis",
-            "cannot ping " + url.host,
+            `cannot ping ${url.host}`,
             "Check the Redis service and APIV3_REDIS_URL.",
         );
     } finally {
@@ -433,13 +435,13 @@ async function checkRedis(connectionString: string | undefined) {
     }
 }
 
-async function checkListen(value: unknown = "127.0.0.1:3400") {
-    const match = typeof value === "string" && /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(value);
-    const host = match && match[1].replace(/^\[|\]$/g, "");
+async function checkListen(value: unknown = "127.0.0.1:3400", title = "listen") {
+    const match = typeof value === "string" && /^(\[[^\]]+]|[^:]+):(\d+)$/.exec(value);
+    const host = match && match[1].replace(/^\[|]$/g, "");
     if (!match || !host || !isIP(host) || Number(match[2]) > 65535) {
         report(
             "fail",
-            "listen",
+            title,
             "invalid socket address",
             'Set listen to an address such as "127.0.0.1:3400".',
         );
@@ -452,15 +454,17 @@ async function checkListen(value: unknown = "127.0.0.1:3400") {
             if (error.code === "EADDRINUSE") {
                 report(
                     "warn",
-                    "listen",
-                    match[0] + " is in use",
-                    "Stop the running Web process or change the port.",
+                    title,
+                    `${match[0]} is in use`,
+                    title === "listen"
+                        ? "Stop Web or Vite before restarting."
+                        : "Stop the running development API before restarting.",
                 );
             } else {
                 report(
                     "fail",
-                    "listen",
-                    "cannot bind " + match[0],
+                    title,
+                    `cannot bind ${match[0]}`,
                     "Check the configured network address.",
                 );
             }
@@ -468,7 +472,7 @@ async function checkListen(value: unknown = "127.0.0.1:3400") {
         });
         server.listen({ host, port: Number(match[2]), exclusive: true }, () => {
             server.close(() => done());
-            report("ok", "listen", match[0] + " is available");
+            report("ok", title, `${match[0]} is available`);
         });
     });
 }
@@ -482,6 +486,9 @@ async function main() {
         checkStorage(config, env);
         checkConsole(config.console, env);
         await checkListen(config.listen);
+        if (config.listen !== "127.0.0.1:3401") {
+            await checkListen("127.0.0.1:3401", "Development API");
+        }
     }
     await checkDatabase(env.APIV3_DATABASE_URL);
     await checkRedis(env.APIV3_REDIS_URL);
@@ -489,9 +496,9 @@ async function main() {
     results.sort((a, b) => order[a.level] - order[b.level]);
     for (const result of results) {
         const mark = result.level === "fail" ? "FAIL" : result.level.padEnd(4);
-        console.log(mark + "  " + result.title + ": " + result.detail);
+        console.log(`${mark}  ${result.title}: ${result.detail}`);
         if (result.fix && result.level !== "ok") {
-            console.log("      fix: " + result.fix);
+            console.log(`      fix: ${result.fix}`);
         }
     }
 
@@ -499,10 +506,10 @@ async function main() {
     const warnings = results.filter((result) => result.level === "warn").length;
     console.log("");
     if (failures) {
-        console.error(failures + " check(s) failed, " + warnings + " warning(s)");
+        console.error(`${failures} check(s) failed, ${warnings} warning(s)`);
         process.exitCode = 1;
     } else {
-        console.log("All checks passed" + (warnings ? " with " + warnings + " warning(s)" : ""));
+        console.log(`All checks passed${warnings ? ` with ${warnings} warning(s)` : ""}`);
     }
 }
 
