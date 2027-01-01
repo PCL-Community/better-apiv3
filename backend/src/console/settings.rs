@@ -1,3 +1,5 @@
+pub(super) mod read;
+
 use super::{App, Reply};
 use crate::{
     access::{self, Role},
@@ -20,11 +22,18 @@ type Result<T> = std::result::Result<T, ApiError>;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
-        .route("/control/organizations/{id}/projects", post(create))
         .route(
-            "/control/projects/{id}/settings",
-            get(settings).post(change),
+            "/control/organizations/{id}/projects",
+            post(create).get(super::projects::list),
         )
+        .route("/control/projects/{id}/summary", get(read::project))
+        .route("/control/projects/{id}/channels", get(read::channels))
+        .route("/control/projects/{id}/targets", get(read::targets))
+        .route(
+            "/control/projects/{id}/settings/locale-usage",
+            get(read::usage),
+        )
+        .route("/control/projects/{id}/settings", post(change))
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -294,107 +303,12 @@ async fn authorize(
     Ok((org, membership.role))
 }
 
-async fn settings(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path(id): Path<Uuid>,
-) -> Reply {
-    let mut db = c.db.get().await?;
-    let tx = db.transaction().await?;
-    let (org, role) = authorize(&tx, &s, id, Role::Viewer).await?;
-
-    let data = snapshot(&tx, id, org, role).await?;
-
-    tx.commit().await?;
-
-    Ok(Json(data))
-}
-
-async fn snapshot(tx: &Transaction<'_>, id: Uuid, org: Uuid, role: Role) -> Result<Value> {
-    let row = tx
-        .query_opt(
-            "SELECT jsonb_build_object(
-                 'id', p.id,
-                 'organizationId', p.organization_id,
-                 'createdAt', p.created_at,
-                 'updatedAt', p.updated_at,
-                 'visibility', p.visibility,
-                 'revision', p.settings_revision,
-                 'name', p.name,
-                 'slug', p.slug,
-                 'features', p.features,
-                 'default_locale', p.default_locale,
-                 'locales', p.locales,
-                 'channels', coalesce((
-                     SELECT jsonb_agg(
-                         jsonb_build_object(
-                             'id', id,
-                             'slug', slug,
-                             'name', name,
-                             'createdAt', created_at,
-                             'updatedAt', updated_at,
-                             'revision', p.settings_revision
-                         )
-                         ORDER BY created_at, id
-                     )
-                     FROM channels
-                     WHERE project_id = p.id
-                 ), '[]'::jsonb),
-                 'targets', coalesce((
-                     SELECT jsonb_agg(to_jsonb(t) ORDER BY platform, arch, package_format)
-                     FROM project_targets t
-                     WHERE t.project_id = p.id
-                 ), '[]'::jsonb),
-                 'assignments', ARRAY(
-                     SELECT jsonb_build_object(
-                         'id', c.id, 'name', c.name, 'targetIds', array_agg(pt.target_id)
-                     )
-                     FROM policy_targets pt
-                     JOIN channels c ON pt.channel_id = c.id
-                     WHERE pt.project_id = p.id
-                     GROUP BY c.id
-                     ORDER BY c.name, c.id
-                 ),
-                 'usage', jsonb_build_object(
-                     'announcements', ARRAY(
-                         SELECT jsonb_build_object(
-                             'id', a.id, 'title', t.title, 'locale', t.locale, 'state', a.state
-                         )
-                         FROM announcement_translations t
-                         JOIN announcements a ON t.announcement_id = a.id
-                         WHERE $3 AND a.project_id = p.id
-                         ORDER BY a.updated_at DESC, a.id, t.locale
-                     ),
-                     'drafts', ARRAY(
-                         SELECT jsonb_build_object(
-                             'id', d.id,
-                             'version', d.version,
-                             'channel', c.name,
-                             'locales', ARRAY(SELECT jsonb_object_keys(d.translations) ORDER BY 1)
-                         )
-                         FROM release_drafts d
-                         JOIN channels c ON c.id = d.channel_id
-                         WHERE $3 AND d.project_id = p.id
-                         ORDER BY d.updated_at DESC, d.id
-                     )
-                 )
-             )
-             FROM projects p
-             WHERE p.id = $1 AND organization_id = $2",
-            &[&id, &org, &(role >= Role::Maintainer)],
-        )
-        .await?
-        .ok_or_else(project_missing)?;
-
-    Ok(row.try_get(0)?)
-}
-
 async fn change(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(id): Path<Uuid>,
     Json(input): Json<Change>,
-) -> Reply {
+) -> Reply<read::SettingsChanged> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let role = if matches!(&input.edit, Edit::Locales { .. }) {
@@ -403,7 +317,7 @@ async fn change(
         Role::Editor
     };
 
-    let (org, role) = authorize(&tx, &s, id, role).await?;
+    let (org, _) = authorize(&tx, &s, id, role).await?;
 
     let row = tx
         .query_opt(
@@ -694,15 +608,14 @@ async fn change(
     details["projectId"] = json!(id);
     details["revision"] = json!(revision);
     audit(&tx, s.identity_id, org, action, target, details).await?;
-    let settings = snapshot(&tx, id, org, role).await?;
+    let project = read::summary(&tx, id, org).await?;
 
     tx.commit().await?;
-
-    Ok(Json(json!({
-        "id": target,
-        "revision": revision,
-        "settings": settings,
-    })))
+    Ok(Json(read::SettingsChanged {
+        id: target,
+        revision,
+        project,
+    }))
 }
 
 #[cfg(test)]

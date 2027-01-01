@@ -1,4 +1,4 @@
-use super::{App, Reply, actions::Action, content::require};
+use super::{App, Reply, actions::Action, content::require, release_settings::ReleaseSettings};
 use crate::publication::trust;
 use crate::{
     access::Role,
@@ -7,7 +7,7 @@ use crate::{
     passkeys::{Level, Step, sudo},
     release::{
         self,
-        github::Connection,
+        github::{BranchList, Connection, RepositoryList},
         model::{Policy, Source},
         plans::{self, Draft, Publish},
         settings::{self, SignerKey},
@@ -15,7 +15,7 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
@@ -39,10 +39,13 @@ pub(super) fn routes() -> Router<App> {
         .route("/control/projects/{id}/drafts", post(edit_draft))
         .route("/control/projects/{id}/drafts/{draft}", get(read_draft))
         .route("/control/projects/{id}/proposals", post(propose))
-        .route("/control/projects/{id}/plans", get(list).post(publish))
+        .route(
+            "/control/projects/{id}/plans",
+            get(super::release_list::list).post(publish),
+        )
         .route(
             "/control/projects/{id}/plans/{plan}",
-            get(detail).post(command),
+            get(super::release_detail::detail).post(command),
         )
 }
 
@@ -73,7 +76,7 @@ async fn context(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
-) -> Reply {
+) -> Reply<ReleaseSettings> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let org = require(&tx, &s, project, Role::Viewer).await?;
@@ -134,15 +137,11 @@ async fn context(
 
     tx.commit().await?;
 
-    data["install"] = c
-        .git
-        .as_ref()
-        .map(|v| v.install_urls())
-        .unwrap_or(Value::Null);
+    data["install"] = json!(c.git.as_ref().map(|v| v.install_urls()));
     data["publicBaseUrl"] = json!(c.config.release.as_ref().map(|cfg| &cfg.public_base_url));
     data["githubId"] = json!(s.github_id);
 
-    Ok(Json(data))
+    Ok(Json(release::decode(data)?))
 }
 
 async fn current_ref(
@@ -174,7 +173,7 @@ async fn repositories(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
-) -> Reply {
+) -> Reply<RepositoryList> {
     check(&c, &s, project, Role::Owner).await?;
     let git = c.git.as_ref().ok_or_else(release::unavailable)?;
     let data = tokio::time::timeout(std::time::Duration::from_secs(20), git.options(s.github_id))
@@ -195,7 +194,7 @@ async fn branches(
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
     Json(input): Json<Repo>,
-) -> Reply {
+) -> Reply<BranchList> {
     check(&c, &s, project, Role::Owner).await?;
 
     let result = c
@@ -702,214 +701,4 @@ async fn command(
 
     tx.commit().await?;
     Ok(Json(json!({"status": "ready", "id": target})))
-}
-
-#[derive(Deserialize)]
-struct PlansPage {
-    after: Option<Uuid>,
-}
-
-async fn list(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path(project): Path<Uuid>,
-    Query(page): Query<PlansPage>,
-) -> Reply {
-    let mut db = c.db.get().await?;
-    let tx = db.transaction().await?;
-    let org = require(&tx, &s, project, Role::Viewer).await?;
-    let manage = crate::access::require(&tx, &s, org, Role::Viewer)
-        .await?
-        .role
-        >= Role::Maintainer;
-
-    let drafts: Vec<Value> = if manage && page.after.is_none() {
-        tx.query(
-            "SELECT jsonb_build_object(
-                 'id', d.id,
-                 'projectId', d.project_id,
-                 'revision', d.revision,
-                 'channelId', c.id,
-                 'channelName', c.name,
-                 'version', d.version,
-                 'versionCode', d.version_code,
-                 'translations', d.translations,
-                 'createdAt', d.created_at,
-                 'updatedAt', d.updated_at
-             )
-             FROM release_drafts d
-             JOIN channels c ON c.id = d.channel_id
-             WHERE d.project_id = $1
-             ORDER BY d.updated_at DESC, d.id",
-            &[&project],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect()
-    } else {
-        vec![]
-    };
-
-    let mut plans: Vec<Value> = tx
-        .query(
-            include_str!("plans.sql"),
-            &[&project, &None::<Uuid>, &page.after, &manage],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-
-    let next = if plans.len() > 100 {
-        plans.truncate(100);
-        Some(plans[99]["id"].clone())
-    } else {
-        None
-    };
-
-    tx.commit().await?;
-
-    Ok(Json(json!({
-        "drafts": drafts,
-        "plans": plans,
-        "next": next
-    })))
-}
-
-async fn detail(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path((project, id)): Path<(Uuid, Uuid)>,
-) -> Reply {
-    let mut db = c.db.get().await?;
-    let tx = db.transaction().await?;
-    let org = require(&tx, &s, project, Role::Viewer).await?;
-    let manage = crate::access::require(&tx, &s, org, Role::Viewer)
-        .await?
-        .role
-        >= Role::Maintainer;
-
-    let card: Option<Value> = tx
-        .query_opt(
-            include_str!("plans.sql"),
-            &[&project, &id, &None::<Uuid>, &manage],
-        )
-        .await?
-        .map(|r| r.get(0));
-
-    let extra: Value = tx
-        .query_opt(
-            include_str!("release-detail.sql"),
-            &[&project, &id, &manage],
-        )
-        .await?
-        .ok_or_else(release::missing)?
-        .get(0);
-    if !manage {
-        tx.commit().await?;
-        return Ok(Json(json!({"plan": card, "detail": extra})));
-    }
-
-    let row = tx
-        .query_opt(
-            "SELECT
-                 p.approval,
-                 jsonb_build_object(
-                     'id', p.id,
-                     'revision', p.revision,
-                     'state', p.state,
-                     'stage', p.failure_stage,
-                     'error', p.error_code,
-                     'channel', c.name,
-                     'action', p.action,
-                     'retained', p.retained,
-                     'paused', EXISTS (
-                         SELECT FROM channel_heads h
-                         WHERE h.release_id = p.release_id AND h.action = 'pause'
-                     ),
-                     'current', EXISTS (
-                         SELECT FROM channel_heads h
-                         WHERE h.release_id = p.id AND h.action <> 'pause'
-                     ),
-                     'attempt', p.attempt,
-                     'updatedAt', p.updated_at,
-                     'createdAt', p.created_at,
-                     'publishedAt', p.published_at,
-                     'run', b.run_id,
-                     'events', (
-                         SELECT jsonb_agg(
-                             jsonb_build_object(
-                                 'state', e.state,
-                                 'time', e.created_at,
-                                 'error', e.error_code,
-                                 'attempt', e.attempt
-                             ) ORDER BY revision DESC
-                         )
-                         FROM plan_events e
-                         WHERE plan_id = p.id
-                     ),
-                     'files', coalesce(
-                         (
-                             SELECT jsonb_agg(
-                                 jsonb_build_object(
-                                     'name', f.name,
-                                     'digest', o.digest,
-                                     'bytes', o.bytes
-                                 ) ORDER BY f.name
-                             )
-                             FROM build_files f
-                             JOIN storage_objects o ON f.object_id = o.id
-                             WHERE plan_id = p.id AND attempt = p.attempt
-                         ),
-                         '[]'
-                     ),
-                     'followUps', coalesce(
-                         (
-                             SELECT jsonb_agg(
-                                 jsonb_build_object(
-                                     'workflow', f.workflow,
-                                     'state', f.state,
-                                     'run', f.run_id,
-                                     'error', j.error_code
-                                 ) ORDER BY f.workflow
-                             )
-                             FROM release_follow_ups f
-                             JOIN jobs j ON f.job_id = j.id
-                             WHERE f.plan_id = p.id
-                         ),
-                         '[]'
-                     ),
-                     'effects', coalesce(
-                         (
-                             SELECT jsonb_agg(
-                                 jsonb_build_object(
-                                     'name', x.name,
-                                     'state', x.state,
-                                     'id', x.external_id
-                                 ) ORDER BY name
-                             )
-                             FROM release_effects x
-                             WHERE plan_id = p.id
-                         ),
-                         '[]'
-                     )
-                 )
-             FROM release_plans p
-             JOIN channels c ON c.id = p.channel_id
-             LEFT JOIN build_attempts b ON b.plan_id = p.id AND b.attempt = p.attempt
-             WHERE p.project_id = $1 AND p.id = $2",
-            &[&project, &id],
-        )
-        .await?
-        .ok_or_else(release::missing)?;
-    let a = release::approval(row.get(0))?;
-    let mut result: Value = row.get(1);
-
-    result["approval"] = json!(a);
-    result["plan"] = json!(card);
-    result["detail"] = extra;
-
-    tx.commit().await?;
-    Ok(Json(result))
 }

@@ -114,6 +114,35 @@ pub struct Git {
     tokens: moka::future::Cache<(i64, Purpose, String), SecretString>,
 }
 
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallUrls {
+    pub build: String,
+    pub release: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryList {
+    items: Vec<RepositoryChoice>,
+    partial: bool,
+    install: InstallUrls,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct RepositoryChoice {
+    repository: String,
+    branch: String,
+    repository_id: i64,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchList {
+    items: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Connection {
@@ -265,17 +294,20 @@ impl Git {
         Ok(Arc::new(git))
     }
 
-    pub fn install_urls(&self) -> Value {
+    pub fn install_urls(&self) -> InstallUrls {
         #[cfg(feature = "demo")]
         if self.api.starts_with("http://127.0.0.1:") {
-            return json!({"build": "/preview?github=1", "release": "/preview?github=1"});
+            return InstallUrls {
+                build: "/preview?github=1".into(),
+                release: Some("/preview?github=1".into()),
+            };
         }
 
         let url = |slug: &str| format!("https://github.com/apps/{slug}/installations/new");
-        json!({
-            "build": url(&self.build.identity.slug),
-            "release": self.release_name.as_deref().map(url)
-        })
+        InstallUrls {
+            build: url(&self.build.identity.slug),
+            release: self.release_name.as_deref().map(url),
+        }
     }
 
     fn app(&self, purpose: Purpose) -> Result<&AppKey> {
@@ -515,7 +547,7 @@ impl Git {
         Ok(())
     }
 
-    pub async fn options(&self, user: i64) -> Result<Value> {
+    pub async fn options(&self, user: i64) -> Result<RepositoryList> {
         let app = &self.build;
         let entries = self
             .raw(
@@ -563,11 +595,11 @@ impl Git {
                 }
 
                 if self.can_manage(&token, user, repo).await.is_ok() {
-                    items.push(json!({
-                        "repository": repo,
-                        "branch": r["default_branch"],
-                        "repositoryId": id(&r["id"])?
-                    }));
+                    items.push(RepositoryChoice {
+                        repository: repo.into(),
+                        branch: field(r, "default_branch")?.into(),
+                        repository_id: id(&r["id"])?,
+                    });
                 }
 
                 if items.len() >= 100 {
@@ -577,11 +609,11 @@ impl Git {
             }
         }
 
-        Ok(json!({
-            "items": items,
-            "partial": truncated,
-            "install": self.install_urls()
-        }))
+        Ok(RepositoryList {
+            items,
+            partial: truncated,
+            install: self.install_urls(),
+        })
     }
 
     async fn repository(&self, repo: &str, user: i64) -> Result<(String, i64, i64, SecretString)> {
@@ -617,7 +649,7 @@ impl Git {
         ))
     }
 
-    pub async fn branches(&self, repo: &str, user: i64) -> Result<Value> {
+    pub async fn branches(&self, repo: &str, user: i64) -> Result<BranchList> {
         let (name, _, _, token) = self.repository(repo, user).await?;
         let branches = self
             .raw(
@@ -635,9 +667,10 @@ impl Git {
             .filter(|v| v["protected"] == true)
             .filter_map(|v| v["name"].as_str())
             .filter(|v| model::branch(v))
+            .map(str::to_owned)
             .collect::<Vec<_>>();
 
-        Ok(json!({"items": items}))
+        Ok(BranchList { items })
     }
 
     pub async fn inspect(&self, input: &Connection, user: i64) -> Result<Source> {

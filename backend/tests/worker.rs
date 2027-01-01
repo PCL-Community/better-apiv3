@@ -2,7 +2,7 @@ mod common;
 
 use apiv3::{
     config::{Config, S3Config, UploadConfig, WorkerConfig},
-    jobs::{self, Outcome, Priority, Task},
+    jobs::{self, JobState, Outcome, Priority, Task},
     storage::{Store, Upload},
 };
 use axum::body::Body;
@@ -105,7 +105,7 @@ async fn two_tenants_crash_recovery_cancel_retry_and_fencing() {
     old.heartbeat(&**c, &config).await.unwrap();
     old.progress(&**c, 40).await.unwrap();
     let current = jobs::snapshot(&**c, a, first).await.unwrap();
-    assert_eq!(current["progress"], 40);
+    assert_eq!(current.progress, 40);
 
     c.execute(
         "UPDATE jobs SET lease_until = clock_timestamp() - interval '1 second' WHERE id = $1",
@@ -130,8 +130,8 @@ async fn two_tenants_crash_recovery_cancel_retry_and_fencing() {
         .unwrap();
 
     let failed = jobs::snapshot(&**c, a, first).await.unwrap();
-    assert_eq!(failed["state"], "failed");
-    assert_eq!(failed["history"][1]["error"], "LEASE_EXPIRED");
+    assert_eq!(failed.state, JobState::Failed);
+    assert_eq!(failed.history[1].error.as_deref(), Some("LEASE_EXPIRED"));
 
     let tx = c.transaction().await.unwrap();
     assert!(jobs::retry(&tx, &config, a, first).await.unwrap());
@@ -150,9 +150,9 @@ async fn two_tenants_crash_recovery_cancel_retry_and_fencing() {
     assert!(lease.finish(&**c, Outcome::Done).await.is_err());
 
     let last = jobs::snapshot(&**c, a, first).await.unwrap();
-    assert_eq!(last["state"], "cancelled");
-    assert_eq!(last["history"].as_array().unwrap().len(), 3);
-    assert!(last["revision"].as_i64() > current["revision"].as_i64());
+    assert_eq!(last.state, JobState::Cancelled);
+    assert_eq!(last.history.len(), 3);
+    assert!(last.revision > current.revision);
 }
 
 fn file(project: Uuid, plan: Uuid, reference: &str, bytes: &[u8]) -> Upload {

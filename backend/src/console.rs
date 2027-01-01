@@ -4,12 +4,18 @@ mod content;
 #[cfg(feature = "demo")]
 pub mod demo;
 mod distribution;
+mod distribution_lists;
 mod jobs;
+mod listing;
 mod mirrors;
 mod oauth;
 mod organization;
+mod overview;
 mod pages;
 mod projects;
+mod release_detail;
+mod release_list;
+mod release_settings;
 #[cfg(test)]
 mod release_tests;
 mod releases;
@@ -104,11 +110,18 @@ impl Control {
     }
 }
 
-pub fn mount(
+#[derive(Clone, Copy)]
+pub enum Frontend {
+    Bundled,
+    Vite,
+}
+
+pub(crate) fn mount(
     public: Router,
     config: &Config,
     url: &str,
     redis: Option<redis::Client>,
+    frontend: Frontend,
 ) -> anyhow::Result<Router> {
     let Some(options) = config.console.clone() else {
         return Ok(public);
@@ -139,7 +152,13 @@ pub fn mount(
         redis,
     )?;
 
-    Ok(public.merge(routes(Arc::new(state))?))
+    let control = Arc::new(state);
+    let console = match frontend {
+        Frontend::Bundled => routes(control)?,
+        Frontend::Vite => api(control),
+    };
+
+    Ok(public.merge(console))
 }
 
 fn routes(c: App) -> anyhow::Result<Router> {
@@ -290,6 +309,8 @@ struct User {
 
 #[derive(Serialize, schemars::JsonSchema)]
 struct Account {
+    #[serde(rename = "sessionId")]
+    session_id: Uuid,
     user: User,
     organizations: Vec<access::Organization>,
     #[serde(rename = "publicBase")]
@@ -333,6 +354,7 @@ async fn me(State(c): State<App>, Extension(session): Extension<Session>) -> Rep
         .to_owned();
 
     Ok(Json(Account {
+        session_id: session.id,
         user,
         organizations,
         public_base,

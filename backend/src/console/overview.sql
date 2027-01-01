@@ -126,6 +126,87 @@ SELECT
     JSONB_BUILD_OBJECT(
         'organization_id',
         p.organization_id,
+        'connected',
+        src.project_id IS NOT NULL,
+        'directPlatforms',
+        array(
+            SELECT
+                platform
+            FROM
+                console_direct_targets
+            WHERE
+                project_id = p.id
+        ),
+        'channels',
+        array(
+            SELECT
+                JSONB_BUILD_OBJECT(
+                    'id',
+                    c.id,
+                    'name',
+                    c.name,
+                    'slug',
+                    c.slug,
+                    'enabled',
+                    COALESCE(cp.enabled, FALSE),
+                    'scheduled',
+                    COALESCE(cp.scheduled, FALSE),
+                    'busy',
+                    cp.channel_id IS NOT NULL
+                    AND EXISTS (
+                        SELECT
+                        FROM
+                            release_plans r
+                        WHERE
+                            r.channel_id = c.id
+                            AND r.state NOT IN ('published', 'cancelled', 'failed')
+                    ),
+                    'head',
+                    CASE
+                        WHEN h.release_id IS NOT NULL THEN JSONB_BUILD_OBJECT(
+                            'releaseId',
+                            h.release_id,
+                            'version',
+                            d.version,
+                            'paused',
+                            h.action = 'pause',
+                            'publishedAt',
+                            d.published_at
+                        )
+                    END
+                )
+            FROM
+                channels c
+                LEFT JOIN channel_policies cp ON cp.channel_id = c.id
+                LEFT JOIN channel_heads h ON h.channel_id = c.id
+                LEFT JOIN release_descriptions d ON d.id = h.release_id
+            WHERE
+                c.project_id = p.id
+            ORDER BY
+                c.created_at,
+                c.id
+        ),
+        'repoConfigs',
+        array(
+            SELECT
+                JSONB_BUILD_OBJECT('format', key, 'enabled', value -> 'enabled')
+            FROM
+                JSONB_EACH(ds.settings)
+            WHERE
+                key IN ('apt', 'rpm')
+                AND JSONB_TYPEOF(value) = 'object'
+            ORDER BY
+                key
+        ),
+        'sparkleConfig',
+        CASE
+            WHEN JSONB_TYPEOF(ds.settings -> 'sparkle') = 'object' THEN JSONB_BUILD_OBJECT(
+                'enabled',
+                ds.settings #> '{sparkle,enabled}',
+                'bundleIdentifier',
+                ds.settings #> '{sparkle,bundleIdentifier}'
+            )
+        END,
         'pendingReleases',
         (
             SELECT
@@ -258,6 +339,8 @@ SELECT
     )
 FROM
     projects p
+    LEFT JOIN release_sources src ON src.project_id = p.id
+    LEFT JOIN distribution_settings ds ON ds.project_id = p.id
     CROSS JOIN notices n
     CROSS JOIN totals t
 WHERE

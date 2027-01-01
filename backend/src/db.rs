@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/012_monitoring.sql"),
     include_str!("../sql/013_console.sql"),
     include_str!("../sql/014_sudo.sql"),
+    include_str!("../sql/015_console_lists.sql"),
 ];
 
 pub fn url_from_env() -> Result<String> {

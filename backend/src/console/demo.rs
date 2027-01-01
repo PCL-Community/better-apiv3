@@ -259,6 +259,58 @@ mod tests {
     };
 
     #[tokio::test]
+    #[ignore = "requires a disposable PostgreSQL database"]
+    async fn preview_links_to_each_configured_channel_and_recent_release() -> anyhow::Result<()> {
+        use crate::console::tests::{body, console_with, cookie, login, request};
+
+        let (_, git) = github::serve().await?;
+        let (app, db) = console_with(true, Some(git.clone())).await;
+        let demo = seed::initialize(&db, &git).await?;
+        let session = cookie(&login(&app).await);
+        let base = format!("/control/projects/{}", demo.main);
+        let overview = body(request(&app, &base, &session, None, 200).await).await;
+        let settings = body(
+            request(
+                &app,
+                &format!("{base}/release-settings"),
+                &session,
+                None,
+                200,
+            )
+            .await,
+        )
+        .await;
+        let channels = settings["channels"].as_array().unwrap();
+
+        assert!(overview["connected"].as_bool().unwrap());
+        assert!(!overview["directPlatforms"].as_array().unwrap().is_empty());
+        assert!(!channels.is_empty());
+
+        for channel in overview["channels"].as_array().unwrap() {
+            assert!(channels.iter().any(|c| c["id"] == channel["id"]));
+        }
+
+        let recent = overview["releases"].as_array().unwrap();
+        assert!(!recent.is_empty());
+
+        for release in recent {
+            let id = release["id"].as_str().unwrap();
+            if release.get("state").is_some() {
+                let path = format!("{base}/plans/{id}");
+                let page = body(request(&app, &path, &session, None, 200).await).await;
+                assert_eq!(page["plan"]["version"], release["version"]);
+                assert_eq!(page["plan"]["state"], release["state"]);
+            } else {
+                let path = format!("{base}/drafts/{id}");
+                let draft = body(request(&app, &path, &session, None, 200).await).await;
+                assert_eq!(draft["version"], release["version"]);
+            }
+        }
+
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn project_settings_use_the_setup_guide_only_for_the_unconfigured_project() {
         let settings = |name: &'static str| {
             Router::new().route(

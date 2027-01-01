@@ -67,10 +67,10 @@ impl Fixture {
     }
 
     async fn check(&self, session: &Session, role: Role) -> Result<access::Access, ApiError> {
-        let mut db = self.pool.get().await.unwrap();
-        let tx = db.transaction().await.unwrap();
+        let mut db = self.pool.get().await?;
+        let tx = db.transaction().await?;
         let access = access::require(&tx, session, self.org, role).await;
-        tx.commit().await.unwrap();
+        tx.commit().await?;
 
         access
     }
@@ -181,7 +181,9 @@ async fn explicit_access_is_separate_from_login_and_a_later_restoration_does_not
         access::manage(&tx, &f.subject, f.org, policy).await,
         "INSUFFICIENT_ROLE",
     );
-    let members = access::members(&tx, &f.owner, f.org).await.unwrap();
+    let members = access::members(&tx, &f.owner, f.org, &Default::default(), 50)
+        .await
+        .unwrap();
     assert_eq!(members.len(), 2);
 
     assert!(
@@ -236,7 +238,9 @@ async fn grants_preserve_personal_rules_apply_any_and_all_and_age_only_dynamic_s
     assert_eq!(initial.policy_version, unchanged.policy_version);
 
     let tx = db.transaction().await.unwrap();
-    let rules = access::rules(&tx, &f.owner, f.org).await.unwrap();
+    let rules = access::rules(&tx, &f.owner, f.org, &Default::default(), 50)
+        .await
+        .unwrap();
 
     assert!(
         rules
@@ -245,7 +249,7 @@ async fn grants_preserve_personal_rules_apply_any_and_all_and_age_only_dynamic_s
     );
 
     refused(
-        access::rules(&tx, &f.subject, f.org).await,
+        access::rules(&tx, &f.subject, f.org, &Default::default(), 50).await,
         "INSUFFICIENT_ROLE",
     );
     tx.commit().await.unwrap();

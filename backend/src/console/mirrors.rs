@@ -26,7 +26,7 @@ async fn list(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
-) -> Reply {
+) -> Reply<mirrors::Mirrors> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, &s, project, Role::Viewer).await?;

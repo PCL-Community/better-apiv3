@@ -1,4 +1,7 @@
-use super::{App, Reply};
+use super::{
+    App, Reply,
+    overview::{OrganizationSummary, ProjectCard, ProjectOverview, ProjectStatistics},
+};
 use crate::{
     access::{self, Manager, MemberState, Role, Target},
     http::ApiError,
@@ -7,11 +10,12 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::get,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio_postgres::types::Json as DbJson;
 use uuid::Uuid;
 use webauthn_rs::prelude::PublicKeyCredential;
 
@@ -26,62 +30,125 @@ pub(super) fn routes() -> Router<App> {
         .route("/control/projects/{id}", get(project))
 }
 
+const PAGE_SIZE: usize = 50;
+
+fn page_end<T>(items: &mut Vec<T>, offset: u32) -> Option<u32> {
+    if items.len() <= PAGE_SIZE {
+        return None;
+    }
+    items.truncate(PAGE_SIZE);
+    offset.checked_add(PAGE_SIZE as u32)
+}
+
+async fn project_cards(
+    tx: &tokio_postgres::Transaction<'_>,
+    org: Uuid,
+    search: &str,
+    offset: u32,
+    limit: i64,
+) -> Result<Vec<ProjectCard>, ApiError> {
+    let rows = tx
+        .query(
+            "SELECT id, slug, name, default_locale, cardinality(locales), updated_at
+         FROM projects
+         WHERE organization_id = $1 AND (
+             $2 = '' OR strpos(lower(name), lower($2)) > 0 OR strpos(lower(slug), lower($2)) > 0
+         )
+         ORDER BY name, id LIMIT $3 OFFSET $4",
+            &[&org, &search, &limit, &i64::from(offset)],
+        )
+        .await?;
+
+    rows.iter()
+        .map(|row| {
+            Ok(ProjectCard {
+                id: row.try_get(0)?,
+                slug: row.try_get(1)?,
+                name: row.try_get(2)?,
+                default_locale: row.try_get(3)?,
+                locale_count: row.try_get(4)?,
+                updated_at: row.try_get(5)?,
+            })
+        })
+        .collect()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(super) struct ProjectFilter {
+    q: String,
+    offset: u32,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub(super) struct ProjectList {
+    items: Vec<ProjectCard>,
+    next_offset: Option<u32>,
+}
+
+pub(super) async fn list(
+    State(c): State<App>,
+    Extension(s): Extension<Session>,
+    Path(id): Path<Uuid>,
+    Query(filter): Query<ProjectFilter>,
+) -> Reply<ProjectList> {
+    let mut db = c.db.get().await?;
+    let tx = db.transaction().await?;
+    access::require(&tx, &s, id, Role::Viewer).await?;
+    let mut items = project_cards(
+        &tx,
+        id,
+        filter.q.trim(),
+        filter.offset,
+        PAGE_SIZE as i64 + 1,
+    )
+    .await?;
+    let next_offset = page_end(&mut items, filter.offset);
+    tx.commit().await?;
+    Ok(Json(ProjectList { items, next_offset }))
+}
+
 async fn organization(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(id): Path<Uuid>,
-) -> Reply {
+) -> Reply<OrganizationSummary> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let access = access::require(&tx, &s, id, Role::Viewer).await?;
 
-    let row = tx
-        .query_one("SELECT name, slug FROM organizations WHERE id = $1", &[&id])
-        .await?;
+    let row = tx.query_one(
+        "SELECT name, slug,
+            (SELECT count(*) FROM projects WHERE organization_id=$1),
+            (SELECT count(*) FROM organization_access a
+             WHERE a.organization_id=$1 AND (a.effective IS NOT NULL OR a.disabled)),
+            CASE WHEN $2 THEN (SELECT count(*) FROM access_rules WHERE organization_id=$1 AND enabled)
+                 ELSE 0 END
+         FROM organizations WHERE id=$1",
+        &[&id, &(access.role == Role::Owner)],
+    ).await?;
 
-    let projects = tx
-        .query(
-            "SELECT jsonb_build_object(
-                 'id', id,
-                 'organizationId', organization_id,
-                 'name', name,
-                 'slug', slug,
-                 'visibility', visibility,
-                 'defaultLocale', default_locale,
-                 'supportedLocales', locales,
-                 'features', features,
-                 'createdAt', created_at,
-                 'updatedAt', updated_at
-             )
-             FROM projects
-             WHERE organization_id = $1
-             ORDER BY name, id",
-            &[&id],
-        )
-        .await?;
-
-    let projects = projects
-        .iter()
-        .map(|p| p.get::<_, Value>(0))
-        .collect::<Vec<_>>();
-
+    let projects = project_cards(&tx, id, "", 0, 5).await?;
     tx.commit().await?;
 
-    Ok(Json(json!({
-        "id": id,
-        "name": row.try_get::<_, &str>(0)?,
-        "slug": row.try_get::<_, &str>(1)?,
-        "role": access.role,
-        "policy_version": access.policy_version,
-        "projects": projects,
-    })))
+    Ok(Json(OrganizationSummary {
+        id,
+        name: row.try_get(0)?,
+        slug: row.try_get(1)?,
+        role: access.role,
+        policy_version: access.policy_version,
+        project_count: row.try_get(2)?,
+        member_count: row.try_get(3)?,
+        rule_count: row.try_get(4)?,
+        projects,
+    }))
 }
 
 async fn project(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(id): Path<Uuid>,
-) -> Reply {
+) -> Reply<ProjectOverview> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let missing = || ApiError::new(404, "PROJECT_NOT_FOUND", "项目不存在");
@@ -99,12 +166,16 @@ async fn project(
         )
         .await?
         .ok_or_else(missing)?;
-    let mut data: Value = row.try_get(0)?;
-    data["role"] = json!(a.role);
+    let statistics = row.try_get::<_, DbJson<ProjectStatistics>>(0)?.0;
+    let (_, lobby) = crate::content::lobby::health(&*tx, id).await?;
 
     tx.commit().await?;
 
-    Ok(Json(data))
+    Ok(Json(ProjectOverview {
+        statistics,
+        role: a.role,
+        lobby,
+    }))
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -112,30 +183,48 @@ pub(super) struct Memberships {
     members: Vec<access::Member>,
     rules: Option<Vec<access::Rule>>,
     policy_version: i64,
+    next_offset: Option<u32>,
 }
 
 async fn members(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(id): Path<Uuid>,
+    Query(filter): Query<access::DirectoryFilter>,
 ) -> Reply<Memberships> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let role = access::require(&tx, &s, id, Role::Viewer).await?;
 
-    let members = access::members(&tx, &s, id).await?;
-    let rules = if role.role == Role::Owner {
-        Some(access::rules(&tx, &s, id).await?)
-    } else {
-        None
-    };
-
+    let mut members = Vec::new();
+    let mut rules = None;
+    let limit = PAGE_SIZE as i64 + 1;
+    let next_offset =
+        match filter.list {
+            access::Directory::Members => {
+                members = access::members(&tx, &s, id, &filter, limit).await?;
+                page_end(&mut members, filter.offset)
+            }
+            access::Directory::Rules if role.role == Role::Owner => {
+                if filter.kind.as_deref().is_some_and(|kind| {
+                    !matches!(kind, "github_user" | "github_team" | "github_org")
+                }) {
+                    return Err(ApiError::invalid("kind"));
+                }
+                let mut items = access::rules(&tx, &s, id, &filter, limit).await?;
+                let next = page_end(&mut items, filter.offset);
+                rules = Some(items);
+                next
+            }
+            access::Directory::Rules => None,
+        };
     tx.commit().await?;
 
     Ok(Json(Memberships {
         members,
         rules,
         policy_version: role.policy_version,
+        next_offset,
     }))
 }
 
@@ -298,7 +387,7 @@ async fn audit(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(id): Path<Uuid>,
-    axum::extract::Query(query): axum::extract::Query<access::AuditQuery>,
+    Query(query): Query<access::AuditQuery>,
 ) -> Reply<access::AuditPage> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;

@@ -1,4 +1,10 @@
-use super::{App, Reply, actions::Action, content::require};
+use super::{
+    App, Reply,
+    actions::Action,
+    content::require,
+    distribution_lists::{Format, feeds, memberships, packages, pointers, publications, status},
+    listing::{Page, Window},
+};
 use crate::{
     access::Role,
     identity::Session,
@@ -12,14 +18,17 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::header,
     response::{IntoResponse, Response},
     routing::get,
 };
+use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio_postgres::Transaction;
+use tokio_postgres::types::Json as DbJson;
 use uuid::Uuid;
 
 pub(super) fn routes() -> Router<App> {
@@ -27,6 +36,15 @@ pub(super) fn routes() -> Router<App> {
         .route(
             "/control/projects/{id}/distribution",
             get(get_all).post(change),
+        )
+        .route("/control/projects/{id}/distribution/keys", get(keys))
+        .route(
+            "/control/projects/{id}/distribution/key-history",
+            get(key_history),
+        )
+        .route(
+            "/control/projects/{id}/distribution/delivery",
+            get(repository_delivery),
         )
         .route("/control/projects/{id}/signer-scope/{channel}", get(export))
         .route(
@@ -46,6 +64,10 @@ pub(super) fn routes() -> Router<App> {
             get(memberships),
         )
         .route("/control/projects/{id}/distribution/sparkle", get(feeds))
+        .route(
+            "/control/projects/{id}/distribution/sparkle-status",
+            get(status),
+        )
         .route(
             "/control/projects/{id}/distribution/sparkle/{digest}",
             get(xml),
@@ -126,122 +148,259 @@ async fn export(
     Ok(Json(scope))
 }
 
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Distribution {
+    id: Uuid,
+    org_id: Uuid,
+    org: String,
+    project: String,
+    language: String,
+    name: String,
+    base: Option<String>,
+    revision: i64,
+    settings: Settings,
+    created_at: Option<DateTime<Utc>>,
+    updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Keyring {
+    format: Format,
+    key_sha256: String,
+    fingerprints: Vec<String>,
+    package_fingerprints: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DistributionKeys {
+    revision: i64,
+    keys: Vec<delivery::Public>,
+    keyrings: Vec<Keyring>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct SigningKey {
+    id: String,
+    key_id: String,
+    #[schemars(extend("enum"=["ed25519","ml-dsa-87","rsa-4096","openpgp-rsa4096","openpgp-pqc-mldsa87"]))]
+    scheme: String,
+    #[schemars(extend("enum"=["sparkle_feed","sparkle_archive","apt_repo","rpm_repo","rpm_package"]))]
+    usage: String,
+    #[schemars(extend("enum"=["active","retired","revoked"]))]
+    state: String,
+    fingerprint: String,
+    created_at: DateTime<Utc>,
+    revoked_at: Option<DateTime<Utc>>,
+    dependent_packages: Vec<String>,
+}
+
 async fn get_all(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
-) -> Reply {
+) -> Reply<Distribution> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, &s, project, Role::Viewer).await?;
+    let row=tx.query_one(
+        "SELECT p.organization_id,o.slug,p.slug,p.default_locale,p.name,d.revision,d.settings,d.created_at,d.updated_at
+         FROM projects p JOIN organizations o ON p.organization_id=o.id
+         LEFT JOIN distribution_settings d ON d.project_id=p.id WHERE p.id=$1",
+        &[&project]
+    ).await?;
+    let data = Distribution {
+        id: project,
+        org_id: row.try_get(0)?,
+        org: row.try_get(1)?,
+        project: row.try_get(2)?,
+        language: row.try_get(3)?,
+        name: row.try_get(4)?,
+        base: c.config.release.as_ref().map(|r| r.public_base_url.clone()),
+        revision: row.try_get::<_, Option<i64>>(5)?.unwrap_or_default(),
+        settings: row
+            .try_get::<_, Option<DbJson<Settings>>>(6)?
+            .map(|s| s.0)
+            .unwrap_or_default(),
+        created_at: row.try_get(7)?,
+        updated_at: row.try_get(8)?,
+    };
+    tx.commit().await?;
+    Ok(Json(data))
+}
 
+async fn keys(
+    State(c): State<App>,
+    Extension(s): Extension<Session>,
+    Path(project): Path<Uuid>,
+) -> Reply<DistributionKeys> {
+    let mut db = c.db.get().await?;
+    let tx = db.transaction().await?;
+    require(&tx, &s, project, Role::Viewer).await?;
     let (revision, delivery) = delivery::load(&*tx, project).await?;
-
-    let mut info: Value = tx
-        .query_one(include_str!("distribution.sql"), &[&project])
-        .await?
-        .get(0);
-
     tx.commit().await?;
 
-    let keyrings: Vec<_> = ["apt", "rpm"]
+    let keyrings = [("apt", Format::Apt), ("rpm", Format::Rpm)]
         .into_iter()
-        .filter_map(|format| {
-            let key = delivery.key(format).ok()?;
-            let (_, bytes) = delivery.keyring(format).ok()?;
-
-            let packages = if format == "rpm" {
-                vec![delivery.key("rpm-package").ok()?.fingerprint().ok()?]
+        .filter_map(|(name, format)| {
+            let key = delivery.key(name).ok()?;
+            let (_, bytes) = delivery.keyring(name).ok()?;
+            let package_fingerprints = if name == "rpm" {
+                vec![
+                    delivery
+                        .key("rpm-package")
+                        .ok()?
+                        .fingerprint()
+                        .ok()?
+                        .to_owned(),
+                ]
             } else {
                 vec![]
             };
-
-            Some(json!({
-                "format": format,
-                "keySha256": release::sha(bytes),
-                "fingerprints": [key.fingerprint().ok()?],
-                "packageFingerprints": packages
-            }))
+            Some(Keyring {
+                format,
+                key_sha256: release::sha(bytes),
+                fingerprints: vec![key.fingerprint().ok()?.to_owned()],
+                package_fingerprints,
+            })
         })
         .collect();
 
-    info["revision"] = json!(revision);
-    info["settings"] = json!(delivery.settings);
-    info["keys"] = json!(delivery.keys);
-    info["base"] = json!(c.config.release.as_ref().map(|r| &r.public_base_url));
-    info["keyrings"] = json!(keyrings);
-
-    Ok(Json(info))
+    Ok(Json(DistributionKeys {
+        revision,
+        keys: delivery.keys,
+        keyrings,
+    }))
 }
 
-async fn records(
-    c: App,
-    s: Session,
-    project: Uuid,
-    channel: Option<Uuid>,
-    statement: &str,
-) -> Reply {
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Availability {
+    Profile,
+    Channel,
+    Ready,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct RepositoryDelivery {
+    id: Uuid,
+    apt: Availability,
+    rpm: Availability,
+}
+
+async fn repository_delivery(
+    State(c): State<App>,
+    Extension(s): Extension<Session>,
+    Path(project): Path<Uuid>,
+) -> Reply<Vec<RepositoryDelivery>> {
+    let mut db = c.db.get().await?;
+    let tx = db.transaction().await?;
+    require(&tx, &s, project, Role::Maintainer).await?;
+
+    let rows = tx
+        .query(
+            "SELECT c.id,
+            CASE WHEN COALESCE(src.profile #> '{descriptor,channels}', '{}') = '{}'
+                 OR (src.profile #> '{descriptor,channels}') ? c.slug
+            THEN src.profile #> '{descriptor,platforms,linux,packages}' END,
+            CASE WHEN policy.enabled THEN policy.settings -> 'repositories' END
+         FROM channels c
+         LEFT JOIN release_sources src ON src.project_id = c.project_id
+         LEFT JOIN channel_policies policy ON policy.channel_id = c.id
+         WHERE c.project_id = $1 ORDER BY c.created_at, c.id",
+            &[&project],
+        )
+        .await?;
+
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        let packages = row
+            .try_get::<_, Option<DbJson<Vec<String>>>>(1)?
+            .map(|item| item.0)
+            .unwrap_or_default();
+        let destinations = row
+            .try_get::<_, Option<DbJson<Vec<String>>>>(2)?
+            .map(|item| item.0)
+            .unwrap_or_default();
+        let status = |package: &str, format: &str| {
+            if !packages.iter().any(|item| item == package) {
+                Availability::Profile
+            } else if destinations.iter().any(|item| item == format) {
+                Availability::Ready
+            } else {
+                Availability::Channel
+            }
+        };
+        result.push(RepositoryDelivery {
+            id: row.try_get(0)?,
+            apt: status("deb", "apt"),
+            rpm: status("rpm", "rpm"),
+        });
+    }
+    tx.commit().await?;
+    Ok(Json(result))
+}
+
+#[derive(Deserialize)]
+struct KeyQuery {
+    usage: Option<String>,
+    cursor: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct KeyHistory {
+    revision: i64,
+    #[serde(flatten)]
+    page: Page<SigningKey>,
+}
+
+async fn key_history(
+    State(c): State<App>,
+    Extension(s): Extension<Session>,
+    Path(project): Path<Uuid>,
+    Query(filter): Query<KeyQuery>,
+) -> Reply<KeyHistory> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, &s, project, Role::Viewer).await?;
 
-    let rows = tx.query(statement, &[&project, &channel]).await?;
-    tx.commit().await?;
-
-    let items: Vec<Value> = rows.iter().map(|row| row.get(0)).collect();
-    Ok(Json(json!({"items": items})))
-}
-
-async fn packages(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path(id): Path<Uuid>,
-) -> Reply {
-    records(c, s, id, None, include_str!("packages.sql")).await
-}
-
-async fn memberships(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path((id, channel)): Path<(Uuid, Uuid)>,
-) -> Reply {
-    records(c, s, id, Some(channel), include_str!("packages.sql")).await
-}
-
-async fn publications(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path(id): Path<Uuid>,
-) -> Reply {
-    records(c, s, id, None, include_str!("repositories.sql")).await
-}
-
-async fn pointers(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path((id, channel)): Path<(Uuid, Uuid)>,
-) -> Reply {
-    records(c, s, id, Some(channel), include_str!("repositories.sql")).await
-}
-
-async fn feeds(
-    State(c): State<App>,
-    Extension(s): Extension<Session>,
-    Path(id): Path<Uuid>,
-) -> Reply {
-    let mut db = c.db.get().await?;
-    let tx = db.transaction().await?;
-    require(&tx, &s, id, Role::Viewer).await?;
-
-    let items: Vec<Value> = tx
-        .query(include_str!("sparkle.sql"), &[&id])
+    let usage = match filter.usage.as_deref() {
+        None => None,
+        Some("sparkle_feed") => Some("sparkle"),
+        Some("sparkle_archive") => Some("archive"),
+        Some("apt_repo") => Some("apt"),
+        Some("rpm_repo") => Some("rpm"),
+        Some("rpm_package") => Some("rpm-package"),
+        _ => return Err(crate::http::ApiError::invalid("usage")),
+    };
+    let window = Window::<String>::new(filter.cursor.as_deref(), ("keys", project, usage), 50)?;
+    let revision = tx
+        .query_one(
+            "SELECT COALESCE((SELECT revision FROM distribution_settings WHERE project_id=$1),0)",
+            &[&project],
+        )
         .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-
+        .try_get(0)?;
+    let rows = tx
+        .query(
+            include_str!("distribution.sql"),
+            &[
+                &project,
+                &usage,
+                &window.time,
+                &window.id,
+                &window.before,
+                &window.take(),
+            ],
+        )
+        .await?;
+    let page = window.collect(rows)?;
     tx.commit().await?;
-    Ok(Json(json!({"items": items})))
+
+    Ok(Json(KeyHistory { revision, page }))
 }
 
 async fn xml(

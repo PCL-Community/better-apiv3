@@ -1,4 +1,7 @@
-use super::{App, Reply};
+use super::{
+    App, Reply,
+    listing::{Page, Window},
+};
 use crate::{
     access::{self, Role},
     content::editor::{self, Editor, Schedule, ServiceSettings, Translation},
@@ -11,9 +14,11 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio_postgres::Transaction;
+use tokio_postgres::types::Json as DbJson;
 use uuid::Uuid;
 
 pub(super) fn routes() -> Router<App> {
@@ -60,99 +65,133 @@ pub(super) async fn require(
 }
 
 #[derive(Deserialize)]
-struct Page {
-    cursor: Option<Uuid>,
+struct Filter {
+    cursor: Option<String>,
     state: Option<String>,
     search: Option<String>,
+    scope: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct AnnouncementRow {
+    id: Uuid,
+    #[schemars(extend("enum" = ["draft","published","archived"]))]
+    state: String,
+    revision: i64,
+    pinned: bool,
+    published_at: Option<DateTime<Utc>>,
+    updated_at: DateTime<Utc>,
+    title: Option<String>,
+    translated: i64,
+    coverage: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Announcements {
+    #[serde(flatten)]
+    page: Page<AnnouncementRow>,
+    has_any: bool,
 }
 
 async fn items(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
-    Query(page): Query<Page>,
-) -> Reply {
-    let mut db = c.db.get().await?;
-    let tx = db.transaction().await?;
-    require(&tx, &s, project, Role::Viewer).await?;
-
-    if page
+    Query(filter): Query<Filter>,
+) -> Reply<Announcements> {
+    if filter
         .state
         .as_deref()
         .is_some_and(|state| !matches!(state, "draft" | "published" | "archived"))
     {
         return Err(ApiError::invalid("state"));
     }
-
-    let search = page.search.as_deref().unwrap_or_default().trim();
-
-    if search.len() > 1024 {
+    let titles = match filter.scope.as_deref() {
+        None | Some("full") => false,
+        Some("titles") => true,
+        _ => return Err(ApiError::invalid("scope")),
+    };
+    let search = filter.search.as_deref().unwrap_or_default().trim();
+    if search.len() > 1024 || search.contains('\0') {
         return Err(ApiError::invalid("search"));
     }
 
+    let window = Window::<Uuid>::new(
+        filter.cursor.as_deref(),
+        ("announcements", project, &filter.state, titles, search),
+        50,
+    )?;
+    let mut db = c.db.get().await?;
+    let tx = db.transaction().await?;
+    require(&tx, &s, project, Role::Viewer).await?;
     let rows = tx
         .query(
-            "SELECT a.id, a.state, a.revision, a.pinned, a.published_at, t.title, a.updated_at,
-                    (
-                        SELECT count(*) FROM announcement_translations b
-                        WHERE b.announcement_id = a.id AND b.locale = ANY(p.locales)
-                          AND b.reviewed_at IS NOT NULL
-                          AND b.source_revision = a.source_revision
-                    ),
-                    coalesce((
-                        SELECT jsonb_agg(
-                            jsonb_build_object('locale', b.locale, 'title', b.title)
-                            ORDER BY b.locale
-                        )
-                        FROM announcement_translations b
-                        WHERE b.announcement_id = a.id AND b.locale = ANY(p.locales)
-                    ), '[]')
-             FROM announcements a
-             JOIN projects p ON p.id = a.project_id
-             LEFT JOIN announcement_translations t ON t.announcement_id = a.id
-                 AND t.locale = p.default_locale
-             WHERE a.project_id = $1
-               AND ($2::uuid IS NULL OR (a.updated_at, a.id) < (
-                   SELECT updated_at, id FROM announcements
-                   WHERE project_id = $1 AND id = $2
-               ))
-               AND ($3::text IS NULL OR a.state = $3)
-               AND ($4 = '' OR EXISTS (
-                   SELECT 1 FROM announcement_translations b
-                   WHERE b.announcement_id = a.id
-                     AND (
-                         strpos(lower(b.title), lower($4)) > 0
-                         OR strpos(lower(b.body_markdown), lower($4)) > 0
-                     )
-               ))
-             ORDER BY a.updated_at DESC, a.id DESC
-             LIMIT 51",
-            &[&project, &page.cursor, &page.state, &search],
+            include_str!("announcements.sql"),
+            &[
+                &project,
+                &filter.state,
+                &search,
+                &titles,
+                &window.time,
+                &window.id,
+                &window.before,
+                &window.take(),
+            ],
         )
         .await?;
-
-    let items = rows
-        .iter()
-        .take(50)
-        .map(|r| {
-            json!({
-                "id": r.get::<_, Uuid>(0),
-                "state": r.get::<_, &str>(1),
-                "revision": r.get::<_, i64>(2),
-                "pinned": r.get::<_, bool>(3),
-                "published_at": r.get::<_, Option<DateTime<Utc>>>(4),
-                "title": r.get::<_, Option<&str>>(5),
-                "updated_at": r.get::<_, DateTime<Utc>>(6),
-                "translated": r.get::<_, i64>(7),
-                "translations": r.get::<_, Value>(8),
-            })
-        })
-        .collect::<Vec<_>>();
-    let next = (rows.len() > 50).then(|| rows[49].get::<_, Uuid>(0));
-
+    let page = window.collect(rows)?;
+    let has_any = !page.items.is_empty()
+        || tx
+            .query_opt(
+                "SELECT 1 FROM announcements WHERE project_id=$1 LIMIT 1",
+                &[&project],
+            )
+            .await?
+            .is_some();
     tx.commit().await?;
 
-    Ok(Json(json!({"items": items, "next_cursor": next})))
+    Ok(Json(Announcements { page, has_any }))
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct VersionInfo {
+    id: Uuid,
+    version: String,
+    version_code: i32,
+    published_at: DateTime<Utc>,
+    github_published_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct VersionRow {
+    #[serde(flatten)]
+    version: VersionInfo,
+    channels: Vec<Uuid>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct VersionPage {
+    items: Vec<VersionRow>,
+    next_cursor: Option<Uuid>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct IndexInfo {
+    digest: String,
+    channel: Uuid,
+    action: Option<String>,
+    published_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub(super) struct VersionDetail {
+    #[serde(flatten)]
+    version: VersionInfo,
+    plan: Option<Uuid>,
+    notes: std::collections::BTreeMap<String, String>,
+    indexes: Vec<IndexInfo>,
 }
 
 #[derive(Deserialize)]
@@ -167,7 +206,7 @@ async fn versions(
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
     Query(filter): Query<Versions>,
-) -> Reply {
+) -> Reply<VersionPage> {
     let search = filter.search.as_deref().unwrap_or_default().trim();
 
     if search.len() > 256 {
@@ -214,20 +253,23 @@ async fn versions(
     let items = rows
         .iter()
         .take(50)
-        .map(|r| r.get::<_, Value>(1))
-        .collect::<Vec<_>>();
+        .map(|r| r.try_get::<_, DbJson<VersionRow>>(1).map(|row| row.0))
+        .collect::<Result<Vec<_>, _>>()?;
     let next = (rows.len() > 50).then(|| rows[49].get::<_, Uuid>(0));
 
     tx.commit().await?;
 
-    Ok(Json(json!({"items": items, "next_cursor": next})))
+    Ok(Json(VersionPage {
+        items,
+        next_cursor: next,
+    }))
 }
 
 async fn version(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path((project, id)): Path<(Uuid, Uuid)>,
-) -> Reply {
+) -> Reply<VersionDetail> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, &s, project, Role::Viewer).await?;
@@ -275,7 +317,7 @@ async fn version(
 
     tx.commit().await?;
 
-    Ok(Json(row.try_get(0)?))
+    Ok(Json(row.try_get::<_, DbJson<VersionDetail>>(0)?.0))
 }
 
 async fn detail(
@@ -403,6 +445,32 @@ pub(super) enum Change {
     },
 }
 
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+pub(super) enum ContentChange {
+    Announcement {
+        #[serde(flatten)]
+        version: editor::Revision,
+        item: Box<editor::Announcement>,
+    },
+    Created {
+        id: Uuid,
+    },
+    Issued {
+        id: Uuid,
+        token: String,
+    },
+    Done {},
+}
+
+async fn saved(
+    editor: &Editor<'_, '_>,
+    version: editor::Revision,
+) -> Result<ContentChange, ApiError> {
+    let item = Box::new(editor.announcement(version.id).await?);
+    Ok(ContentChange::Announcement { version, item })
+}
+
 impl Change {
     fn role(&self) -> Role {
         match self {
@@ -414,7 +482,10 @@ impl Change {
         }
     }
 
-    async fn apply(self, editor: &Editor<'_, '_>) -> Result<(&'static str, Uuid, Value), ApiError> {
+    async fn apply(
+        self,
+        editor: &Editor<'_, '_>,
+    ) -> Result<(&'static str, Uuid, ContentChange), ApiError> {
         use Change::*;
 
         Ok(match self {
@@ -430,7 +501,11 @@ impl Change {
                         .await?;
                 }
 
-                ("announcement.created", draft.id, json!(draft))
+                (
+                    "announcement.created",
+                    draft.id,
+                    saved(editor, draft).await?,
+                )
             }
             SaveAnnouncement {
                 id,
@@ -441,7 +516,7 @@ impl Change {
                 let version = editor
                     .save_announcement(id, revision, settings.as_ref(), translation)
                     .await?;
-                ("announcement.updated", id, json!(version))
+                ("announcement.updated", id, saved(editor, version).await?)
             }
             CopyDefault {
                 id,
@@ -450,7 +525,7 @@ impl Change {
             } => (
                 "announcement.translation_copied",
                 id,
-                json!(editor.copy_default(id, revision, &locale).await?),
+                saved(editor, editor.copy_default(id, revision, &locale).await?).await?,
             ),
             RemoveTranslation {
                 id,
@@ -459,29 +534,33 @@ impl Change {
             } => (
                 "announcement.translation_deleted",
                 id,
-                json!(editor.remove_translation(id, revision, &locale).await?),
+                saved(
+                    editor,
+                    editor.remove_translation(id, revision, &locale).await?,
+                )
+                .await?,
             ),
             Publish { id, revision } => (
                 "announcement.published",
                 id,
-                json!(editor.publish(id, revision).await?),
+                saved(editor, editor.publish(id, revision).await?).await?,
             ),
             Archive { id, revision } => (
                 "announcement.archived",
                 id,
-                json!(editor.archive(id, revision).await?),
+                saved(editor, editor.archive(id, revision).await?).await?,
             ),
             DeleteDraft { id, revision } => {
                 editor.delete_draft(id, revision).await?;
-                ("announcement.deleted", id, json!({}))
+                ("announcement.deleted", id, ContentChange::Done {})
             }
             CreateService { slug, settings } => {
                 let id = editor.create_service(&slug, &settings).await?;
-                ("lobby.service_created", id, json!({"id": id}))
+                ("lobby.service_created", id, ContentChange::Created { id })
             }
             UpdateService { id, settings } => {
                 editor.update_service(id, &settings).await?;
-                ("lobby.service_updated", id, json!({}))
+                ("lobby.service_updated", id, ContentChange::Done {})
             }
             SetService {
                 id,
@@ -510,11 +589,11 @@ impl Change {
 
                 editor.update_service(id, &settings).await?;
 
-                ("lobby.service_updated", id, json!({}))
+                ("lobby.service_updated", id, ContentChange::Done {})
             }
             DeleteService { id } => {
                 editor.delete_service(id).await?;
-                ("lobby.service_deleted", id, json!({}))
+                ("lobby.service_deleted", id, ContentChange::Done {})
             }
             IssueCredential {
                 service,
@@ -525,7 +604,10 @@ impl Change {
                 (
                     "lobby.credential_issued",
                     created.id,
-                    json!({"id": created.id, "token": created.token}),
+                    ContentChange::Issued {
+                        id: created.id,
+                        token: created.token,
+                    },
                 )
             }
             RevokeCredential {
@@ -533,7 +615,11 @@ impl Change {
                 credential,
             } => {
                 editor.revoke_credential(service, credential).await?;
-                ("lobby.credential_revoked", credential, json!({}))
+                (
+                    "lobby.credential_revoked",
+                    credential,
+                    ContentChange::Done {},
+                )
             }
         })
     }
@@ -544,7 +630,7 @@ async fn change(
     Extension(s): Extension<Session>,
     Path(project): Path<Uuid>,
     Json(data): Json<Change>,
-) -> Reply {
+) -> Reply<ContentChange> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let org = require(&tx, &s, project, data.role()).await?;
@@ -582,11 +668,7 @@ async fn change(
         _ => {}
     }
 
-    let (action, target, mut body) = data.apply(&editor).await?;
-
-    if action.starts_with("announcement.") && action != "announcement.deleted" {
-        body["item"] = json!(editor.announcement(target).await?);
-    }
+    let (action, target, body) = data.apply(&editor).await?;
 
     for (action, metadata) in translation
         .map(|t| ("announcement.translation_updated", t))

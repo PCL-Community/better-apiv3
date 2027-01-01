@@ -429,7 +429,54 @@ pub async fn retry(
     Ok(true)
 }
 
-pub async fn snapshot(db: &impl GenericClient, project: Uuid, id: Uuid) -> Result<Value> {
+#[derive(
+    Copy, Clone, PartialEq, Eq, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Queued,
+    Running,
+    Retrying,
+    Failed,
+    Uncertain,
+    Cancelled,
+    Succeeded,
+}
+
+impl JobState {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Queued | Self::Running | Self::Retrying)
+    }
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobSnapshot {
+    id: Uuid,
+    kind: String,
+    pub state: JobState,
+    pub revision: i64,
+    attempt: i32,
+    pub progress: i16,
+    error: Option<String>,
+    bytes: i64,
+    updated_at: chrono::DateTime<chrono::Utc>,
+    pub generation: i64,
+    retry_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub history: Vec<JobAttempt>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobAttempt {
+    generation: i64,
+    started_at: chrono::DateTime<chrono::Utc>,
+    finished_at: Option<chrono::DateTime<chrono::Utc>>,
+    outcome: Option<JobState>,
+    pub error: Option<String>,
+}
+
+pub async fn snapshot(db: &impl GenericClient, project: Uuid, id: Uuid) -> Result<JobSnapshot> {
     Ok(db
         .query_opt(
             r#"
@@ -464,5 +511,6 @@ pub async fn snapshot(db: &impl GenericClient, project: Uuid, id: Uuid) -> Resul
         )
         .await?
         .ok_or_else(|| ApiError::new(404, "JOB_NOT_FOUND", "任务不存在"))?
-        .get(0))
+        .try_get::<_, tokio_postgres::types::Json<JobSnapshot>>(0)?
+        .0)
 }

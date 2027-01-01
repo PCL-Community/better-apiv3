@@ -208,8 +208,53 @@ impl Settings {
     }
 }
 
-pub async fn list(tx: &Transaction<'_>, project: Uuid) -> Result<Value> {
-    let items: Vec<Value> = tx
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum MirrorMode {
+    Sftp,
+    Ftps,
+    Http,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Mirrors {
+    items: Vec<Mirror>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Mirror {
+    id: Uuid,
+    name: String,
+    mode: MirrorMode,
+    endpoint: Option<String>,
+    public_url: String,
+    host_key: Option<String>,
+    group: String,
+    priority: i32,
+    required: bool,
+    enabled: bool,
+    has_credentials: bool,
+    revision: i64,
+    ready: i64,
+    total: i64,
+    tasks: Vec<MirrorTask>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct MirrorTask {
+    id: Uuid,
+    state: jobs::JobState,
+    progress: i16,
+    error: Option<String>,
+    digest: String,
+    updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub(crate) async fn list(tx: &Transaction<'_>, project: Uuid) -> Result<Mirrors> {
+    let items = tx
         .query(
             r#"
                 SELECT jsonb_build_object(
@@ -256,10 +301,13 @@ pub async fn list(tx: &Transaction<'_>, project: Uuid) -> Result<Value> {
         )
         .await?
         .iter()
-        .map(|r| r.get(0))
-        .collect();
+        .map(|r| {
+            r.try_get::<_, tokio_postgres::types::Json<Mirror>>(0)
+                .map(|item| item.0)
+        })
+        .collect::<std::result::Result<_, _>>()?;
 
-    Ok(json!({"items": items}))
+    Ok(Mirrors { items })
 }
 
 pub async fn probe(public: &str) -> Result<u16> {

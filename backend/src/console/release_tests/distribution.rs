@@ -164,7 +164,7 @@ impl Distribution {
             d.tokens.insert(format!("{usage}:{algorithm}"), token);
         }
 
-        let all = lab.get("distribution").await;
+        let all = lab.get("distribution/keys").await;
         assert_eq!(all["keys"].as_array().unwrap().len(), d.tokens.len());
 
         d
@@ -342,7 +342,7 @@ impl Lab {
         self.assert_state(id, "signing").await;
 
         if op == "renew" {
-            first.now = || chrono::Utc::now() + chrono::TimeDelta::hours(36);
+            first.now = || Utc::now() + chrono::TimeDelta::hours(36);
             second.now = first.now;
         }
 

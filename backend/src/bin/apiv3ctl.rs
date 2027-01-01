@@ -61,7 +61,7 @@ async fn main() -> Result<()> {
 
     match args.as_slice() {
         ["check", "web"] => {
-            apiv3::service::web(&config, &url, pool)?;
+            apiv3::service::web(&config, &url, pool, apiv3::console::Frontend::Bundled)?;
             println!("Web configuration valid");
         }
         ["check", "worker"] => {

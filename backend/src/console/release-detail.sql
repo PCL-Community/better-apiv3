@@ -117,7 +117,9 @@ SELECT
                         END
                     END,
                     'publicationId',
-                    t.detail ->> 'id',
+                    CASE
+                        WHEN $3 THEN t.detail ->> 'id'
+                    END,
                     'withdrawn',
                     a.action = 'pause'
                     AND t.state = 'published',

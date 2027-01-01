@@ -1,4 +1,5 @@
 use super::{App, Reply, content::require};
+use crate::jobs::{JobSnapshot, JobState};
 use crate::{access::Role, config::WorkerConfig, http::ApiError, identity::Session, jobs};
 use axum::{
     Extension, Json, Router,
@@ -9,13 +10,13 @@ use axum::{
     },
     routing::{get, post},
 };
-use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     convert::Infallible,
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tokio_postgres::types::Json as DbJson;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -62,16 +63,36 @@ pub(super) fn routes() -> Router<App> {
         .route("/control/projects/{id}/jobs/{job}/{action}", post(change))
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct JobPage {
+    items: Vec<JobSummary>,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct JobSummary {
+    id: Uuid,
+    kind: String,
+    pub state: JobState,
+    pub revision: i64,
+    attempt: i32,
+    pub progress: i16,
+    error: Option<String>,
+    bytes: i64,
+    updated_at: chrono::DateTime<chrono::Utc>,
+}
+
 async fn list(
     State(c): State<App>,
     Extension(session): Extension<Session>,
     Path(project): Path<Uuid>,
-) -> Reply {
+) -> Reply<JobPage> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, &session, project, Role::Viewer).await?;
 
-    let items: Vec<Value> = tx
+    let items = tx
         .query(
             "SELECT jsonb_build_object(
                  'id', id,
@@ -92,15 +113,20 @@ async fn list(
         )
         .await?
         .iter()
-        .map(|r| r.get(0))
-        .collect();
+        .map(|r| r.try_get::<_, DbJson<JobSummary>>(0).map(|item| item.0))
+        .collect::<Result<_, _>>()?;
 
     tx.commit().await?;
 
-    Ok(Json(json!({"items": items})))
+    Ok(Json(JobPage { items }))
 }
 
-async fn read(c: &App, session: &Session, project: Uuid, id: Uuid) -> Result<Value, ApiError> {
+async fn read(
+    c: &App,
+    session: &Session,
+    project: Uuid,
+    id: Uuid,
+) -> Result<JobSnapshot, ApiError> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     require(&tx, session, project, Role::Viewer).await?;
@@ -116,7 +142,7 @@ async fn detail(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path((project, id)): Path<(Uuid, Uuid)>,
-) -> Reply {
+) -> Reply<JobSnapshot> {
     Ok(Json(read(&c, &s, project, id).await?))
 }
 
@@ -129,44 +155,43 @@ async fn events(
     let first = read(&c, &s, project, id).await?;
 
     let stream = async_stream::stream! {
-        let _permit = permit;
-        let mut value = first;
-        let mut revision = 0;
-        let mut refresh = tokio::time::Instant::now();
+           let _permit = permit;
+           let mut value = first;
+           let mut revision = 0;
+           let mut refresh = tokio::time::Instant::now();
 
-        loop {
-            let next = value["revision"].as_i64().unwrap_or_default();
+           loop {
+               let next = value.revision;
 
-            if next > revision {
-                revision = next;
-                yield Ok::<_, Infallible>(
-                    Event::default()
-                        .id(revision.to_string())
-                        .data(value.to_string()),
-                );
-            }
-
-            if !matches!(value["state"].as_str(), Some("queued" | "retrying" | "running")) {
-                break
-            }
-
-            tokio::time::sleep(Duration::from_secs(1)).await;
-
-            if refresh.elapsed() >= Duration::from_secs(30) {
-                if c.refresh(&s).await.is_err() {
-                    break
-                }
-
-                refresh = tokio::time::Instant::now();
-            }
-
-            let Ok(current) = read(&c, &s, project, id).await else {
-                break
-            };
-
-            value = current;
-        }
+               if next > revision {
+                   revision = next;
+                   let Ok(event)=Event::default().id(revision.to_string()).json_data(&value) else {
+    break
     };
+    yield Ok::<_,Infallible>(event);
+               }
+
+               if !value.state.active() {
+                   break
+               }
+
+               tokio::time::sleep(Duration::from_secs(1)).await;
+
+               if refresh.elapsed() >= Duration::from_secs(30) {
+                   if c.refresh(&s).await.is_err() {
+                       break
+                   }
+
+                   refresh = tokio::time::Instant::now();
+               }
+
+               let Ok(current) = read(&c, &s, project, id).await else {
+                   break
+               };
+
+               value = current;
+           }
+       };
 
     Ok((
         [("x-accel-buffering", "no")],
@@ -178,7 +203,7 @@ async fn change(
     State(c): State<App>,
     Extension(s): Extension<Session>,
     Path((project, id, action)): Path<(Uuid, Uuid, String)>,
-) -> Reply {
+) -> Reply<JobSnapshot> {
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let org = require(&tx, &s, project, Role::Maintainer).await?;

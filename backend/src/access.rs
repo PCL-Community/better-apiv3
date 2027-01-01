@@ -1048,10 +1048,31 @@ pub struct Member {
     pub last_verified_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct DirectoryFilter {
+    pub list: Directory,
+    pub q: String,
+    pub offset: u32,
+    pub role: Option<Role>,
+    pub disabled: Option<bool>,
+    pub kind: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Directory {
+    #[default]
+    Members,
+    Rules,
+}
+
 pub async fn members(
     tx: &Transaction<'_>,
     session: &Session,
     organization: Uuid,
+    filter: &DirectoryFilter,
+    limit: i64,
 ) -> Result<Vec<Member>> {
     require(tx, session, organization, Role::Viewer).await?;
     let rows = tx
@@ -1076,8 +1097,21 @@ pub async fn members(
              JOIN identities i ON i.id = a.identity_id
              JOIN memberships m ON a.organization_id = m.organization_id AND i.id = m.identity_id
              WHERE a.organization_id = $1 AND (a.effective IS NOT NULL OR a.disabled)
-             ORDER BY a.effective DESC NULLS LAST, i.login, i.id",
-            &[&organization],
+             AND ($2 = ''
+                 OR strpos(lower(coalesce(nullif(i.display_name,''), i.login)), lower($2))>0
+                 OR strpos(lower(coalesce(nullif(i.email,''), '@'||i.login)), lower($2))>0)
+             AND ($3::text IS NULL OR a.effective::text=$3)
+             AND ($4::boolean IS NULL OR (m.disabled_at IS NOT NULL)=$4)
+             ORDER BY a.effective DESC NULLS LAST, i.login, i.id
+             LIMIT $5 OFFSET $6",
+            &[
+                &organization,
+                &filter.q.trim(),
+                &filter.role.map(Role::as_str),
+                &filter.disabled,
+                &limit,
+                &i64::from(filter.offset),
+            ],
         )
         .await?;
 
@@ -1115,14 +1149,18 @@ pub async fn rules(
     tx: &Transaction<'_>,
     session: &Session,
     organization: Uuid,
+    filter: &DirectoryFilter,
+    limit: i64,
 ) -> Result<Vec<Rule>> {
     require(tx, session, organization, Role::Owner).await?;
     tx.query(
         "SELECT id, organization_id, kind, github_id, org_slug, team_slug, role::text, created_at
          FROM access_rules
          WHERE organization_id = $1 AND enabled
-         ORDER BY created_at, id",
-        &[&organization],
+           AND ($2 = '' OR strpos(lower(coalesce(github_id::text, org_slug||'/'||team_slug, org_slug)), lower($2))>0)
+           AND ($3::text IS NULL OR kind=$3)
+         ORDER BY created_at, id LIMIT $4 OFFSET $5",
+        &[&organization,&filter.q.trim(), &filter.kind, &limit, &i64::from(filter.offset)],
     )
     .await?
     .iter()

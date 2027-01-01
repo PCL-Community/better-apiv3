@@ -1,35 +1,3 @@
-WITH
-    recent AS (
-        SELECT
-            p.*
-        FROM
-            release_plans p
-        WHERE
-            p.project_id = $1
-            AND p.action = 'publish'
-            AND (
-                $2::uuid IS NULL
-                OR p.id = $2
-            )
-            AND (
-                $3::uuid IS NULL
-                OR (p.created_at, p.id) < (
-                    SELECT
-                        created_at,
-                        id
-                    FROM
-                        release_plans
-                    WHERE
-                        project_id = $1
-                        AND id = $3
-                )
-            )
-        ORDER BY
-            p.created_at DESC,
-            p.id DESC
-        LIMIT
-            101
-    )
 SELECT
     JSONB_BUILD_OBJECT(
         'id',
@@ -74,22 +42,22 @@ SELECT
         a.action,
         'error',
         CASE
-            WHEN $4 THEN a.error_code
+            WHEN $3 THEN a.error_code
         END,
         'commit',
         CASE
-            WHEN $4
+            WHEN $3
             OR p.scheduled THEN p.commit_sha
             ELSE ''
         END,
         'repository',
         CASE
-            WHEN $4 THEN p.config #>> '{source,repository}'
+            WHEN $3 THEN p.config #>> '{source,repository}'
             ELSE ''
         END,
         'runId',
         CASE
-            WHEN $4 THEN b.run_id
+            WHEN $3 THEN b.run_id
         END,
         'pastRuns',
         array(
@@ -98,7 +66,7 @@ SELECT
             FROM
                 build_attempts
             WHERE
-                $4
+                $3
                 AND plan_id = p.id
                 AND attempt < p.attempt
                 AND run_id IS NOT NULL
@@ -157,7 +125,7 @@ SELECT
             0
         ),
         'cancellable',
-        $4
+        $3
         AND p.state NOT IN ('cancelled', 'published')
         AND COALESCE(p.failure_stage, p.state) IN ('queued', 'dispatching', 'building', 'mirroring', 'preparing')
         AND NOT EXISTS (
@@ -169,7 +137,7 @@ SELECT
                 AND name IN ('publish', 'sign', 'prepare')
         ),
         'retryable',
-        $4
+        $3
         AND a.state IN ('failed', 'uncertain')
         AND (
             a.action <> 'publish'
@@ -201,7 +169,7 @@ SELECT
                 JOIN jobs j ON f.job_id = j.id
             WHERE
                 f.plan_id = p.id
-                AND $4
+                AND $3
             ORDER BY
                 f.workflow
         ),
@@ -214,12 +182,12 @@ SELECT
                 JOIN jobs j ON f.job_id = j.id
             WHERE
                 f.plan_id = p.id
-                AND $4
+                AND $3
                 AND f.state IN ('queued', 'running', 'dispatching')
         )
     )
 FROM
-    recent p
+    release_plans p
     JOIN channels c ON c.id = p.channel_id
     JOIN release_descriptions d ON d.id = p.release_id
     LEFT JOIN channel_heads h ON h.release_id = p.release_id
@@ -239,6 +207,7 @@ FROM
         LIMIT
             1
     ) a
-ORDER BY
-    p.created_at DESC,
-    p.id DESC
+WHERE
+    p.project_id = $1
+    AND p.id = $2
+    AND p.action = 'publish'

@@ -467,11 +467,128 @@ pub(super) fn exe(data: &[u8]) -> Value {
 
 #[tokio::test]
 #[ignore = "PostgreSQL"]
+async fn release_list_paginates_equal_timestamps_and_uses_latest_operation() {
+    let lab = Lab::new("stable", policy(false)).await;
+    let published = lab.publish("2.15.2").await;
+    let db = lab.worker.db.get().await.unwrap();
+    db.execute("INSERT INTO release_drafts
+        (id,project_id,channel_id,version,translations,creator,created_at)
+        SELECT gen_random_uuid(),p.project_id,p.channel_id,'draft-'||n,'{}',p.approved_by,p.created_at
+        FROM release_plans p CROSS JOIN generate_series(1,4) n WHERE p.id=$1", &[&published.id]).await.unwrap();
+    let all = lab.get("plans").await;
+    let rows = all["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0]["kind"], "draft");
+    assert_eq!(rows[4]["kind"], "plan");
+
+    let first = lab.get("plans?limit=2").await;
+    assert_eq!(first["items"], json!(&rows[..2]));
+    assert!(first["previousCursor"].is_null());
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let page = lab.get(&format!("plans?limit=2&cursor={cursor}")).await;
+    assert_eq!(page["items"], json!(&rows[2..4]));
+    let prev = page["previousCursor"].as_str().unwrap();
+    assert_eq!(
+        lab.get(&format!("plans?limit=2&cursor={prev}")).await["items"],
+        first["items"]
+    );
+
+    db.execute(
+        "DELETE FROM release_drafts WHERE id=$1",
+        &[&serde_json::from_value::<Uuid>(rows[1]["id"].clone()).unwrap()],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO release_drafts(id,project_id,channel_id,version,translations,creator)
+        SELECT gen_random_uuid(),project_id,channel_id,'next','{}',approved_by
+        FROM release_plans WHERE id=$1",
+        &[&published.id],
+    )
+    .await
+    .unwrap();
+    let next = lab.get(&format!("plans?limit=2&cursor={cursor}")).await;
+    assert_eq!(next["items"], page["items"]);
+    request(
+        &lab.app,
+        &format!(
+            "/control/projects/{}/plans?limit=2&scope=plans&cursor={cursor}",
+            lab.project
+        ),
+        &lab.token,
+        None,
+        400,
+    )
+    .await;
+
+    let filtered = lab.get("plans?state=published").await;
+    assert_eq!(filtered["items"], json!([]));
+    assert_eq!(filtered["hasActive"], true);
+    assert_eq!(lab.get("plans?q=unrelated").await["hasActive"], false);
+    assert_eq!(
+        lab.get(&format!("plans?channel={}", Uuid::new_v4())).await["hasActive"],
+        false
+    );
+    let query = format!("plans?scope=plans&limit=4&channel={}", lab.channel);
+    assert_eq!(lab.get(&query).await["items"], json!(&rows[4..]));
+    assert_eq!(
+        lab.get(&format!("{query}&q=15.2")).await["items"],
+        json!(&rows[4..])
+    );
+    assert_eq!(lab.get("plans?q=2.15.%25").await["items"], json!([]));
+    assert_eq!(
+        lab.get("plans?state=processing").await["items"],
+        json!(&rows[4..])
+    );
+    db.execute(
+        "UPDATE release_plans SET state='published' WHERE id=$1",
+        &[&published.id],
+    )
+    .await
+    .unwrap();
+    db.execute("INSERT INTO release_plans
+        (id,project_id,channel_id,release_id,action,state,approval,policy_revision,source_revision,config,commit_sha,scheduled,repository_id)
+        SELECT gen_random_uuid(),project_id,channel_id,release_id,'pause','uncertain',approval,1,1,config,commit_sha,false,repository_id
+        FROM release_plans WHERE id=$1", &[&published.id]).await.unwrap();
+    assert_eq!(
+        lab.get("plans?state=failed").await["items"][0]["operation"],
+        "pause"
+    );
+    assert_eq!(lab.get("plans?state=published").await["items"], json!([]));
+    assert_eq!(lab.get("plans").await["hasActive"], false);
+    let sha = rows[4]["commit"].as_str().unwrap();
+    assert_eq!(
+        lab.get(&format!("plans?q={sha}")).await["items"][0]["id"],
+        json!(published.id)
+    );
+    db.execute("UPDATE memberships SET role='viewer' WHERE identity_id=(SELECT id FROM identities WHERE github_id=71)",&[]).await.unwrap();
+    let visible = lab.get("plans").await;
+    assert_eq!(visible["items"].as_array().unwrap().len(), 1);
+    assert_eq!(visible["items"][0]["commit"], "");
+    assert_eq!(lab.get(&format!("plans?q={sha}")).await["items"], json!([]));
+    request(
+        &lab.app,
+        &format!(
+            "/control/projects/{}/plans?limit=2&cursor={cursor}",
+            lab.project
+        ),
+        &lab.token,
+        None,
+        400,
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "PostgreSQL"]
 async fn release_build_lost_dispatch_receipt_verified_uploads_and_retry() {
     let lab = Lab::new("stable", policy(false)).await;
     let a = lab.publish("2.15.2").await;
     assert_eq!(a.version_code, 525);
-    assert_eq!(lab.get("plans").await["drafts"], json!([]));
+    let list = lab.get("plans").await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(list["items"][0]["kind"], "plan");
+    assert_eq!(list["items"][0]["id"], json!(a.id));
 
     lab.server.lock().unwrap().lose_dispatch = true;
     lab.tick().await;
@@ -678,14 +795,14 @@ async fn release_nightly_same_sha_dedup_and_new_sha() {
         .await
         .unwrap();
     lab.tick().await;
-    assert_eq!(lab.get("plans").await["plans"].as_array().unwrap().len(), 1);
+    assert_eq!(lab.get("plans").await["items"].as_array().unwrap().len(), 1);
 
     lab.server.lock().unwrap().head = "0123456789abffffffffffffffffffffffffffff".into();
     release::plans::due(db, cfg, at + chrono::TimeDelta::days(2))
         .await
         .unwrap();
     lab.tick().await;
-    assert_eq!(lab.get("plans").await["plans"].as_array().unwrap().len(), 2);
+    assert_eq!(lab.get("plans").await["items"].as_array().unwrap().len(), 2);
 }
 
 pub(super) fn matrix() -> Value {
@@ -969,7 +1086,7 @@ pub(crate) fn envelope(
     let message = pae(kind, payload).unwrap();
     let signatures = std::array::from_fn(|i| Signature {
         keyid: public[i].keyid.clone(),
-        sig: STANDARD.encode(crate::dsse::sign(&keys[i], &message)),
+        sig: STANDARD.encode(sign(&keys[i], &message)),
     });
 
     Envelope::seal(kind, payload, signatures, &public).unwrap()
@@ -1076,14 +1193,16 @@ async fn inactive_draft_locales_survive_edits_but_stay_out_of_approvals() {
     let (_, _, draft) = lab.proposed("2.15.2-beta.1").await;
     let path = format!("drafts/{draft}");
     let original = lab.get(&path).await;
-    let settings = lab.get("settings").await;
-    assert_eq!(
-        settings["usage"]["drafts"][0]["locales"],
-        json!(["en-US", "zh-CN"])
-    );
+    for locale in ["zh-CN", "en-US"] {
+        let usage = lab
+            .get(&format!("settings/locale-usage?locale={locale}"))
+            .await;
+        assert_eq!(usage["drafts"][0]["id"], json!(draft));
+        assert_eq!(usage["draftCount"], 1);
+    }
 
     let change = async |locales: Value| {
-        let revision = lab.get("settings").await["revision"].clone();
+        let revision = lab.get("summary").await["revision"].clone();
 
         lab.post(
             "settings",

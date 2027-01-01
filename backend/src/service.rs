@@ -32,7 +32,7 @@ pub fn validate_keys() -> Result<()> {
     Ok(())
 }
 
-pub fn web(config: &Config, url: &str, pool: Pool) -> Result<Web> {
+pub fn web(config: &Config, url: &str, pool: Pool, frontend: console::Frontend) -> Result<Web> {
     if config.console.is_some() {
         validate_keys()?;
     }
@@ -58,8 +58,8 @@ pub fn web(config: &Config, url: &str, pool: Pool) -> Result<Web> {
         public
     };
 
-    let app =
-        console::mount(public, config, url, redis)?.layer(middleware::from_fn(metrics::observe));
+    let app = console::mount(public, config, url, redis, frontend)?
+        .layer(middleware::from_fn(metrics::observe));
 
     Ok(Web {
         app,

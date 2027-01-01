@@ -72,7 +72,12 @@ pub(super) async fn console_with(
         .unwrap();
 
     let db = crate::db::pool(&url, 6, Some(&schema)).unwrap();
-    crate::db::migrate(&db).await.unwrap();
+    {
+        // All test schemas share a PostgreSQL advisory lock. Queue before the statement timeout starts.
+        static MIGRATIONS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = MIGRATIONS.lock().await;
+        crate::db::migrate(&db).await.unwrap();
+    }
 
     let mock = Router::new()
         .route(
@@ -289,7 +294,7 @@ async fn sign_in_authorize_commit_and_sign_out() {
     request(&app, &path, &token, Some(&renewed.to_string()), 200).await;
     request(&app, &path, &token, Some(&change), 409).await;
 
-    let after = body(request(&app, &path, &token, None, 200).await).await;
+    let after = body(request(&app, &format!("{path}?list=rules"), &token, None, 200).await).await;
     assert_eq!(after["rules"].as_array().unwrap().len(), 1);
 
     let sudo = format!("/control/organizations/{org}/sudo");
@@ -427,7 +432,18 @@ async fn browser() {
     drop(conn);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let origin = format!("http://localhost:{}", addr.port());
+    let test = env::var("APIV3_BROWSER_TEST").unwrap_or_else(|_| "security".into());
+    let vite = test == "development" || env::var("APIV3_BROWSER_VITE").as_deref() == Ok("1");
+    let port = if vite {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    } else {
+        addr.port()
+    };
+    let origin = format!("http://localhost:{port}");
     let provider = Github::browser_test(
         format!("http://{addr}").parse().unwrap(),
         origin.parse().unwrap(),
@@ -453,7 +469,6 @@ async fn browser() {
     .unwrap();
 
     let public = crate::router(crate::AppState::new(db.clone(), Config::default(), None).unwrap());
-    let test = env::var("APIV3_BROWSER_TEST").unwrap_or_else(|_| "security".into());
     let mut public_keys = String::new();
 
     if matches!(test.as_str(), "release" | "settings") {
@@ -469,11 +484,16 @@ async fn browser() {
             }),
         });
         state.git = Some(crate::release::fixture::github().await.0);
-        public_keys = super::release_tests::public(&super::release_tests::keys()).to_string();
+        public_keys = release_tests::public(&release_tests::keys()).to_string();
     }
 
+    let frontend = if vite {
+        api(Arc::new(state))
+    } else {
+        routes(Arc::new(state)).unwrap()
+    };
     let server = public
-        .merge(routes(Arc::new(state)).unwrap())
+        .merge(frontend)
         .route(
             "/login/oauth/authorize",
             get(
@@ -525,10 +545,19 @@ async fn browser() {
             | "settings"
             | "access"
             | "versions"
+            | "distribution"
+            | "development"
     ));
 
     let run = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("node")
+        let mut command = std::process::Command::new("node");
+        command.env_remove("APIV3_BROWSER_API");
+
+        if vite {
+            command.env("APIV3_BROWSER_API", format!("http://{addr}"));
+        }
+
+        command
             .arg(format!("console/tests/{test}.ts"))
             .current_dir("..")
             .env_remove("APIV3_CONFIG")
@@ -592,6 +621,14 @@ async fn announcement_role_changes_and_public_visibility() {
     let search = format!("/control/projects/{project}/announcements?search=NOTICE&state=draft");
     let list = body(request(&app, &search, &token, None, 200).await).await;
     assert_eq!(list["items"][0]["translated"], 1);
+    assert_eq!(list["items"][0]["coverage"], 1);
+    let body_match = format!("/control/projects/{project}/announcements?search=Read");
+    let matches = body(request(&app, &body_match, &token, None, 200).await).await;
+    assert_eq!(matches["items"][0]["id"], saved["id"]);
+    let titles = format!("{body_match}&scope=titles");
+    let filtered = body(request(&app, &titles, &token, None, 200).await).await;
+    assert_eq!(filtered["items"], json!([]));
+    assert_eq!(filtered["hasAny"], true);
 
     let article_update = json!({
         "kind": "save_announcement",
@@ -829,7 +866,7 @@ async fn mirror_transfers() {
         let data = jobs::snapshot(&**db.get().await.unwrap(), project, task.id)
             .await
             .unwrap();
-        assert_eq!(data["state"], "succeeded", "{mode}: {data}");
+        assert_eq!(data.state, jobs::JobState::Succeeded, "{mode}: {data:?}");
 
         assert!(
             mirrors::available(&**db.get().await.unwrap(), &object)
@@ -1125,7 +1162,12 @@ async fn mirror_transfers_restart() {
 
     timeout(Duration::from_secs(10), async {
         loop {
-            if jobs::snapshot(&**conn, project, job).await.unwrap()["progress"] == 10 {
+            if jobs::snapshot(&**conn, project, job)
+                .await
+                .unwrap()
+                .progress
+                == 10
+            {
                 break;
             }
             sleep(Duration::from_millis(100)).await;
@@ -1150,9 +1192,9 @@ async fn mirror_transfers_restart() {
         worker.run(async {
             loop {
                 let data = jobs::snapshot(&**conn, project, job).await.unwrap();
-                if data["state"] == "succeeded" {
-                    assert_eq!(data["history"][1]["error"], "LEASE_EXPIRED");
-                    assert_eq!(data["generation"], 2);
+                if data.state == jobs::JobState::Succeeded {
+                    assert_eq!(data.history[1].error.as_deref(), Some("LEASE_EXPIRED"));
+                    assert_eq!(data.generation, 2);
                     break;
                 }
 

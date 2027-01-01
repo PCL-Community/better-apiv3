@@ -25,12 +25,30 @@ fn fields(properties: Value) -> Value {
     json!({"type": "object", "required": names, "properties": properties})
 }
 
+fn registration_options() -> Value {
+    let text = json!({"type": "string"});
+    let credential = fields(json!({
+        "type": {"const": "public-key"},
+        "alg": {"type": "integer"}
+    }));
+    let public_key = fields(json!({
+        "challenge": text,
+        "rp": fields(json!({"name": text})),
+        "user": fields(json!({"name": text, "id": text, "displayName": text})),
+        "pubKeyCredParams": {"type": "array", "items": credential}
+    }));
+
+    fields(json!({"publicKey": public_key}))
+}
+
 fn confirmed(mut record: Value) -> Value {
     record["status"] = json!({"const": "ready"});
 
     let mut challenge = fields(json!({
         "status": {"const": "confirm"},
-        "options": {"type": "object", "required": ["publicKey"], "properties": {"publicKey": {"type": "object"}}}
+        "options": fields(json!({
+            "publicKey": fields(json!({"challenge": {"type": "string"}}))
+        }))
     }));
 
     challenge["properties"]["sudoTimeoutMinutes"] = json!({
@@ -91,20 +109,46 @@ impl Catalog {
     }
 
     fn response(&mut self, name: &str) -> Value {
+        use super::{distribution_lists as lists, listing::Page};
         let uuid = json!({"type": "string", "format": "uuid"});
         let integer = json!({"type": "integer", "format": "int64"});
         let text = json!({"type": "string"});
 
         match name {
+            "plan" => self.output::<super::release_detail::ReleaseDetail>(),
+            "plans" => self.output::<super::release_list::ReleaseList>(),
+            "projectSummary" => self.output::<settings::read::ProjectSummary>(),
+            "projectChannels" => self.output::<Vec<settings::read::ChannelSummary>>(),
+            "projectTargets" => self.output::<settings::read::ProjectTargets>(),
+            "localeUsage" => self.output::<settings::read::LocaleUsage>(),
+            "changeSettings" => self.output::<settings::read::SettingsChanged>(),
             "account" => self.output::<super::Account>(),
+            "organizationProjects" => self.output::<projects::ProjectList>(),
+            "organization" => self.output::<super::overview::OrganizationSummary>(),
+            "project" => self.output::<super::overview::ProjectOverview>(),
             "security" => self.output::<security::Security>(),
             "sudoStatus" | "endSudo" => self.output::<crate::passkeys::sudo::SudoStatus>(),
             "access" => self.output::<projects::Memberships>(),
             "auditLog" => self.output::<crate::access::AuditPage>(),
+            "announcements" => self.output::<content::Announcements>(),
+            "version" => self.output::<content::VersionDetail>(),
+            "versions" => self.output::<content::VersionPage>(),
+            "changeContent" => self.output::<content::ContentChange>(),
             "announcement" => self.output::<crate::content::editor::Announcement>(),
             "lobby" => self.output::<content::Lobby>(),
             "lobbyCredentials" => self.output::<content::Credentials>(),
             "inspectRepository" => self.output::<crate::release::model::Source>(),
+            "releaseSettings" => self.output::<super::release_settings::ReleaseSettings>(),
+            "repositories" => self.output::<crate::release::github::RepositoryList>(),
+            "protectedBranches" => self.output::<crate::release::github::BranchList>(),
+            "register" => confirmed(json!({"options": registration_options()})),
+            "removePasskey" => confirmed(json!({"options": {"type": "null"}})),
+            "consoleApi" => fields(json!({
+                "openapi": text,
+                "info": {"type": "object"},
+                "paths": {"type": "object"},
+                "components": {"type": "object"}
+            })),
             "draft" => self.output::<crate::release::plans::Draft>(),
             "delegation" => self.output::<crate::publication::trust::PolicyFile>(),
             "signerScope" => self.output::<crate::signer::verify::Scope>(),
@@ -121,10 +165,20 @@ impl Catalog {
             "publish" | "changePlan" => fields(json!({"status": {"const": "ready"}, "id": uuid})),
             "editDistribution" => confirmed(json!({"revision": integer})),
             "changeAccess" | "editReleaseSettings" => confirmed(json!({"id": uuid})),
-            "packages" | "publications" | "pointers" | "memberships" | "feeds" | "jobs" => {
-                fields(json!({"items": {"type": "array", "items": {"type": "object"}}}))
-            }
-            _ => json!({"type": "object", "additionalProperties": true}),
+            "distribution" => self.output::<distribution::Distribution>(),
+            "distributionKeyHistory" => self.output::<distribution::KeyHistory>(),
+            "repositoryDelivery" => self.output::<Vec<distribution::RepositoryDelivery>>(),
+            "distributionKeys" => self.output::<distribution::DistributionKeys>(),
+            "packages" => self.output::<lists::Counted<lists::Package>>(),
+            "memberships" => self.output::<lists::Counted<lists::Membership>>(),
+            "pointers" => self.output::<lists::Pointers>(),
+            "publications" => self.output::<Page<lists::Snapshot>>(),
+            "feeds" => self.output::<lists::Appcasts>(),
+            "feedStatus" => self.output::<lists::FeedStatus>(),
+            "mirrors" => self.output::<crate::mirrors::Mirrors>(),
+            "jobs" => self.output::<super::jobs::JobPage>(),
+            "job" | "changeJob" => self.output::<crate::jobs::JobSnapshot>(),
+            _ => unreachable!("missing response schema for {name}"),
         }
     }
 
@@ -166,15 +220,69 @@ impl Catalog {
                 "limit",
                 "cursor",
             ],
-            "announcements" => &["cursor", "state", "search"],
+            "announcements" => &["cursor", "state", "search", "scope"],
             "versions" => &["cursor", "channel", "search"],
-            "plans" => &["after"],
+            "packages" | "memberships" => &["format", "cursor", "q"],
+            "publications" => &["format", "cursor", "state", "channel"],
+            "feeds" => &["cursor", "state", "channel"],
+            "feedStatus" => &["channel"],
+            "distributionKeyHistory" => &["usage", "cursor"],
+            "localeUsage" => &["locale", "offset"],
+            "organizationProjects" => &["q", "offset"],
+            "access" => &["list", "q", "role", "disabled", "kind", "offset"],
+            "plan" => &["progress"],
+            "plans" => &["scope", "channel", "state", "q", "cursor", "limit"],
             _ => &[],
         };
 
         for key in queries {
             let schema = match *key {
+                "usage" => {
+                    json!({"type":"string","enum":["sparkle_feed","sparkle_archive","apt_repo","rpm_repo","rpm_package"]})
+                }
+                "list" => json!({"type":"string","enum":["members","rules"],"default":"members"}),
+                "role" => json!({"type":"string","enum":["viewer","editor","maintainer","owner"]}),
+                "kind" => {
+                    json!({"type":"string","enum":["github_user","github_org","github_team"]})
+                }
+                "progress" | "disabled" => json!({"type":"boolean"}),
                 "cursor" if name == "auditLog" => json!({"type": "integer", "format": "int64"}),
+                "state" if name == "announcements" => {
+                    json!({"type":"string","enum":["draft","published","archived"]})
+                }
+                "scope" if name == "announcements" => {
+                    json!({"type":"string","enum":["full","titles"]})
+                }
+                "format" => json!({"type":"string","enum":["apt","rpm"]}),
+                "state" if name == "publications" => {
+                    json!({"type":"string","enum":["building","verified","awaiting_signature","rejected","superseded"]})
+                }
+                "state" if name == "feeds" => {
+                    json!({"type":"string","enum":["draft","verified","awaiting_signature","rejected","superseded"]})
+                }
+                "cursor"
+                    if matches!(
+                        name,
+                        "plans"
+                            | "announcements"
+                            | "packages"
+                            | "memberships"
+                            | "publications"
+                            | "distributionKeyHistory"
+                            | "feeds"
+                    ) =>
+                {
+                    json!({"type":"string"})
+                }
+                "scope" if name == "plans" => json!({"type":"string","enum":["all","plans"]}),
+                "state" if name == "plans" => {
+                    json!({"type":"string","enum":["all","draft","processing","published","failed","cancelled"]})
+                }
+                "limit" if name == "plans" => {
+                    json!({"type":"integer","minimum":1,"maximum":100,"default":50})
+                }
+                "q" if name == "plans" => json!({"type":"string","maxLength":256}),
+                "offset" => json!({"type":"integer","minimum":0}),
                 "limit" => json!({"type": "integer"}),
                 "from" | "to" => json!({"type": "string", "format": "date-time"}),
                 "actor" | "channel" | "after" | "cursor" => {
@@ -186,6 +294,7 @@ impl Catalog {
             parameters.push(json!({
                 "name": key,
                 "in": "query",
+                "required": name == "localeUsage" && *key=="locale",
                 "schema": schema
             }));
         }
@@ -362,7 +471,8 @@ pub fn export() -> anyhow::Result<String> {
         "查看当前会话在该组织的 Sudo 剩余时间",
     );
     api.post::<security::EndSudo>("/sudo/end", "endSudo", "结束当前会话在该组织的 Sudo 模式");
-    api.get("", "organization", "查看组织和项目");
+    api.get("", "organization", "查看组织概览");
+    api.get("/projects", "organizationProjects", "列出组织项目");
     api.post::<organization::Rename>("/name", "renameOrganization", "修改组织名称");
     api.get("/access", "access", "查看成员和访问规则");
     api.post::<projects::Change>("/access", "changeAccess", "管理成员和访问规则");
@@ -371,7 +481,14 @@ pub fn export() -> anyhow::Result<String> {
 
     api.group("项目", PROJECT);
     api.get("", "project", "查看项目概览");
-    api.get("/settings", "projectSettings", "查看项目设置");
+    api.get("/summary", "projectSummary", "查看项目基本信息");
+    api.get("/channels", "projectChannels", "查看项目频道");
+    api.get("/targets", "projectTargets", "查看构建目标和频道分配");
+    api.get(
+        "/settings/locale-usage",
+        "localeUsage",
+        "查看指定语言的公告和草稿引用",
+    );
     api.post::<settings::Change>("/settings", "changeSettings", "修改项目、语言、目标和频道");
 
     api.group("公告与大厅", PROJECT);
@@ -434,7 +551,18 @@ pub fn export() -> anyhow::Result<String> {
     api.post::<Action<releases::Command>>("/plans/{plan}", "changePlan", "管理发布进度");
 
     api.group("软件源与 Sparkle", "/control/projects/{id}/distribution");
-    api.get("", "distribution", "查看分发设置和公钥");
+    api.get("", "distribution", "查看分发设置");
+    api.get("/keys", "distributionKeys", "查看当前分发公钥与密钥环");
+    api.get(
+        "/key-history",
+        "distributionKeyHistory",
+        "按用途查看分发密钥历史",
+    );
+    api.get(
+        "/delivery",
+        "repositoryDelivery",
+        "查看各频道的软件源发布状态",
+    );
     api.post::<Action<distribution::Edit>>(
         "",
         "editDistribution",
@@ -455,6 +583,11 @@ pub fn export() -> anyhow::Result<String> {
     );
 
     api.get("/sparkle", "feeds", "列出 Sparkle 订阅源");
+    api.get(
+        "/sparkle-status",
+        "feedStatus",
+        "查看生效和待签名的 Sparkle 订阅源",
+    );
     api.get("/sparkle/{digest}", "downloadFeed", "下载 Sparkle 订阅源");
 
     api.finish()

@@ -26,10 +26,31 @@ async fn project_creation_revision_permissions_and_channel_dependencies() {
             .to_owned();
     request(&app, &create, &token, Some(&project.to_string()), 409).await;
     let path = format!("/control/projects/{id}/settings");
-    let settings = body(request(&app, &path, &token, None, 200).await).await;
-    assert_eq!(settings["locales"], json!(["zh-CN", "en-US"]));
+    let summary = body(
+        request(
+            &app,
+            &format!("/control/projects/{id}/summary"),
+            &token,
+            None,
+            200,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(summary["supportedLocales"], json!(["zh-CN", "en-US"]));
 
-    let channels = settings["channels"].as_array().unwrap();
+    let data = body(
+        request(
+            &app,
+            &format!("/control/projects/{id}/channels"),
+            &token,
+            None,
+            200,
+        )
+        .await,
+    )
+    .await;
+    let channels = data.as_array().unwrap();
     assert_eq!(channels[0]["slug"], "stable");
     assert_eq!(channels[1]["slug"], "beta");
 
@@ -139,7 +160,17 @@ async fn target_constraints_revision_races_and_audit_are_transactional() {
     assert_eq!(duplicate["code"], "TARGET_EXISTS");
     let renamed = json!({"kind":"rename_target","id":saved["id"],"label":"Debian ARM64"});
     post(2, renamed, 200).await;
-    let data = body(request(&app, &path, &token, None, 200).await).await;
+    let data = body(
+        request(
+            &app,
+            &path.replace("/settings", "/targets"),
+            &token,
+            None,
+            200,
+        )
+        .await,
+    )
+    .await;
     assert_eq!(data["targets"][0]["label"], "Debian ARM64");
     post(3, json!({"kind":"delete_target","id":saved["id"]}), 200).await;
     let edit = async |name: &str| {
