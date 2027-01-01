@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
@@ -26,8 +24,9 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useLocale, useTranslations } from "use-intl";
+import { usePageQueries } from "@/client/queries";
+import { useRefresh } from "@/client/navigation";
 import { useMemo, useState } from "react";
 
 const USAGE_LABEL_KEYS = {
@@ -90,7 +89,8 @@ export function SigningKeysManager({
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
-    const router = useRouter();
+    const refreshData = useRefresh();
+    const { read } = usePageQueries();
     const { showFlash } = useFlash();
     const [open, setOpen] = useState(false);
     const { params, changeFilters } = useListFilters();
@@ -234,14 +234,14 @@ export function SigningKeysManager({
         }
         setStatePending(true);
         try {
-            await changeKeyState(projectId, stateChange.key, stateChange.targetState);
+            await changeKeyState(read, projectId, stateChange.key, stateChange.targetState);
 
             showFlash(
                 stateChange.targetState === "revoked" ? t("revokedFlash") : t("retiredFlash"),
                 "success",
             );
             setStateChange(null);
-            router.refresh();
+            await refreshData("distribution", "release-settings");
         } catch (updateError) {
             showFlash(localizeApiError(updateError, tApiErrors, t("updateFailed")), "danger");
         } finally {
@@ -276,7 +276,7 @@ export function SigningKeysManager({
         setPending(true);
         setError(null);
         try {
-            await enrollKey(projectId, usage, scheme, keyText, digest.trim());
+            await enrollKey(read, projectId, usage, scheme, keyText, digest.trim());
 
             setDigest("");
 
@@ -287,7 +287,7 @@ export function SigningKeysManager({
             showFlash(t("registeredFlash"), "success");
             setOpen(false);
             setPublicKey("");
-            router.refresh();
+            await refreshData("distribution", "release-settings");
         } catch (createError) {
             setError(localizeApiError(createError, tApiErrors, t("registerFailed")));
         } finally {

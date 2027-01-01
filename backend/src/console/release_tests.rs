@@ -92,6 +92,7 @@ pub(super) struct Lab {
     pub project: Uuid,
     pub token: String,
     pub context: Value,
+    pub passkey: std::sync::Mutex<webauthn_authenticator_rs::softpasskey::SoftPasskey>,
     pub signing: [PKey<Private>; 2],
     pub signer_tokens: [String; 2],
     pub device: PKey<Private>,
@@ -182,7 +183,9 @@ impl Lab {
             &cfg,
         ));
 
+        let passkey = std::sync::Mutex::new(super::tests::enroll(&app, &db, &token).await);
         let mut lab = Lab {
+            passkey,
             app,
             worker,
             git,
@@ -215,6 +218,7 @@ impl Lab {
             "kind": "bind",
             "profile": profile,
             "revision": 0,
+            "projectRevision": lab.get("release-settings").await["revision"],
         }))
         .await;
 
@@ -296,19 +300,31 @@ impl Lab {
         .await
     }
 
-    pub async fn post(&self, path: &str, data: Value, status: u16) -> Value {
-        let req = Request::post(format!("/control/projects/{}/{path}", self.project))
-            .header("content-type", "application/json")
-            .header("origin", "http://localhost:3400")
-            .header("cookie", &self.token)
-            .body(Body::from(data.to_string()))
-            .unwrap();
+    pub async fn post(&self, path: &str, mut data: Value, status: u16) -> Value {
+        let send = async |data: &Value| {
+            let req = Request::post(format!("/control/projects/{}/{path}", self.project))
+                .header("content-type", "application/json")
+                .header("origin", "http://localhost:3400")
+                .header("cookie", &self.token)
+                .body(Body::from(data.to_string()))
+                .unwrap();
 
-        let result = self.app.clone().oneshot(req).await.unwrap();
-        let observed = result.status().as_u16();
-        let info = body(result).await;
+            let result = self.app.clone().oneshot(req).await.unwrap();
+            (result.status().as_u16(), body(result).await)
+        };
+
+        let (mut observed, mut info) = send(&data).await;
+        if info["status"] == "confirm" {
+            assert!(
+                matches!(path, "release-settings" | "distribution"),
+                "Unexpected passkey prompt on {path}"
+            );
+            data["proof"] = super::tests::confirm(&mut self.passkey.lock().unwrap(), info);
+            (observed, info) = send(&data).await;
+            assert_ne!(info["status"], "confirm");
+        }
+
         assert_eq!(observed, status, "{path}: {info}");
-
         info
     }
 
@@ -733,7 +749,7 @@ impl Lab {
         let mut command = tokio::process::Command::new("node");
 
         command
-            .arg(Path::new("interop/actions.mjs").canonicalize().unwrap())
+            .arg(Path::new("interop/actions.ts").canonicalize().unwrap())
             .current_dir(temp.path())
             .kill_on_drop(true)
             .env_clear()

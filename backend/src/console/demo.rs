@@ -145,7 +145,7 @@ async fn heartbeat(db: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn start() -> anyhow::Result<()> {
+fn database() -> anyhow::Result<deadpool_postgres::Pool> {
     let password = env::var("DEMO_DATABASE_PASSWORD")?;
     anyhow::ensure!(
         password.len() == 64 && password.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -153,7 +153,17 @@ pub async fn start() -> anyhow::Result<()> {
     );
 
     let url = format!("postgres://demo:{password}@127.0.0.1:5432/better_demo");
-    let db = crate::db::pool(&url, 10, None)?;
+    crate::db::pool(&url, 10, None)
+}
+
+pub async fn enroll() -> anyhow::Result<String> {
+    let db = database()?;
+    crate::db::require_current(&db).await?;
+    Ok(crate::passkeys::issue_enrollment(&db, 71, false).await?)
+}
+
+pub async fn start() -> anyhow::Result<()> {
+    let db = database()?;
     crate::db::migrate(&db).await?;
 
     let (origin, git) = github::serve().await?;
@@ -172,6 +182,7 @@ pub async fn start() -> anyhow::Result<()> {
             allowed_github_ids: vec![71],
             require_all_rules: false,
             require_passkey: false,
+            sudo_timeout_minutes: crate::config::default_sudo_timeout(),
         };
 
         let mut c = Control::new(

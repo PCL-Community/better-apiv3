@@ -1,17 +1,15 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { ProjectLocaleEditor } from "@/components/admin/project-locale-editor";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
-import { updateProject } from "@/client/projects";
+import { useUpdateProject } from "@/client/projects";
 import { copyText } from "@/lib/clipboard";
-import type { projectTranslationUsage } from "@/client/projects";
+import type { Usage } from "@/client/projects";
 import type { ProjectDto } from "@/client/types";
 import { CopyIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, IconButton, Label, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useTranslations } from "use-intl";
+import { useRefresh } from "@/client/navigation";
 import { useState, useTransition } from "react";
 
 function sameStringSet(a: string[], b: string[]): boolean {
@@ -31,12 +29,13 @@ export function ProjectSettingsForm({
     project: ProjectDto;
     canManage: boolean;
     locales: boolean;
-    usage?: Awaited<ReturnType<typeof projectTranslationUsage>>;
+    usage?: Usage;
 }) {
     const t = useTranslations("ProjectSettings");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
-    const router = useRouter();
+    const refresh = useRefresh();
+    const updateProject = useUpdateProject(project.id);
     const { showFlash } = useFlash();
     const [name, setName] = useState(project.name);
     const [languages, setLanguages] = useState({
@@ -80,7 +79,6 @@ export function ProjectSettingsForm({
         setError(null);
         try {
             const updated = await updateProject(
-                project.id,
                 localesDirty
                     ? { kind: "locales", default_locale: defaultLocale, locales: supportedLocales }
                     : { kind: "general", name: trimmedName },
@@ -93,7 +91,7 @@ export function ProjectSettingsForm({
                 input: "",
             });
             showFlash(t("updatedFlash"), "success");
-            startTransition(() => router.refresh());
+            startTransition(() => refresh());
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("updateFailed")));
         } finally {

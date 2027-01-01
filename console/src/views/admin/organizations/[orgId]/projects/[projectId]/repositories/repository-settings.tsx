@@ -1,4 +1,4 @@
-"use client";
+import { usePageQueries } from "@/client/queries";
 
 import { CopyButton } from "@/components/admin/copy-button";
 import { LabeledToggle } from "@/components/admin/labeled-toggle";
@@ -7,9 +7,9 @@ import { configureRepository } from "@/client/distribution";
 import type { ProjectRepoConfigDto } from "@/client/types";
 import { ChevronRightIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, Link, Textarea, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/client/navigation";
 import { useState, useSyncExternalStore } from "react";
 import styles from "./repositories.module.css";
 import { type RepoFormat, useRepositoryAction } from "./repository-ui";
@@ -34,6 +34,7 @@ export function RepositorySettings({
     const t = useTranslations("Repositories");
     const { pending, run, error } = useRepositoryAction();
     const router = useRouter();
+    const { read } = usePageQueries();
     const params = useSearchParams();
     const apt = format === "apt";
     const signingPath = `${path.slice(0, path.lastIndexOf("/repositories/"))}/settings/signing-keys?usage=`;
@@ -88,7 +89,7 @@ export function RepositorySettings({
     async function save() {
         const cleared = config ? "" : undefined;
 
-        await configureRepository(projectId, format, {
+        await configureRepository(read, projectId, format, {
             enabled,
             allowedPackageNames: names,
             retentionDays: Number(fields.retentionDays),
@@ -103,8 +104,7 @@ export function RepositorySettings({
                 : { rpmRequirePackageSig: requireSignature }),
         });
         setSaved(true);
-        router.replace(back);
-        router.refresh();
+        void router.replace(back, { ignoreBlocker: true });
     }
 
     const blocked =
@@ -352,7 +352,7 @@ export function RepositorySettings({
                         <SettingsNavigation
                             dirty={changed && !saved}
                             pending={pending || saved}
-                            onClose={() => router.replace(back)}
+                            onClose={() => router.replace(back, { ignoreBlocker: true })}
                         />
                     </>
                 ) : (

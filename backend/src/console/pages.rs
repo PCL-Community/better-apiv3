@@ -116,7 +116,7 @@ pub(super) fn router(c: &Control) -> anyhow::Result<Router> {
         .route("/", get(|| async { Redirect::temporary("/admin") }))
         .route_service("/icon.svg", ServeFile::new(assets.join("icon.svg")))
         .route_service("/favicon.ico", ServeFile::new(assets.join("icon.svg")))
-        .nest_service("/_next/static", ServeDir::new(assets.join("_next/static")));
+        .nest_service("/assets", ServeDir::new(assets.join("assets")));
 
     for path in PAGES {
         app = app.route(path, entry.clone());

@@ -1,70 +1,62 @@
-import { ProjectPage } from "@/components/admin-page";
-import { requireAccount, getOrganizationRole, getOrganization } from "@/client/accounts";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import { getOrganizationProject, listProjectChannels, listProjectTargets } from "@/client/projects";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
+import { loadProject } from "@/client/projects";
 import { getSparkleConfig, getSparkleOverview } from "@/client/distribution";
 
 import { Link } from "@primer/react";
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 import { SparkleTabs } from "./navigation";
 import { ConfigPage } from "./settings-pages";
 
 import { SparkleManager } from "./sparkle-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Sparkle");
+export async function load(input: ProjectInput) {
+    const {
+        params: { projectId },
+        account,
+        searchParams: query,
+        queries: { read },
+    } = input;
+    const tab = query.tab === "publications" || query.tab === "settings" ? query.tab : "overview";
+    const [{ orgId, organization, role, project, channels, targets }, config, overview] =
+        await Promise.all([
+            loadProject(input),
+            getSparkleConfig(read, projectId),
+            tab === "settings" ? null : getSparkleOverview(read, projectId),
+        ]);
+
     return {
-        title: t("metaTitle"),
-    };
+        title: getTranslations("Sparkle")("metaTitle"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        channels: tab === "settings" ? [] : channels,
+        targets,
+        overview,
+        config,
+        tab,
+        publicBase: account.publicBase,
+    } as const;
 }
 
-export default async function SparklePage({
-    params,
-    searchParams,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-    searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-    const [{ orgId, projectId }, query] = await Promise.all([params, searchParams]);
-    const tab = query.tab === "publications" || query.tab === "settings" ? query.tab : "overview";
-    const list = tab !== "settings";
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Sparkle"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    let channels;
-    let targets;
-    let config;
-    let overview;
-    try {
-        [organization, role, project, channels, targets, config, overview] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            list ? listProjectChannels(orgId, projectId) : [],
-            list ? listProjectTargets(orgId, projectId) : [],
-            getSparkleConfig(projectId),
-            tab === "settings" ? null : getSparkleOverview(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
-        notFound();
-    }
-
+export default function SparklePage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    channels,
+    targets,
+    overview,
+    config,
+    tab,
+    publicBase,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Sparkle");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
     const canManage = role === "maintainer" || role === "owner";
     const tabs = [
         { id: "overview", label: t("overview") },
@@ -73,9 +65,7 @@ export default async function SparklePage({
     ];
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -120,7 +110,7 @@ export default async function SparklePage({
                         tab={tab}
                         organizationId={orgId}
                         projectId={projectId}
-                        feedBase={`${session.publicBase.replace(
+                        feedBase={`${publicBase.replace(
                             /\/+$/,
                             "",
                         )}/v3/${organization.slug}/${project.slug}/sparkle`}
@@ -134,6 +124,6 @@ export default async function SparklePage({
                     />
                 )}
             </div>
-        </ProjectPage>
+        </AdminPage>
     );
 }

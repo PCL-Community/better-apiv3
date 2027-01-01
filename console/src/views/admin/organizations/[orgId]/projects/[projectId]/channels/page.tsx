@@ -1,67 +1,53 @@
-import { getOrganization, getOrganizationRole, requireAccount } from "@/client/accounts";
+import type { ProjectInput } from "@/client/queries";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
-import { getOrganizationProject, listProjectChannels } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
 import { currentUpdates } from "@/client/releases";
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import type { Metadata } from "next";
+import { AdminPage } from "@/components/admin-page";
 
 import { publicationAccess } from "../automation/access";
 import { ChannelManager } from "./channel-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Channels");
+export async function load(input: ProjectInput) {
+    const {
+        account,
+        queries: { read },
+    } = input;
+    const { orgId, projectId, project, organization, role, channels } = await loadProject(input);
+    const [access, updates] = await Promise.all([
+        publicationAccess(read, account.user.id, project, role),
+        currentUpdates(read, projectId),
+    ]);
+
     return {
-        title: t("metaTitle"),
+        title: getTranslations("Channels")("metaTitle"),
+        orgId,
+        projectId,
+        organization,
+        project,
+        role,
+        channels,
+        access,
+        updates,
     };
 }
 
-export default async function ChannelsPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Channels"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
+export default function ChannelsPage({
+    orgId,
+    projectId,
+    organization,
+    project,
+    role,
+    channels,
+    access,
+    updates,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Channels");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
-    let organization;
-    let role;
-    let project;
-    let channels;
-    try {
-        [organization, role, project, channels] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectChannels(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
-
-    const [access, updates] = await Promise.all([
-        publicationAccess(session.user.id, project, role),
-        currentUpdates(projectId),
-    ]);
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -82,6 +68,6 @@ export default async function ChannelsPage({
                 updates={updates}
                 canManage={role !== "viewer"}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

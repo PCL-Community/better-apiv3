@@ -2,20 +2,21 @@ import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { ApiClientError, type ConfirmationRequest, onConfirmation } from "@/lib/api";
 import { isOrgRole } from "@/modules/access/roles";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 
 type Prompt = {
     request: ConfirmationRequest;
     resolve: (proof: AuthenticationResponseJSON) => void;
-    reject: (e: Error) => void;
+    cancel: () => void;
+    stopAuthentication?: () => void;
 };
 
 function cancelled() {
     return new ApiClientError(428, "CONFIRM_CANCELLED", "Confirmation cancelled");
 }
 
-export function ConfirmAction() {
+export function ConfirmAction({ organization }: { organization?: string }) {
     const t = useTranslations("Security");
     const roles = useTranslations("Roles");
     const [prompt, setPrompt] = useState<Prompt>();
@@ -26,17 +27,39 @@ export function ConfirmAction() {
         const unsubscribe = onConfirmation(
             (request) =>
                 new Promise((resolve, reject) => {
-                    if (active.current) {
+                    if (active.current || request.signal.aborted) {
                         return reject(cancelled());
                     }
-                    const prompt = { request, resolve, reject };
+
+                    const close = () => {
+                        request.signal.removeEventListener("abort", prompt.cancel);
+                        active.current = undefined;
+                        setPending(false);
+                        setPrompt(undefined);
+                    };
+                    const prompt: Prompt = {
+                        request,
+                        resolve(proof) {
+                            if (active.current === prompt) {
+                                close();
+                                resolve(proof);
+                            }
+                        },
+                        cancel() {
+                            if (active.current === prompt) {
+                                prompt.stopAuthentication?.();
+                                close();
+                                reject(cancelled());
+                            }
+                        },
+                    };
                     active.current = prompt;
+                    request.signal.addEventListener("abort", prompt.cancel, { once: true });
                     setPrompt(prompt);
                 }),
         );
         return () => {
-            active.current?.reject(cancelled());
-            active.current = undefined;
+            active.current?.cancel();
             unsubscribe();
         };
     }, []);
@@ -45,12 +68,17 @@ export function ConfirmAction() {
         return null;
     }
     const { request } = prompt;
+    const { sudoTimeoutMinutes } = request;
 
     function display(field: string, value: string) {
         if (field === "role" && isOrgRole(value)) {
             return roles(value);
         }
-        if (field === "status") {
+        if (
+            ["status", "github", "prerelease", "sparkle", "mirrors", "rpmSignatures"].includes(
+                field,
+            )
+        ) {
             if (value === "true") {
                 return t("enabled");
             }
@@ -63,69 +91,69 @@ export function ConfirmAction() {
         }
         return value;
     }
-    function close() {
-        active.current = undefined;
-        setPending(false);
-        setPrompt(undefined);
-    }
+
     async function authenticate(current: Prompt) {
-        if (pending) {
+        if (pending || active.current !== current) {
             return;
         }
         setPending(true);
 
         try {
-            const { startAuthentication } = await import("@simplewebauthn/browser");
+            const { startAuthentication, WebAuthnAbortService } =
+                await import("@simplewebauthn/browser");
+            if (active.current !== current) {
+                return;
+            }
+            current.stopAuthentication = () => WebAuthnAbortService.cancelCeremony();
             const proof = await startAuthentication({ optionsJSON: current.request.options });
             current.resolve(proof);
         } catch {
-            current.reject(cancelled());
-        } finally {
-            close();
+            current.cancel();
         }
     }
 
+    const labels =
+        organization && request.labels[0] !== organization
+            ? [organization, ...request.labels]
+            : request.labels;
+
     return (
         <ConfirmDialog
-            title={t("confirmTitle")}
+            title={t(sudoTimeoutMinutes ? "sudoTitle" : "confirmTitle")}
             confirmLabel={t("confirm")}
             confirmButtonType="primary"
             width="medium"
             pending={pending}
             onCancel={() => {
                 if (!pending) {
-                    prompt.reject(cancelled());
-                    close();
+                    prompt.cancel();
                 }
             }}
             onConfirm={() => void authenticate(prompt)}
         >
-            <strong>{t(`actions.${request.action}`)}</strong>
-            {request.labels.length > 0 && <div>{request.labels.join(" / ")}</div>}
-            <dl
-                style={{
-                    display: "grid",
-                    gridTemplateColumns: "auto 1fr",
-                    gap: "6px 20px",
-                    marginBlock: "12px",
-                    overflowWrap: "anywhere",
-                }}
-            >
-                {request.changes.map(({ field, before, after }, i) => (
-                    <div
-                        key={field + i}
-                        style={{ display: "contents" }}
-                    >
-                        <dt style={{ color: "var(--fgColor-muted)" }}>{t(`fields.${field}`)}</dt>
-                        <dd style={{ margin: 0 }}>
-                            {before && <del>{display(field, before)}</del>}
-                            {before && after && " → "}
-                            {after && display(field, after)}
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-            {t("confirmHint")}
+            <div style={{ overflowWrap: "anywhere" }}>
+                <strong>{t(`actions.${request.action}`)}</strong>
+                {labels.length > 0 && <div>{labels.join(" / ")}</div>}
+            </div>
+            {request.changes.length > 0 && (
+                <dl className="gh-confirm-changes">
+                    {request.changes.map(({ field, before, after }, i) => (
+                        <div key={field + i}>
+                            <dt>{t(`fields.${field}`)}</dt>
+                            <dd>
+                                {before && <del>{display(field, before)}</del>}
+                                {before && " → "}
+                                {after ? display(field, after) : t("cleared")}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+            <div className="gh-muted">
+                {sudoTimeoutMinutes
+                    ? t("sudoHint", { minutes: sudoTimeoutMinutes })
+                    : t("confirmHint")}
+            </div>
         </ConfirmDialog>
     );
 }

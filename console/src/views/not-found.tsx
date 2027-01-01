@@ -2,8 +2,9 @@ import { StopIcon } from "@primer/octicons-react";
 import { Heading, LinkButton, Text } from "@primer/react";
 import { getTranslations } from "@/client/language";
 
-export default async function NotFoundPage() {
-    const [t, tCommon] = await Promise.all([getTranslations("Errors"), getTranslations("Common")]);
+export default function NotFoundPage() {
+    const t = getTranslations("Errors");
+    const tCommon = getTranslations("Common");
 
     return (
         <main className="gh-status-shell">

@@ -1,5 +1,3 @@
-"use client";
-
 import { DialogOptionRow } from "@/components/admin/dialog-option-row";
 import { useFlash } from "@/components/admin/flash";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
@@ -7,8 +5,9 @@ import { localizeApiError } from "@/i18n/errors";
 import { configureFeed, type SparkleForm } from "@/client/distribution";
 import type { SparkleConfigDto } from "@/client/types";
 import { Banner, Button, FormControl, Select, Textarea, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useTranslations } from "use-intl";
+import { usePageQueries } from "@/client/queries";
+import { useRefresh } from "@/client/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 
 import styles from "./sparkle.module.css";
@@ -57,7 +56,8 @@ type EditorProps = { projectId: string; editable: boolean };
 function useSave() {
     const errors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
-    const router = useRouter();
+    const refreshData = useRefresh();
+    const { read } = usePageQueries();
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
     const [refreshing, transition] = useTransition();
@@ -71,10 +71,10 @@ function useSave() {
         setError("");
 
         try {
-            await configureFeed(projectId, body);
+            await configureFeed(read, projectId, body);
 
             showFlash(success, "success");
-            transition(() => router.refresh());
+            transition(() => refreshData("distribution"));
         } catch (cause) {
             setError(localizeApiError(cause, errors, failure));
         } finally {

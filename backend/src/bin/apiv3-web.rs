@@ -1,6 +1,5 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use apiv3::{config::Config, db, service};
-use std::env;
 use tokio::signal;
 
 async fn shutdown() {
@@ -18,9 +17,7 @@ async fn shutdown() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::load()?;
-    let url = env::var("APIV3_DATABASE_URL").context(
-        "Set APIV3_DATABASE_URL (export .env.local for direct binary runs; the bun scripts load it through scripts/env.mjs)",
-    )?;
+    let url = db::url_from_env()?;
     let pool = db::pool(&url, config.pool_size, None)?;
     db::require_current(&pool).await?;
     let web = service::web(&config, &url, pool)?;

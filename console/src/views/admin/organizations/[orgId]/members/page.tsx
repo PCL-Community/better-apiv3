@@ -1,32 +1,22 @@
 import { AdminPage } from "@/components/admin-page";
 import { MembersManager } from "@/components/admin/members-manager";
-import { ApiClientError as ApiError } from "@/lib/api";
-import { getOrganization, listMembers } from "@/client/accounts";
-import type { Metadata } from "next";
+import type { OrganizationInput } from "@/client/queries";
+import { organizationOf, listMembers } from "@/client/accounts";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Members");
-    return { title: t("title") };
+export async function load({ account, params: { orgId }, queries }: OrganizationInput) {
+    const organization = organizationOf(account, orgId);
+    const members = await listMembers(queries.read, orgId);
+    return { title: getTranslations("Members")("title"), orgId, organization, members };
 }
 
-export default async function MembersPage({ params }: { params: Promise<{ orgId: string }> }) {
-    const { orgId } = await params;
-    const [t, tOrgs] = await Promise.all([getTranslations("Members"), getTranslations("Orgs")]);
-
-    let organization;
-
-    try {
-        organization = await getOrganization(orgId);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    const members = await listMembers(orgId);
+export default function MembersPage({
+    orgId,
+    organization,
+    members,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Members");
+    const tOrgs = getTranslations("Orgs");
 
     return (
         <AdminPage

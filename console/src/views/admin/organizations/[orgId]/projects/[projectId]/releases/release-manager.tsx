@@ -1,17 +1,15 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { formatDateTime } from "@/lib/format";
 import { PlusIcon, SearchIcon } from "@primer/octicons-react";
 import { Label, Link, LinkButton, Select, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
+import { useLocale, useTranslations } from "use-intl";
+import { useRouter, useSearchParams } from "@/client/navigation";
 import { useState } from "react";
 import type { PublicationAccess } from "../automation/access";
 import { PlanStatus } from "../automation/plan-actions";
-import { type Plan, useRefreshPlans } from "../automation/use-publication";
+import { type Plan, usePublicationRefresh } from "../automation/use-publication";
 import { filterSuffix, releaseFilters, searchLimit, states } from "./new/release-filters";
 import { type Draft, releaseDate, releaseHref, releaseRows, type Row } from "./release-rows";
 import styles from "./releases.module.css";
@@ -34,6 +32,7 @@ export function ReleaseManager({
     const a = useTranslations("Automation");
     const locale = useLocale();
     const path = `/admin/organizations/${organizationId}/projects/${projectId}/releases`;
+    const router = useRouter();
     const params = useSearchParams();
     const [filters, setFilters] = useState(() => releaseFilters(Object.fromEntries(params)));
     const releases = releaseRows(plans, drafts);
@@ -44,7 +43,7 @@ export function ReleaseManager({
     const change = (delta: Partial<typeof filters>) => {
         const next = { ...filters, ...delta };
         setFilters(next);
-        window.history.replaceState(null, "", path + filterSuffix(next));
+        void router.replace(path + filterSuffix(next), { scroll: false });
     };
     const status = {
         all: r("stateAll"),
@@ -75,7 +74,10 @@ export function ReleaseManager({
         );
     });
     const active = plans.some((p) => !["cancelled", "failed", "published"].includes(p.state));
-    useRefreshPlans(active, !!access?.channels.some((c) => c.enabled && c.scheduled), false);
+    usePublicationRefresh({
+        active,
+        scheduled: !!access?.channels.some((c) => c.enabled && c.scheduled),
+    });
     const columns: Column<Row>[] = [
         {
             id: "version",

@@ -76,7 +76,8 @@ impl Control {
         redis: Option<redis::Client>,
     ) -> anyhow::Result<Self> {
         let url = options.origin()?;
-        let passkeys = Passkeys::new(&url, options.require_passkey)?;
+        let passkeys = Passkeys::new(&url, options.require_passkey)?
+            .with_sudo_timeout(options.sudo_timeout_minutes);
 
         Ok(Self {
             db,
@@ -121,10 +122,10 @@ pub fn mount(
             .context("Set APIV3_GITHUB_SECRET to the console OAuth App client secret")?,
         callback,
     )?;
-    let session_key = hex::decode(env::var("APIV3_SESSION_KEY").context(
-        "Set APIV3_SESSION_KEY to 64 hex digits; generate it with openssl rand -hex 32",
-    )?)
-    .context("APIV3_SESSION_KEY must contain 64 hex digits")?;
+    let session_key = env::var("APIV3_SESSION_KEY")
+        .context("Set APIV3_SESSION_KEY to 64 hex digits generated with openssl rand -hex 32")?;
+    let session_key =
+        hex::decode(session_key).context("APIV3_SESSION_KEY must contain 64 hex digits")?;
 
     let db = crate::db::pool(url, config.pool_size.min(12), None)?;
     let state = Control::new(
@@ -222,8 +223,9 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
 
     let path = req.uri().path();
     let signing_in = matches!(path, "/control/login" | "/control/callback");
-    let emergency =
-        matches!(path, "/control/logout" | "/control/security/revoke") || path.ends_with("/access");
+    let emergency = matches!(path, "/control/logout" | "/control/security/revoke")
+        || path.ends_with("/access")
+        || path.ends_with("/sudo/end");
 
     let semaphore = if signing_in {
         &c.callbacks
@@ -245,7 +247,8 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
             return Err(rate(retry));
         }
     } else if path != "/control/logout" {
-        let session = c.authenticate(req.headers()).await?;
+        let checking_sudo = !write && path.ends_with("/sudo");
+        let session = c.authenticate(req.headers(), !checking_sudo).await?;
 
         if write {
             let (count, retry) = c
@@ -261,7 +264,7 @@ async fn admitted(c: &Control, mut req: Request, next: Next) -> Result<Response,
             }
         }
 
-        if !path.starts_with("/control/security") {
+        if !path.starts_with("/control/security") && !path.ends_with("/sudo/end") {
             c.refresh(&session).await?;
         }
 

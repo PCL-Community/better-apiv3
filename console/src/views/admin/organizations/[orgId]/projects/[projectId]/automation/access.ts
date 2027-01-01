@@ -1,8 +1,14 @@
+import type { Read } from "@/client/queries";
 import type { OrgRole } from "@/modules/access/roles";
 import { publicationChannels, type releasePlans } from "@/client/releases";
 import type { ProjectDto } from "@/client/types";
 
-export async function publicationAccess(userId: string, project: ProjectDto, role: OrgRole) {
+export async function publicationAccess(
+    read: Read,
+    userId: string,
+    project: ProjectDto,
+    role: OrgRole,
+) {
     if (role !== "owner" && role !== "maintainer") {
         return null;
     }
@@ -11,7 +17,7 @@ export async function publicationAccess(userId: string, project: ProjectDto, rol
         scope,
         owner: role === "owner",
         deviceId: `${userId}:${scope.orgId}:${scope.projectId}`,
-        channels: await publicationChannels(project.id),
+        channels: await publicationChannels(read, project.id),
     };
 }
 

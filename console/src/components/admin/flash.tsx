@@ -1,5 +1,3 @@
-"use client";
-
 import { Banner } from "@primer/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 

@@ -1,69 +1,58 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
+import { loadProject } from "@/client/projects";
 import { delegationInfo, projectPolicies, channelSettings } from "@/client/releases";
-import { getOrganizationProject } from "@/client/projects";
 import { listSigningKeys } from "@/client/distribution";
 
 import { Label, Link } from "@primer/react";
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 import { ChannelTrust } from "./channel-trust";
 
 import { SigningKeysManager } from "./signing-keys-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("SigningKeys");
+export async function load(input: ProjectInput) {
+    const { projectId } = input.params;
+    const [{ orgId, organization, role, project }, keys, channels, delegation, policies] =
+        await Promise.all([
+            loadProject(input),
+            listSigningKeys(input.queries.read, projectId),
+            channelSettings(input.queries.read, projectId),
+            delegationInfo(input.queries.read, projectId),
+            projectPolicies(input.queries.read, projectId),
+        ]);
+
     return {
-        title: t("title"),
+        title: getTranslations("SigningKeys")("title"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        keys,
+        channels,
+        delegation,
+        policies,
     };
 }
 
-export default async function SigningKeysPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tSettings, tOrgs, tProjects] = await Promise.all([
-        getTranslations("SigningKeys"),
-        getTranslations("ProjectSettings"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-    let organization;
-    let role;
-    let project;
-    let keys;
-    try {
-        [organization, role, project, keys] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listSigningKeys(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
-        notFound();
-    }
-
-    const [channels, delegation, policies] = await Promise.all([
-        channelSettings(projectId),
-        delegationInfo(projectId),
-        projectPolicies(projectId),
-    ]);
+export default function SigningKeysPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    keys,
+    channels,
+    delegation,
+    policies,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("SigningKeys");
+    const tSettings = getTranslations("ProjectSettings");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
     const path = `/admin/organizations/${orgId}/projects/${projectId}`;
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -125,14 +114,17 @@ export default async function SigningKeysPage({
                                             {t(channel.settings.enabled ? "enabled" : "disabled")}
                                         </Label>
                                     )}
-                                    {role === "owner" && delegation && channel.settings && (
-                                        <Link
-                                            href={`/control/projects/${projectId}/signer-scope/${channel.channelId}`}
-                                            download={`${channel.channel}-scope.json`}
-                                        >
-                                            {t("scopeDownload")}
-                                        </Link>
-                                    )}
+                                    {role === "owner"
+                                        && delegation
+                                        && channel.settings
+                                        && !channel.staleSparkle && (
+                                            <Link
+                                                href={`/control/projects/${projectId}/signer-scope/${channel.channelId}`}
+                                                download={`${channel.channel}-scope.json`}
+                                            >
+                                                {t("scopeDownload")}
+                                            </Link>
+                                        )}
                                     <Link
                                         href={`${path}/channels/${channel.channelId}${
                                             role === "owner" ? "?tab=settings#signing" : ""
@@ -156,6 +148,6 @@ export default async function SigningKeysPage({
                     />
                 </section>
             </div>
-        </ProjectPage>
+        </AdminPage>
     );
 }

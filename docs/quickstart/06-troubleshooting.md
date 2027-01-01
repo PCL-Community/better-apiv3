@@ -1,89 +1,65 @@
 # Troubleshooting
 
-Each entry describes a failure seen while setting up a local stack, what causes it and the shortest
-fix. Most of them surface one after another: fixing the first exposes the second, so work down the
-list instead of treating them as independent.
+Run `bun run doctor` from the repository root. It lists failures first and leaves the database and
+configuration unchanged. Use `bun run ctl check` to validate the complete YAML file.
 
-## `Error: Set APIV3_DATABASE_URL`
+## Missing database URL or failed PostgreSQL check
 
-The variable did not reach the process. The `ctl`, `dev`, `worker` and `start` scripts load
-`.env.local` through `scripts/env.mjs`, so first check that the file exists and has the line:
+Confirm that `APIV3_DATABASE_URL` points to the development database. The
+[environment loader](../../scripts/env.ts) gives exported variables priority over `.env.local`. An
+empty or stale exported value can override the correct value in the file. Direct binary invocations
+need the variable in their process environment.
 
-```sh
-grep APIV3_DATABASE_URL .env.local
-```
+Check that PostgreSQL is healthy, accepts TCP connections on the configured port and allows the
+configured user to read the database. The Compose password only initializes a new database volume.
 
-A direct binary invocation (`cargo run --bin apiv3ctl -- migrate` or `target/release/...`) does not
-go through that loader. Export the file first:
+## Missing object storage
 
-```sh
-set -a; . ./.env.local; set +a
-```
+Set an absolute `object_root` in the YAML file selected by `APIV3_CONFIG`. Ensure your account can
+write to the parent directory and run `bun run ctl storage-init`. If you use S3, remove
+`object_root`, configure the bucket and provide its credentials instead.
 
-`bun run doctor` reports which variables are missing.
+## Database migrations
 
-## `Error: Configure object_root or s3 in the YAML file selected by APIV3_CONFIG`
+A fresh database needs `bun run ctl migrate`. A compatible older database can apply pending
+migrations with the same command. If a recorded checksum differs, verify the selected database and
+the checkout revision before proceeding. Keep existing data intact. Use a separate empty development
+database for a fresh start. An interrupted restore must be completed before migration or startup.
+See the [recovery guide](../runbooks/backup-and-pitr.md).
 
-`backend/apiv3.yaml` still has `object_root` commented out. Set an absolute path outside the
-checkout, create the directory, and rerun `bun run ctl storage-init`. Do not configure both
-`object_root` and `s3`; the loader rejects it.
+## `404 ROUTE_NOT_FOUND` on `/` or `/admin`
 
-## `GET /` or `/admin` returns `404 ROUTE_NOT_FOUND`
+Check that `APIV3_CONFIG` points to the intended YAML file and the `console` section is enabled. Set
+`console.assets` to `console/dist`. Restart with `bun run dev` to generate Vite assets and load the
+new HTML entry point.
 
-The `console:` block in `backend/apiv3.yaml` is commented out. The console pages, the `/` redirect
-and the `/admin` routes are mounted only when that block exists. Enable it, restart Web and reload.
-The console also needs `console/dist` to exist; `bun run dev` builds it automatically, and
-`bun run console:build` does it alone.
+## Missing console credentials
 
-## `Set APIV3_GITHUB_ID`, `Set APIV3_GITHUB_SECRET` or `Set APIV3_SESSION_KEY` at startup
-
-The console is enabled but `.env.local` is missing credentials. Those three variables are required
-once `console:` is active; the message names the one that is missing.
-
-Run `bun run ctl check web` to catch this before starting the server: it constructs the Web service
-and fails at the same point. A message about `Use distinct session and mirror keys` means
-`APIV3_SESSION_KEY` and `APIV3_MIRROR_KEY` are equal; generate a separate value.
+Set `APIV3_GITHUB_ID`, `APIV3_GITHUB_SECRET` and `APIV3_SESSION_KEY`. Generate the session key and
+mirror key independently with `openssl rand -hex 32`. Once the console has been built,
+`bun run ctl check web` checks these settings without starting another Web listener.
 
 ## `403 CSRF_ORIGIN_REJECTED` on `/control/login`
 
-The browser origin does not equal `console.origin`. `localhost` and `127.0.0.1` are different
-origins even on the same port. Open the address in `console.origin` and use that consistently,
-including for the OAuth callback. The message body is in Chinese; the `code` field is the stable
-part.
+Open the exact URL configured in `console.origin`. The browser treats `localhost` and `127.0.0.1` as
+different origins. Use `http://localhost:3400` for the default local console and register
+`http://localhost:3400/control/callback` as the GitHub OAuth callback.
 
-## `bun run demo` fails to start
+## Demo startup
 
-The demo uses Podman-specific features (secrets, image volumes, `--remote=false`), so
-`scripts/demo.mjs` requires `podman` or the command named in `CONTAINER_ENGINE`. On a machine with
-Docker only it stops with a message pointing here: run the manual stack from
-[start the services](02-services.md) instead. The demo port is 3468 and it starts its own PostgreSQL
-and Redis containers, so stop any process on that port first.
+[The demo launcher](../../scripts/demo.ts) uses Podman secrets and local container storage. Install
+rootless Podman or set `CONTAINER_ENGINE` to the Podman executable. For a Docker-only machine,
+[start the development services](02-services.md) and follow the manual setup. To stop an existing
+demo, run `bun run demo --stop` with the same `APIV3_DEMO_INSTANCE`.
 
-## Port already in use
+## Port in use
 
-The Web listener is `listen` in `backend/apiv3.yaml` (default `127.0.0.1:3400`). Stop the other
-process, or change both the YAML and `console.origin` together and restart. The database and cache
-ports are published by `compose.yaml`.
+A running Web process occupies the configured `listen` address. Stop it before restarting or change
+the port along with `console.origin` and the OAuth callback. The demo uses port 3468. The default
+development server uses port 3400.
 
-## `apiv3ctl migrate` refuses the database
+## More diagnostics
 
-The binary records each migration with a SHA-256 checksum. A database created by another revision,
-an interrupted restore or the test suite fails the check. Keep development, test and demo databases
-separate, and start from an empty one after schema changes:
-
-```sh
-docker compose down -v postgres redis
-docker compose up -d postgres redis
-set -a; . ./.env.local; set +a
-bun run ctl migrate
-bun run ctl storage-init
-```
-
-## Still stuck
-
-- `bun run ctl check` validates the YAML only; it does not check environment variables or
-  connectivity.
-- `/v3/ready` checks PostgreSQL, Redis and storage from the running process.
-- The [environment reference](../runbooks/environment.md) lists every variable and its consumer.
-- The [backend guide](../../backend/README.md) covers tests, direct binary commands and the
-  workspace layout.
+- [Environment settings and their consumers](../runbooks/environment.md)
+- [Backend build and test requirements](../../backend/README.md)
+- [Deployment readiness](http://127.0.0.1:3400/v3/ready?scope=deployment)

@@ -1,7 +1,5 @@
-"use client";
-
 import { ConfirmationDialog } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import React from "react";
 
 export function ConfirmDialog({

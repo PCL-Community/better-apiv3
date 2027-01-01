@@ -119,7 +119,8 @@ export type Settings = {
         revision: number;
         expiresAt: string;
         pins: string[];
-        channels: Record<string, { epoch: number; policyVersion: number }>;
+        staleSparkleChannels: string[];
+        channels: Record<string, { epoch: number; policyVersion: number; sparkle: boolean }>;
     } | null;
     revision: number;
     source: Source | null;

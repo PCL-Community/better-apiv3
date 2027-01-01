@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
@@ -23,8 +21,9 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
+import { usePageQueries } from "@/client/queries";
 import { useState } from "react";
 
 type RuleKindKey = "kindGithubUser" | "kindGithubOrg" | "kindGithubTeam";
@@ -60,6 +59,7 @@ export function AccessRulesManager({
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
     const router = useRouter();
+    const { read } = usePageQueries();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
     const [kind, setKind] = useState<AccessRuleDto["kind"]>("github_team");
@@ -97,6 +97,7 @@ export function AccessRulesManager({
                       : { team: [githubOrgSlug.trim(), githubTeamSlug.trim()] as [string, string] };
 
             await changeAccess(
+                read,
                 organizationId,
                 { kind: "add_rule", target, role },
                 "user" in target
@@ -128,6 +129,7 @@ export function AccessRulesManager({
         setError(null);
         try {
             await changeAccess(
+                read,
                 organizationId,
                 { kind: "delete_rule", id: deleteTarget.id },
                 ruleTarget(deleteTarget),

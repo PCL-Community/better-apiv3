@@ -1,5 +1,3 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { isKnownApiErrorCode, localizeApiError } from "@/i18n/errors";
 import { appName, catalog as discover } from "@/client/repository";
@@ -15,21 +13,15 @@ import {
     WorkflowIcon,
 } from "@primer/octicons-react";
 import { Banner, Button, Link, LinkButton, Spinner } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
-import { useEffect, useRef, useState } from "react";
-import { RepositoryForm, type RepositoryOption } from "./repository-form";
+import { useTranslations } from "use-intl";
+import { useRefresh } from "@/client/navigation";
+import { usePageQueries } from "@/client/queries";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RepositoryForm } from "./repository-form";
 import { AppGuide, RepositoryGuide } from "./repository-help";
 import styles from "./repository.module.css";
 
-type Catalog = {
-    profile: BuildProfile | null;
-    sourceRevision: number;
-    apps: { build: string; release?: string } | null;
-    options: RepositoryOption[];
-    truncated: boolean;
-    discoveryError?: string;
-};
+type Catalog = Awaited<ReturnType<typeof discover>>;
 
 function CurrentSource({ profile, projectPath }: { profile: BuildProfile; projectPath: string }) {
     const t = useTranslations("BuildSource");
@@ -108,7 +100,8 @@ export function SourceSettings({
 }) {
     const t = useTranslations("BuildSource");
     const errors = useTranslations("ApiErrors");
-    const router = useRouter();
+    const queries = usePageQueries();
+    const refreshPage = useRefresh();
     const { showFlash } = useFlash();
     const [profile, setProfile] = useState(initial);
     const [catalog, setCatalog] = useState<Catalog>();
@@ -119,20 +112,38 @@ export function SourceSettings({
     const installing = useRef(false);
     const endpoint = `/control/projects/${projectId}`;
 
-    function refresh() {
-        setLoadError("");
-        setLoading(true);
-        setRevision((value) => value + 1);
-    }
+    const refresh = useCallback(
+        async (saved?: BuildProfile) => {
+            if (queries.signal.aborted) {
+                return;
+            }
+
+            setLoadError("");
+            setLoading(true);
+
+            if (saved) {
+                setProfile(saved);
+                await refreshPage("settings", "repositories");
+            } else {
+                await queries.invalidate(["release-settings", "repositories"]);
+            }
+
+            if (!queries.signal.aborted) {
+                setRevision((value) => value + 1);
+            }
+        },
+        [queries, refreshPage],
+    );
 
     useEffect(() => {
         if (!owner) {
             return;
         }
-        const controller = new AbortController();
-        const { signal } = controller;
 
-        discover(endpoint, signal)
+        const controller = new AbortController();
+        const signal = AbortSignal.any([queries.signal, controller.signal]);
+
+        discover(queries.read, endpoint, signal)
             .then((data) => {
                 if (!signal.aborted) {
                     setCatalog(data.discoveryError === "GITHUB_APP_INVALID" ? undefined : data);
@@ -160,13 +171,13 @@ export function SourceSettings({
                 }
             });
         return () => controller.abort();
-    }, [errors, endpoint, owner, revision, t]);
+    }, [errors, endpoint, owner, queries, revision, t]);
 
     useEffect(() => {
         function onReturn() {
             if (installing.current && !pending && !document.hidden) {
                 installing.current = false;
-                refresh();
+                void refresh();
             }
         }
 
@@ -176,7 +187,7 @@ export function SourceSettings({
             window.removeEventListener("focus", onReturn);
             document.removeEventListener("visibilitychange", onReturn);
         };
-    }, [pending]);
+    }, [pending, refresh]);
 
     const apps = catalog?.apps;
     const empty = !catalog?.options.length;
@@ -202,7 +213,7 @@ export function SourceSettings({
                             leadingVisual={SyncIcon}
                             disabled={loading || pending}
                             loading={loading}
-                            onClick={refresh}
+                            onClick={() => void refresh()}
                         >
                             {t("reload")}
                         </Button>
@@ -269,7 +280,7 @@ export function SourceSettings({
                             )}
                             <RepositoryForm
                                 endpoint={endpoint}
-                                sourceRevision={catalog.sourceRevision}
+                                impact={catalog.impact}
                                 revision={revision}
                                 profile={profile}
                                 options={catalog.options}
@@ -280,10 +291,8 @@ export function SourceSettings({
                                 pending={pending}
                                 setPending={setPending}
                                 onImported={(next) => {
-                                    setProfile(next);
-                                    refresh();
+                                    void refresh(next);
                                     showFlash(t("success"), "success");
-                                    router.refresh();
                                 }}
                             />
                         </>

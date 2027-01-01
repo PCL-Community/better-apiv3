@@ -1,59 +1,45 @@
 # Requirements
 
-Everything below is checked from the repository root. Node.js and Bun are build tools for the
-console only; the Web and Worker processes read no JavaScript at runtime.
+Use the repository root for the commands in this guide.
 
-| Tool                    | Version                                                    | Used by                          |
-| ----------------------- | ---------------------------------------------------------- | -------------------------------- |
-| Bun                     | 1.5                                                        | workspace scripts, console build |
-| Node.js                 | 26                                                         | console build and browser tests  |
-| Rust                    | stable, edition 2024                                       | all binaries                     |
-| C toolchain, pkg-config | distribution packages                                      | OpenSSL and SQLite builds        |
-| OpenSSL                 | 3.5 or later, with ML-DSA                                  | signing and verification         |
-| Container engine        | Docker Compose v2 or rootless Podman with `podman-compose` | PostgreSQL and Redis             |
-| `openssl` CLI           | any recent                                                 | generating the 32-byte keys      |
-
-Check what is installed:
+| Tool                              | Version                                                    | Purpose                                                    |
+| --------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
+| Bun                               | 1.5                                                        | Workspace scripts, Vite, TypeScript and console unit tests |
+| Rust                              | Stable, edition 2024                                       | Web, Worker and the CLI                                    |
+| C toolchain and pkg-config        | Distribution packages                                      | Native dependencies                                        |
+| OpenSSL development files and CLI | 3.5 or later with ML-DSA support                           | Signing, verification and generating development keys      |
+| Containers                        | Docker Compose v2 or rootless Podman with `podman-compose` | Local PostgreSQL and Redis                                 |
 
 ```sh
 bun --version
-node --version
 cargo --version
 rustc --version
 openssl version
 docker compose version || podman-compose version
+bun install --frozen-lockfile --ignore-scripts
 ```
 
-## Ports
+Bun builds the React console with Vite. Rust serves its static assets. Node.js 26 is needed for the
+[integration, browser and capacity tests](../../backend/README.md), so a missing Node.js
+installation is a warning in `bun run doctor`. The local demo uses Podman-specific features and
+requires rootless Podman on Linux.
 
-The development stack binds loopback only. Stop any process that already uses these ports, or change
-the published ports in `compose.yaml` and the URLs in `.env.local` together.
+## Local ports
 
-| Service                  | Port  | Source                           |
-| ------------------------ | ----- | -------------------------------- |
-| Web and console          | 3400  | `listen` in `backend/apiv3.yaml` |
-| PostgreSQL, development  | 55432 | `compose.yaml`, `postgres`       |
-| Redis, development       | 56379 | `compose.yaml`, `redis`          |
-| PostgreSQL, test profile | 55433 | `compose.yaml`, `testdb`         |
-| Redis, test profile      | 56380 | `compose.yaml`, `testcache`      |
-| SeaweedFS (S3 test)      | 58333 | `compose.yaml`, `seaweedfs`      |
-| Demo preview             | 3468  | `scripts/demo.mjs`               |
+| Service         | Port  | Configuration                            |
+| --------------- | ----- | ---------------------------------------- |
+| Web and console | 3400  | `listen` in `backend/apiv3.yaml`         |
+| PostgreSQL      | 55432 | `postgres` in `compose.yaml`             |
+| Redis           | 56379 | `redis` in `compose.yaml`                |
+| Test PostgreSQL | 55433 | `testdb`                                 |
+| Test Redis      | 56380 | `testcache`                              |
+| Test S3         | 58333 | `seaweedfs`                              |
+| Demo preview    | 3468  | [scripts/demo.ts](../../scripts/demo.ts) |
 
-## Container engine
+If you change a published database or cache port, update the corresponding URL in `.env.local`. If
+you change the Web port, also update `console.origin` and the OAuth callback.
 
-`compose.yaml` is an ordinary Compose file and works with Docker Compose v2 and with
-`podman-compose`. The demo launcher `bun run demo` is different: `scripts/demo.mjs` invokes the
-`podman` command directly, so it needs Podman on `PATH` and fails on a Docker-only machine. Use
-`docker compose up -d postgres redis` for the development services either way.
+A GitHub OAuth App is needed for a real console sign-in. A build App, signing host, GitHub Release
+App and release worker can wait until you configure automated publication.
 
-The demo preview also needs no database setup of its own: it starts its own PostgreSQL and Redis
-containers on port 3468 and seeds sample data. It cannot run at the same time as the manual stack
-when both want port 3468 or 3400.
-
-## Not needed for local development
-
-Signing hosts, hardware tokens, GitHub App private keys and the release worker are optional. A
-read-only public API works with only `object_root` configured; the console additionally needs GitHub
-OAuth credentials. Skip `release` in the YAML until a repository and a build App exist.
-
-Next: [start the services](02-services.md).
+[Start the services](02-services.md)

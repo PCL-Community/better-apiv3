@@ -24,7 +24,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Viewer => "viewer",
             Self::Editor => "editor",
@@ -256,6 +256,8 @@ async fn changed(tx: &Transaction<'_>, org: Uuid, affected: &[Uuid]) -> Result<(
             &[&org, &affected],
         )
         .await?;
+
+        crate::passkeys::sudo::revoke_access(tx, org, affected).await?;
     }
 
     tx.query_one("SELECT pg_notify('apiv3_access', $1)", &[&org.to_string()])
@@ -492,12 +494,17 @@ pub async fn snapshot(db: &Client, identity: Uuid, scope: Option<Uuid>) -> Resul
     observe(db, identity, scope).await
 }
 
-pub async fn stale(db: &Client, identity: Uuid) -> Result<Vec<Snapshot>> {
+pub async fn due_for_refresh(db: &Client, identity: Uuid) -> Result<Vec<Snapshot>> {
     let rows = db
         .query(
-            "SELECT organization_id FROM organization_access
-             WHERE identity_id = $1 AND stale IS NOT NULL
-             ORDER BY organization_id",
+            "SELECT DISTINCT g.organization_id
+             FROM access_grants g
+             JOIN access_rules r ON r.id = g.rule_id AND r.organization_id = g.organization_id
+             JOIN memberships m ON m.organization_id = g.organization_id AND m.identity_id = g.identity_id
+             WHERE g.identity_id = $1 AND r.enabled AND NOT m.disabled
+               AND r.kind <> 'github_user'
+               AND g.verified_at <= statement_timestamp() - interval '4 minutes'
+             ORDER BY g.organization_id",
             &[&identity],
         )
         .await?;
@@ -508,6 +515,25 @@ pub async fn stale(db: &Client, identity: Uuid) -> Result<Vec<Snapshot>> {
     }
 
     Ok(snapshots)
+}
+
+pub(crate) async fn refresh_failed(tx: &Transaction<'_>, session: &Session) -> Result<()> {
+    lock_session(tx, session).await?;
+
+    let affected = tx
+        .query(
+            "SELECT organization_id FROM organization_access
+             WHERE identity_id = $1 AND stale IS NOT NULL
+               AND (effective IS NULL OR stale > effective)",
+            &[&session.identity_id],
+        )
+        .await?;
+
+    for row in affected {
+        crate::passkeys::sudo::revoke_access(tx, row.get(0), &[session.identity_id]).await?;
+    }
+
+    Ok(())
 }
 
 /// Persist the result of a successful GitHub membership lookup. On a lookup
@@ -599,12 +625,28 @@ pub async fn apply(
 
         if previous == desired {
             if !previous.is_empty() {
-                tx.execute(
-                    "UPDATE access_grants SET verified_at = statement_timestamp()
-                     WHERE organization_id = $1 AND identity_id = $2",
-                    &[&org, &identity],
-                )
-                .await?;
+                // A successful refresh can bridge the read-only grace period, but not a fully expired grant.
+                let expired: bool = tx
+                    .query_one(
+                        "WITH refreshed AS (
+                             UPDATE access_grants SET verified_at = statement_timestamp()
+                             WHERE organization_id = $1 AND identity_id = $2
+                         )
+                         SELECT EXISTS (
+                             SELECT 1 FROM granted_roles g
+                             JOIN organization_access a USING (organization_id, identity_id)
+                             WHERE g.organization_id = $1 AND g.identity_id = $2
+                               AND NOT a.disabled AND g.current_role_name IS NULL
+                               AND (a.effective IS NULL OR g.stale_role > a.effective)
+                         )",
+                        &[&org, &identity],
+                    )
+                    .await?
+                    .try_get(0)?;
+
+                if expired {
+                    crate::passkeys::sudo::revoke_access(tx, org, &[identity]).await?;
+                }
             }
 
             continue;
@@ -681,6 +723,14 @@ fn slug(raw: String) -> Result<String> {
     Ok(value)
 }
 
+#[derive(Default)]
+pub(crate) struct MemberState {
+    pub role: Option<Role>,
+    pub disabled: bool,
+    pub owner_grant: bool,
+    effective: Option<Role>,
+}
+
 impl Manager<'_, '_> {
     pub async fn add_member(self, github_id: i64, role: Role) -> Result<Uuid> {
         let target = account(self.tx, github_id).await?;
@@ -697,12 +747,22 @@ impl Manager<'_, '_> {
         self.member(identity, role, disabled, false).await
     }
 
-    async fn member(self, id: Uuid, role: Option<Role>, disabled: bool, add: bool) -> Result<()> {
-        let org = self.organization;
+    pub(crate) async fn github_member(&self, github_id: i64) -> Result<MemberState> {
+        self.member_state(account(self.tx, github_id).await?, true)
+            .await
+    }
+
+    pub(crate) async fn member_state(&self, id: Uuid, add: bool) -> Result<MemberState> {
         let previous = self
             .tx
             .query_opt(
-                "SELECT effective::text FROM organization_access a
+                "SELECT role::text, disabled, effective::text,
+                        EXISTS (
+                            SELECT 1 FROM granted_roles g
+                            WHERE g.organization_id = $1 AND g.identity_id = $2
+                              AND (g.current_role_name = 'owner' OR g.stale_role = 'owner')
+                        ) AS owner_grant
+                 FROM organization_access a
                  WHERE organization_id = $1
                    AND identity_id = $2
                    AND (
@@ -713,21 +773,51 @@ impl Manager<'_, '_> {
                              WHERE g.organization_id = $1 AND g.identity_id = $2
                          )
                    )",
-                &[&org, &id],
+                &[&self.organization, &id],
             )
             .await?;
 
-        if previous.is_none() && !add {
+        let Some(row) = previous else {
+            if add {
+                return Ok(MemberState::default());
+            }
+
             return Err(ApiError::new(404, "USER_NOT_FOUND", "成员不属于当前组织"));
+        };
+
+        if add
+            && (row.get::<_, bool>("disabled") || row.get::<_, Option<&str>>("effective").is_some())
+        {
+            return Err(ApiError::new(
+                409,
+                "MEMBER_ALREADY_EXISTS",
+                "此账号已是组织成员，请在成员列表中修改角色或恢复访问",
+            ));
         }
 
-        let old = previous
-            .as_ref()
-            .map(|row| row.try_get::<_, Option<String>>(0))
-            .transpose()?
-            .flatten();
+        Ok(MemberState {
+            role: row
+                .try_get::<_, Option<&str>>("role")?
+                .map(Role::parse)
+                .transpose()?,
+            disabled: row.try_get("disabled")?,
+            owner_grant: row.try_get("owner_grant")?,
+            effective: row
+                .try_get::<_, Option<&str>>("effective")?
+                .map(Role::parse)
+                .transpose()?,
+        })
+    }
 
-        if old.as_deref() == Some("owner") && (disabled || role != Some(Role::Owner)) {
+    async fn member(self, id: Uuid, role: Option<Role>, disabled: bool, add: bool) -> Result<()> {
+        let org = self.organization;
+        let previous = self.member_state(id, add).await?;
+        if previous.role == role && previous.disabled == disabled {
+            return Ok(());
+        }
+
+        let old = previous.effective;
+        if old == Some(Role::Owner) && (disabled || role != Some(Role::Owner)) {
             let retained = self
                 .tx
                 .query_opt(
@@ -842,6 +932,32 @@ impl Manager<'_, '_> {
         .await?;
 
         Ok(id)
+    }
+
+    pub(crate) async fn rule_removal(&self, id: Uuid, require_all: bool) -> Result<(Role, bool)> {
+        let row = self
+            .tx
+            .query_opt(
+                "SELECT r.role::text,
+                        $3 AND r.enabled AND EXISTS (
+                            SELECT 1 FROM access_rules other WHERE other.enabled AND other.id <> r.id
+                        ) AND NOT EXISTS (
+                            SELECT 1 FROM access_rules other
+                            WHERE other.enabled AND other.id <> r.id AND other.kind = r.kind
+                              AND other.github_id IS NOT DISTINCT FROM r.github_id
+                              AND other.org_slug IS NOT DISTINCT FROM r.org_slug
+                              AND other.team_slug IS NOT DISTINCT FROM r.team_slug
+                        ) AS expands_login
+                 FROM access_rules r WHERE r.id = $1 AND r.organization_id = $2",
+                &[&id, &self.organization, &require_all],
+            )
+            .await?
+            .ok_or_else(|| ApiError::new(404, "ACCESS_RULE_NOT_FOUND", "登录规则不存在"))?;
+
+        Ok((
+            Role::parse(row.try_get("role")?)?,
+            row.try_get("expands_login")?,
+        ))
     }
 
     pub async fn delete_rule(self, id: Uuid) -> Result<()> {

@@ -2,7 +2,7 @@ use super::{App, Reply, actions::Action, content::require};
 use crate::{
     access::Role,
     identity::Session,
-    passkeys::Step,
+    passkeys::{Level, Step},
     publication::{
         delivery::{self, Enroll, Settings},
         trust,
@@ -19,6 +19,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio_postgres::Transaction;
 use uuid::Uuid;
 
 pub(super) fn routes() -> Router<App> {
@@ -306,6 +307,42 @@ pub(super) enum Edit {
     },
 }
 
+impl Edit {
+    async fn level(&self, tx: &Transaction<'_>, project: Uuid) -> release::Result<Level> {
+        let Self::Settings { revision, settings } = self else {
+            return Ok(Level::Critical);
+        };
+        let Some(rpm) = &settings.rpm else {
+            return Ok(Level::Normal);
+        };
+
+        let current = tx
+            .query_opt(
+                "SELECT revision, settings FROM distribution_settings WHERE project_id = $1",
+                &[&project],
+            )
+            .await?;
+
+        if current.as_ref().map_or(0, |r| r.get::<_, i64>(0)) != *revision {
+            return Err(release::conflict(
+                "ROW_VERSION_CONFLICT",
+                "分发配置已变化，请刷新后重试",
+            ));
+        }
+
+        let previous = current
+            .map(|r| release::decode::<Settings>(r.get(1)))
+            .transpose()?
+            .and_then(|s| s.rpm);
+
+        if previous.is_none_or(|r| r.require_package_sig) != rpm.require_package_sig {
+            return Ok(Level::Sensitive);
+        }
+
+        Ok(Level::Normal)
+    }
+}
+
 async fn change(
     State(c): State<App>,
     Extension(s): Extension<Session>,
@@ -331,14 +368,18 @@ async fn change(
         Role::Owner
     };
 
-    let proof = match data.authorize(&c, &s, project, action, role).await? {
+    let level = {
+        let mut db = c.db.get().await?;
+        let tx = db.transaction().await?;
+        require(&tx, &s, project, role).await?;
+        let level = data.edit.level(&tx, project).await?;
+        tx.commit().await?;
+        level
+    };
+
+    let proof = match data.authorize(&c, &s, project, action, role, level).await? {
         Step::Ready(proof) => proof,
-        Step::Confirm(options) => {
-            return Ok(Json(json!({
-                "status": "confirm",
-                "options": options
-            })));
-        }
+        Step::Confirm(options) => return super::actions::confirmation(options, level, &c),
     };
 
     let public = match &data.edit {
@@ -349,6 +390,13 @@ async fn change(
     let mut db = c.db.get().await?;
     let tx = db.transaction().await?;
     let (org, _) = proof.consume(&tx, &s).await?;
+
+    if data.edit.level(&tx, project).await? != level {
+        return Err(release::conflict(
+            "ROW_VERSION_CONFLICT",
+            "分发配置已变化，请刷新后重试",
+        ));
+    }
 
     let detail = match &data.edit {
         Edit::State {

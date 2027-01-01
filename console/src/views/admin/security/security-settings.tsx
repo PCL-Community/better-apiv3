@@ -1,16 +1,15 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { localizeApiError } from "@/i18n/errors";
-import { post, confirmAction } from "@/lib/api";
+import { actionSignal, post, confirmAction, notifySecurityChange } from "@/lib/api";
+import { demo } from "@/lib/browser-settings";
 import { formatDateTime } from "@/lib/format";
 import type { securitySummary } from "@/client/accounts";
 import { DeviceDesktopIcon, KeyIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, Label, TextInput } from "@primer/react";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useState } from "react";
 
@@ -47,7 +46,8 @@ export function SecuritySettings({ summary }: { summary: Summary }) {
         setPending(true);
         setIssue("");
         try {
-            const { startRegistration, browserSupportsWebAuthn } =
+            const signal = actionSignal();
+            const { startRegistration, browserSupportsWebAuthn, WebAuthnAbortService } =
                 await import("@simplewebauthn/browser");
             if (!browserSupportsWebAuthn()) {
                 return setIssue(t("unsupported"));
@@ -59,11 +59,20 @@ export function SecuritySettings({ summary }: { summary: Summary }) {
                 `${endpoint}/register`,
                 { label, code: first ? code : undefined },
                 { action: "register", labels: [label] },
+                signal,
             );
 
-            const response = await startRegistration({ optionsJSON: options.publicKey });
+            signal.throwIfAborted();
+            const cancel = () => WebAuthnAbortService.cancelCeremony();
+            signal.addEventListener("abort", cancel, { once: true });
+            const response = await startRegistration({ optionsJSON: options.publicKey }).finally(
+                () => signal.removeEventListener("abort", cancel),
+            );
 
+            signal.throwIfAborted();
             await post(`${endpoint}/finish`, { response, label });
+            notifySecurityChange();
+            signal.throwIfAborted();
 
             setAdding(false);
             setCode("");
@@ -98,6 +107,7 @@ export function SecuritySettings({ summary }: { summary: Summary }) {
                 );
             } else {
                 await post(`${endpoint}/revoke`, { id: id === "others" ? null : id });
+                notifySecurityChange();
             }
 
             showFlash(success, "success");
@@ -262,10 +272,14 @@ export function SecuritySettings({ summary }: { summary: Summary }) {
                                     maxLength={80}
                                     onChange={(e) => setCode(e.target.value)}
                                 />
-                                <FormControl.Caption>{t("codeHint")}</FormControl.Caption>
-                                {summary.setupGithubId && (
+                                <FormControl.Caption>
+                                    {t(demo ? "demoCodeHint" : "codeHint")}
+                                </FormControl.Caption>
+                                {(demo || summary.setupGithubId) && (
                                     <code className="gh-code">
-                                        apiv3ctl enroll {summary.setupGithubId}
+                                        {demo
+                                            ? "bun run demo --enroll"
+                                            : `apiv3ctl enroll ${summary.setupGithubId}`}
                                     </code>
                                 )}
                             </FormControl>

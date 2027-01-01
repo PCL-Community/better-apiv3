@@ -1,61 +1,48 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
 
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
 import { listStorageMirrors } from "@/client/mirrors";
-import { getOrganizationProject } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 
 import { MirrorManager } from "./mirror-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Mirrors");
+export async function load(input: ProjectInput) {
+    const {
+        params: { projectId },
+        queries: { read },
+    } = input;
+    const [{ orgId, organization, role, project }, mirrors] = await Promise.all([
+        loadProject(input),
+        listStorageMirrors(read, projectId),
+    ]);
+
     return {
-        title: t("title"),
+        title: getTranslations("Mirrors")("title"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        mirrors,
     };
 }
 
-export default async function MirrorsPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects] = await Promise.all([
-        getTranslations("Mirrors"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    let mirrors;
-    try {
-        [organization, role, project, mirrors] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listStorageMirrors(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
+export default function MirrorsPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    mirrors,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Mirrors");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -73,6 +60,6 @@ export default async function MirrorsPage({
                 mirrors={mirrors}
                 canManage={role === "owner" || role === "maintainer"}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

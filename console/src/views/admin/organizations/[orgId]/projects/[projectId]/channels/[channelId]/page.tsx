@@ -1,9 +1,9 @@
-import { getOrganization, getOrganizationRole, requireAccount } from "@/client/accounts";
+import type { ProjectInput } from "@/client/queries";
 import { getSparkleConfig, listRepoConfigs } from "@/client/distribution";
 import { getTranslations } from "@/client/language";
 import { listStorageMirrors } from "@/client/mirrors";
 import { notFound } from "@/client/navigation";
-import { getOrganizationProject, listProjectChannels, listProjectTargets } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
 import {
     channelSettings,
@@ -12,65 +12,32 @@ import {
     hasChannelAutomation,
     releasePlans,
 } from "@/client/releases";
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import type { Metadata } from "next";
+import { AdminPage } from "@/components/admin-page";
 
 import { publicationAccess, visiblePlans } from "../../automation/access";
 import { ChannelView } from "./channel-view";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Channels");
-    return {
-        title: t("detailMetaTitle"),
-    };
-}
-
-export default async function ChannelPage({
-    params,
-    searchParams,
-}: {
-    searchParams: Promise<{ tab?: string }>;
-    params: Promise<{
-        orgId: string;
-        projectId: string;
-        channelId: string;
-    }>;
-}) {
-    const { orgId, projectId, channelId } = await params;
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Channels"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-    let organization;
-    let role;
-    let project;
-    let channels;
-    try {
-        [organization, role, project, channels] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectChannels(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
-        notFound();
-    }
+export async function load(input: ProjectInput<"channelId">) {
+    const {
+        account,
+        queries: { read },
+    } = input;
+    const {
+        orgId,
+        projectId,
+        project,
+        organization,
+        role,
+        channels,
+        targets: projectTargets,
+    } = await loadProject(input);
+    const { channelId } = input.params;
     const channel = channels.find((item) => item.id === channelId);
     if (!channel) {
         notFound();
     }
-    const access = await publicationAccess(session.user.id, project, role);
-    const requested = (await searchParams).tab;
+    const access = await publicationAccess(read, account.user.id, project, role);
+    const requested = input.searchParams.tab;
     const tab =
         requested === "history" || (requested === "settings" && role !== "viewer")
             ? requested
@@ -87,27 +54,73 @@ export default async function ChannelPage({
         sparkle,
         mirrors,
     ] = await Promise.all([
-        settings ? channelSettings(projectId, channelId) : [],
-        settings ? listProjectTargets(orgId, projectId) : [],
+        settings ? channelSettings(read, projectId, channelId) : [],
+        settings ? projectTargets : [],
         tab === "history"
-            ? releasePlans(projectId, { channelId })
-            : releasePlans(projectId, { channelId, limit: 4 }),
-        currentUpdates(projectId),
+            ? releasePlans(read, projectId, { channelId })
+            : releasePlans(read, projectId, { channelId, limit: 4 }),
+        currentUpdates(read, projectId),
         tab === "settings"
             && role !== "owner"
             && (access
                 ? access.channels.some((item) => item.id === channelId)
-                : hasChannelAutomation(projectId, channelId)),
-        settings && access.owner ? getBuildProfile(projectId) : null,
-        settings && access.owner ? listRepoConfigs(projectId) : [],
-        settings && access.owner ? getSparkleConfig(projectId) : null,
-        settings && access.owner ? listStorageMirrors(projectId) : [],
+                : hasChannelAutomation(read, projectId, channelId)),
+        settings && access.owner ? getBuildProfile(read, projectId) : null,
+        settings && access.owner ? listRepoConfigs(read, projectId) : [],
+        settings && access.owner ? getSparkleConfig(read, projectId) : null,
+        settings && access.owner ? listStorageMirrors(read, projectId) : [],
     ]);
     const row = rows[0];
+
+    return {
+        title: getTranslations("Channels")("detailMetaTitle"),
+        orgId,
+        projectId,
+        organization,
+        project,
+        role,
+        channels,
+        access,
+        channel,
+        tab,
+        profile,
+        repositories,
+        sparkle,
+        mirrors,
+        plans,
+        row,
+        targets,
+        deletionRequiresOwner,
+        updates,
+    } as const;
+}
+
+export default function ChannelPage({
+    orgId,
+    projectId,
+    organization,
+    project,
+    role,
+    channels,
+    access,
+    channel,
+    tab,
+    profile,
+    repositories,
+    sparkle,
+    mirrors,
+    plans,
+    row,
+    targets,
+    deletionRequiresOwner,
+    updates,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Channels");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
+
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -144,6 +157,6 @@ export default async function ChannelPage({
                 canDelete={!deletionRequiresOwner && channels.length > 1 && !plans.length}
                 update={updates.find((item) => item.channelId === channel.id) ?? null}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

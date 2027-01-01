@@ -1,5 +1,6 @@
 import type { Payload } from "./contract";
-import { confirmAction, read } from "@/lib/api";
+import type { Read } from "./queries";
+import { confirmAction } from "@/lib/api";
 import type { MirrorTask, StorageMirrorDto } from "./types";
 
 type Mirror = Pick<
@@ -52,7 +53,10 @@ function status(mirror: Mirror): StorageMirrorDto["syncStatus"] {
     return mirror.ready === mirror.total ? "ready" : "pending";
 }
 
-export async function listStorageMirrors(projectId: string): Promise<StorageMirrorDto[]> {
+export async function listStorageMirrors(
+    read: Read,
+    projectId: string,
+): Promise<StorageMirrorDto[]> {
     const { items } = await read<{ items: Mirror[] }>(`/control/projects/${projectId}/mirrors`);
 
     return items.map((item) => ({

@@ -1,64 +1,54 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
 
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
 import { getPublicLobbyStatus, listLobbyServices } from "@/client/lobby";
-import { getOrganizationProject } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 
 import { LobbyManager } from "./lobby-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Lobby");
+export async function load(input: ProjectInput) {
+    const {
+        params: { projectId },
+        queries: { read },
+    } = input;
+    const [{ orgId, organization, role, project }, services, { status }] = await Promise.all([
+        loadProject(input),
+        listLobbyServices(read, input.params.orgId, projectId),
+        getPublicLobbyStatus(read, projectId),
+    ]);
+    const canManageSensitive = role === "maintainer" || role === "owner";
+
     return {
-        title: t("title"),
+        title: getTranslations("Lobby")("title"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        services,
+        status,
+        canManageSensitive,
     };
 }
 
-export default async function LobbyPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects] = await Promise.all([
-        getTranslations("Lobby"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    let services;
-    try {
-        [organization, role, project, services] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listLobbyServices(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
-
-    const { status } = await getPublicLobbyStatus(projectId);
-    const canManageSensitive = role === "maintainer" || role === "owner";
+export default function LobbyPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    services,
+    status,
+    canManageSensitive,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Lobby");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -79,6 +69,6 @@ export default async function LobbyPage({
                 canManage={role !== "viewer"}
                 canManageCredentials={canManageSensitive}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

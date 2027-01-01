@@ -1,5 +1,3 @@
-"use client";
-
 import { FlashProvider } from "@/components/admin/flash";
 import { ConfirmAction } from "@/components/admin/confirm-action";
 import { FishLogo } from "@/components/fish-logo";
@@ -11,9 +9,9 @@ import { UserMenu } from "@/components/user-menu";
 import type { OrgRole } from "@/modules/access/roles";
 import { BookIcon, ThreeBarsIcon } from "@primer/octicons-react";
 import { Dialog, IconButton, LinkButton } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import Link from "@/client/link";
-import { PagePath } from "@/client/navigation";
+import { PagePath, usePathname } from "@/client/navigation";
 import React, { useContext, useRef, useState } from "react";
 
 type OrganizationSummary = {
@@ -33,6 +31,7 @@ export function AdminShell({
     children: React.ReactNode;
 }) {
     const pathname = useContext(PagePath);
+    const targetOrganization = usePathname().match(/^\/admin\/organizations\/([^/]+)/)?.[1];
     const t = useTranslations("Nav");
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const mobileNavButton = useRef<HTMLButtonElement>(null);
@@ -46,7 +45,7 @@ export function AdminShell({
 
     return (
         <FlashProvider>
-            <ConfirmAction />
+            <ConfirmAction organization={currentOrganization?.name} />
             <header className="admin-topbar">
                 <div className="admin-topbar-context">
                     <Link
@@ -105,7 +104,11 @@ export function AdminShell({
                             />
                         </div>
                     ) : null}
-                    <UserMenu user={user} />
+                    <UserMenu
+                        key={currentOrganization?.id}
+                        user={user}
+                        organizationId={currentOrganization?.id}
+                    />
                 </div>
             </header>
 
@@ -113,6 +116,7 @@ export function AdminShell({
                 <div className="admin-org-shell">
                     <aside
                         className="admin-sidebar"
+                        inert={targetOrganization !== currentOrganization.id}
                         aria-label={t("orgNav")}
                     >
                         <div className="admin-sidebar-inner">

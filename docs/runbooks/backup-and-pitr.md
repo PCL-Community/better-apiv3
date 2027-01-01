@@ -29,15 +29,18 @@ manifest digest and the publication checkpoint in a separate trusted inventory. 
 checkpoint matches the one obtained before the backup. Store an encrypted copy of the entire
 directory off host. A named volume on the same machine is only a staging location.
 
-The database archive excludes active sessions, OAuth transactions, temporary enrollment codes,
-confirmation challenges and pending release proposals. Enrolled passkeys and the requirement to
-finish registration remain. Users must sign in again. Reissue any needed setup code.
+The database archive excludes active sessions, sudo grants, OAuth transactions, temporary enrollment
+codes, confirmation challenges and pending release proposals. Enrolled passkeys and the requirement
+to finish registration remain. Users must sign in again and verify their next sensitive action.
+Reissue any needed setup code.
 
 ## Restore to an isolated environment
 
 1. Provision an empty database and a fresh object prefix with the matching image. Use the database
    roles from [deployment](deployment.md). Grant schema creation to the migration role. Run the
-   restore **before** `migrate`. Keep all writers and external integrations stopped.
+   restore **before** `migrate`. Keep all writers and external integrations stopped. For a backup
+   made before migration 014, restore and verify it with the image that created it, then follow the
+   [upgrade procedure](deployment.md#upgrading-an-existing-installation-to-sudo-mode).
 2. Select the trusted manifest digest for this backup and the independently recorded latest
    checkpoint. If their publication states differ, recover the intervening facts before serving
    clients. Never take both values from an unverified backup directory.
@@ -74,7 +77,8 @@ object versions in addition to the portable backup. Retain object versions and d
 at least the database recovery window. Restore PostgreSQL and the object store to the same point in
 an isolated stack. Bring forward any publication, signing or external effect accepted after that
 point. Verify the current checkpoint and objects before serving clients. A physical restore may
-contain valid sessions and codes, so invalidate temporary access before allowing sign-in.
+contain valid sessions, sudo grants, challenges and codes. Invalidate temporary access before
+allowing sign-in. Deleting sessions also removes their sudo grants through the foreign key.
 
 PostgreSQL owns the job queue, release state and object references. A new Redis instance can start
 with empty counters. Use a separate namespace for the recovery drill.

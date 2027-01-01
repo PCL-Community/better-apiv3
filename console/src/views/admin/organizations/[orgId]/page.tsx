@@ -2,40 +2,39 @@ import { AdminPage } from "@/components/admin-page";
 import { EmptyState } from "@/components/admin/empty-state";
 import { StatCard } from "@/components/admin/stat-card";
 import { RoleBadge } from "@/components/role-badge";
-import { ApiClientError as ApiError } from "@/lib/api";
-import { getOrganization, listAccessRules, listMembers } from "@/client/accounts";
+import type { OrganizationInput } from "@/client/queries";
+import { organizationOf, listAccessRules, listMembers } from "@/client/accounts";
 import { listOrganizationProjects } from "@/client/projects";
 import { PeopleIcon, ProjectIcon, ShieldLockIcon } from "@primer/octicons-react";
 import { CounterLabel, Label, Link } from "@primer/react";
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Orgs");
-    return { title: t("overviewTitle") };
+export async function load({ params: { orgId }, account, queries }: OrganizationInput) {
+    const organization = organizationOf(account, orgId);
+    const [members, rules, projects] = await Promise.all([
+        listMembers(queries.read, orgId),
+        listAccessRules(queries.read, orgId),
+        listOrganizationProjects(orgId, queries.read),
+    ]);
+    return {
+        title: getTranslations("Orgs")("overviewTitle"),
+        orgId,
+        organization,
+        members,
+        rules,
+        projects,
+    };
 }
 
-export default async function OrganizationPage({ params }: { params: Promise<{ orgId: string }> }) {
-    const { orgId } = await params;
-    const [t, tNav] = await Promise.all([getTranslations("Orgs"), getTranslations("Nav")]);
-
-    let organization;
-
-    try {
-        organization = await getOrganization(orgId);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    const [members, rules, projects] = await Promise.all([
-        listMembers(orgId),
-        listAccessRules(orgId),
-        listOrganizationProjects(orgId),
-    ]);
+export default function OrganizationPage({
+    orgId,
+    organization,
+    members,
+    rules,
+    projects,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Orgs");
+    const tNav = getTranslations("Nav");
 
     return (
         <AdminPage

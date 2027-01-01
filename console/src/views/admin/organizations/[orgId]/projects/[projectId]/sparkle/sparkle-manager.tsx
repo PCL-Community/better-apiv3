@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { useFlash } from "@/components/admin/flash";
 import { ListToolbar } from "@/components/admin/list-toolbar";
@@ -18,9 +16,9 @@ import type {
 import { CopyIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, IconButton, Label, Link, Select } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import NextLink from "@/client/link";
-import { useRouter } from "@/client/navigation";
+import { useRefresh } from "@/client/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { PublicationDialog } from "./publication-dialogs";
@@ -82,9 +80,9 @@ export function SparkleManager({
     const common = useTranslations("Common");
     const locale = useLocale();
     const { showFlash } = useFlash();
-    const router = useRouter();
+    const refreshData = useRefresh();
     const [refreshing, startTransition] = useTransition();
-    const refresh = () => startTransition(() => router.refresh());
+    const refresh = () => startTransition(() => refreshData("distribution"));
     const { params, changeFilters } = useListFilters();
     const channelFilter = channels.find(({ id }) => id === params.get("channel"))?.id ?? "";
     const state = params.get("state") ?? "";

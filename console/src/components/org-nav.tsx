@@ -1,5 +1,3 @@
-"use client";
-
 import {
     GearIcon,
     HistoryIcon,
@@ -9,8 +7,8 @@ import {
     ShieldLockIcon,
 } from "@primer/octicons-react";
 import { NavList } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { usePathname } from "next/navigation";
+import { useTranslations } from "use-intl";
+import { usePathname } from "@/client/navigation";
 import React from "react";
 
 type OrgNavKey = "overview" | "projects" | "members" | "accessRules" | "audit" | "orgSettings";

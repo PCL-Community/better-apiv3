@@ -22,8 +22,10 @@
 !signer/tests/mock/src/**
 !console/
 !console/package.json
-!console/build.mjs
-!console/next.config.ts
+!console/index.html
+!console/vite.config.ts
+!console/public/
+!console/public/**
 !console/tsconfig.json
 !console/messages/
 !console/messages/**

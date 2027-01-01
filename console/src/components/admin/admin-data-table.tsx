@@ -1,10 +1,8 @@
-"use client";
-
 import { EmptyState } from "@/components/admin/empty-state";
 import { useMobileLayout } from "@/components/admin/use-mobile-layout";
 import type { Column, UniqueRow } from "@primer/react/experimental";
 import { DataTable, Table } from "@primer/react/experimental";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useId } from "react";
 
 export function AdminDataTable<T extends UniqueRow>({

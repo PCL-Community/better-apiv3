@@ -1,9 +1,7 @@
-"use client";
-
 import { UI_LOCALE_COOKIE, UI_LOCALE_LABELS, UI_LOCALES, type UiLocale } from "@/i18n/config";
 import { GlobeIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 function persistUiLocaleCookie(nextLocale: UiLocale) {
     const secure = window.location.protocol === "https:" ? "; secure" : "";

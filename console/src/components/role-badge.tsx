@@ -1,8 +1,6 @@
-"use client";
-
 import type { OrgRole } from "@/modules/access/roles";
 import { Label } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 const roleVariants: Record<
     OrgRole,

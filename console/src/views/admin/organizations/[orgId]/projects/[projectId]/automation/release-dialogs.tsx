@@ -16,7 +16,7 @@ import {
     Textarea,
     TextInput,
 } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { type ReactNode, useState } from "react";
 
 type Dashboard = Awaited<ReturnType<typeof settingsFor>>;

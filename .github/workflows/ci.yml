@@ -13,6 +13,7 @@ concurrency:
     cancel-in-progress: true
 
 env:
+    CARGO_INCREMENTAL: "0"
     CARGO_PROFILE_DEV_DEBUG: "0"
     CONTAINER_ENGINE: docker
 
@@ -50,12 +51,14 @@ jobs:
                   rustup component add rustfmt clippy
                   bun install --frozen-lockfile --ignore-scripts
 
-            - name: Check Rust and Next.js
+            - name: Check Rust and the console
               run: |
                   cargo fmt --all --check
                   bun run format:check
                   bun run lint
                   bun run typecheck
+                  bun run console:test
+                  bun test --no-env-file ./scripts
                   cargo test --locked --workspace --all-targets
                   cargo build --locked --workspace --bins
                   APIV3_CONFIG=backend/apiv3.example.yaml target/debug/apiv3ctl check

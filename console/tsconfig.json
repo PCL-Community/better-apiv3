@@ -5,7 +5,7 @@
         "module": "esnext",
         "moduleResolution": "bundler",
         "jsx": "react-jsx",
-        "types": ["next", "node", "react"],
+        "types": ["vite/client", "react"],
         "skipLibCheck": true,
         "strict": true,
         "noEmit": true,
@@ -14,21 +14,9 @@
         "paths": {
             "@/*": ["./src/*"]
         },
-        "plugins": [
-            {
-                "name": "next"
-            }
-        ],
         "incremental": true,
-        "allowJs": true,
         "esModuleInterop": true
     },
-    "include": [
-        "next-env.d.ts",
-        ".next/types/**/*.ts",
-        "src",
-        "next.config.ts",
-        ".next/dev/types/**/*.ts"
-    ],
+    "include": ["src"],
     "exclude": ["node_modules"]
 }

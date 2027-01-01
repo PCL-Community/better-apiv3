@@ -1,7 +1,5 @@
-"use client";
-
 import { ToggleSwitch } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 export function LabeledToggle({
     id,

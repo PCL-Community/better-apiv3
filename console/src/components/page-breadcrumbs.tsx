@@ -1,5 +1,3 @@
-"use client";
-
 import { Breadcrumbs } from "@primer/react";
 
 export type BreadcrumbItem = {

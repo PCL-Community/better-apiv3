@@ -74,7 +74,7 @@ async fn capacity_pause_during_reads() {
     lab.assert_state(approval.id, "published").await;
 
     let mut driver = Command::new("node")
-        .arg("interop/capacity.mjs")
+        .arg("interop/capacity.ts")
         .arg(origin.port().to_string())
         .stdout(Stdio::piped())
         .kill_on_drop(true)

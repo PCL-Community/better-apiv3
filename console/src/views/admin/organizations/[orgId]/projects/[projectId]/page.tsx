@@ -1,21 +1,15 @@
-import { ProjectPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
+import { AdminPage } from "@/components/admin-page";
 import { CreateAnnouncementButton } from "@/components/admin/create-announcement-button";
 import { EmptyState } from "@/components/admin/empty-state";
 import { StatCard } from "@/components/admin/stat-card";
 import { RoleBadge } from "@/components/role-badge";
-import { ApiClientError as ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { hasRequiredRole } from "@/modules/access/roles";
 
-import {
-    projectOverview,
-    getOrganizationProject,
-    listProjectChannels,
-    listProjectTargets,
-} from "@/client/projects";
+import { projectOverview, loadProject } from "@/client/projects";
 import { getBuildProfile, currentUpdates, publicationChannels } from "@/client/releases";
 import { getPublicLobbyStatus } from "@/client/lobby";
-import { getOrganization } from "@/client/accounts";
 import type { ProjectRepoConfigDto, SparkleConfigDto } from "@/client/types";
 import { listRepoConfigs, getSparkleConfig } from "@/client/distribution";
 
@@ -34,18 +28,9 @@ import {
     XCircleIcon,
 } from "@primer/octicons-react";
 import { CounterLabel, Label, Link, LinkButton, Text } from "@primer/react";
-import type { Metadata } from "next";
 import { getLocale, getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 import React from "react";
 import { HealthLabel } from "./lobby/health";
-
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("ProjectOverview");
-    return {
-        title: t("title"),
-    };
-}
 
 function ChecklistItem({
     status,
@@ -98,53 +83,73 @@ function distributionStateVariant(state: string): "success" | "attention" | "dan
     return "secondary";
 }
 
-export default async function ProjectOverviewPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects, locale] = await Promise.all([
-        getTranslations("ProjectOverview"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-        getLocale(),
+export async function load(input: ProjectInput) {
+    const {
+        queries: { read },
+        params: { orgId, projectId },
+    } = input;
+    const [
+        { organization, role, project, targets, channels },
+        sparkleConfig,
+        repoConfigs,
+        overview,
+        current,
+        configured,
+        profile,
+        { status: lobby },
+    ] = await Promise.all([
+        loadProject(input),
+        getSparkleConfig(read, projectId),
+        listRepoConfigs(read, projectId),
+        projectOverview(read, orgId, projectId),
+        currentUpdates(read, projectId),
+        publicationChannels(read, projectId),
+        getBuildProfile(read, projectId),
+        getPublicLobbyStatus(read, projectId),
     ]);
 
-    let organization;
-    let project;
-    let targets;
-    let channels;
-    let sparkleConfig: SparkleConfigDto | null = null;
-    let repoConfigs: ProjectRepoConfigDto[] = [];
-    try {
-        [organization, project, targets, channels, sparkleConfig, repoConfigs] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectTargets(orgId, projectId),
-            listProjectChannels(orgId, projectId),
-            getSparkleConfig(projectId),
-            listRepoConfigs(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
+    return {
+        title: getTranslations("ProjectOverview")("title"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        targets,
+        channels,
+        sparkleConfig,
+        repoConfigs,
+        overview,
+        current,
+        configured,
+        profile,
+        lobby,
+    };
+}
 
-    const { role } = organization;
+export default function ProjectOverviewPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    targets,
+    channels,
+    sparkleConfig,
+    repoConfigs,
+    overview,
+    current,
+    configured,
+    profile,
+    lobby,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("ProjectOverview");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
+    const locale = getLocale();
+    const automation = getTranslations("Automation");
+    const releaseFlow = getTranslations("ReleaseFlow");
     const projectBase = `/admin/organizations/${orgId}/projects/${projectId}`;
-    const [overview, current, configured, profile, automation, releaseFlow, { status: lobby }] =
-        await Promise.all([
-            projectOverview(orgId, projectId),
-            currentUpdates(projectId),
-            publicationChannels(projectId),
-            getBuildProfile(projectId),
-            getTranslations("Automation"),
-            getTranslations("ReleaseFlow"),
-            getPublicLobbyStatus(projectId),
-        ]);
     const {
         releases,
         totalReleases,
@@ -289,9 +294,7 @@ export default async function ProjectOverviewPage({
     const hasDistribution = Boolean(sparkleConfig) || repoConfigs.length > 0;
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -813,38 +816,33 @@ export default async function ProjectOverviewPage({
                     </section>
                 </div>
 
-                {hasDistribution
-                    ? await DistributionPanel({
-                          orgId,
-                          projectId,
-                          projectBase,
-                          sparkleConfig,
-                          repoConfigs,
-                      })
-                    : null}
+                {hasDistribution && (
+                    <DistributionPanel
+                        overview={overview}
+                        projectBase={projectBase}
+                        sparkleConfig={sparkleConfig}
+                        repoConfigs={repoConfigs}
+                    />
+                )}
             </div>
-        </ProjectPage>
+        </AdminPage>
     );
 }
 
-async function DistributionPanel({
-    orgId,
-    projectId,
+function DistributionPanel({
+    overview,
     projectBase,
     sparkleConfig,
     repoConfigs,
 }: {
-    orgId: string;
-    projectId: string;
+    overview: Awaited<ReturnType<typeof projectOverview>>;
     projectBase: string;
     sparkleConfig: SparkleConfigDto | null;
     repoConfigs: ProjectRepoConfigDto[];
 }) {
-    const [t, locale, { latestSparklePublication, publications, packages }] = await Promise.all([
-        getTranslations("ProjectOverview"),
-        getLocale(),
-        projectOverview(orgId, projectId),
-    ]);
+    const t = getTranslations("ProjectOverview");
+    const locale = getLocale();
+    const { latestSparklePublication, publications, packages } = overview;
     const aptConfig = repoConfigs.find((c) => c.format === "apt");
     const rpmConfig = repoConfigs.find((c) => c.format === "rpm");
     const latestRepoPublication = (format: "apt" | "rpm") =>

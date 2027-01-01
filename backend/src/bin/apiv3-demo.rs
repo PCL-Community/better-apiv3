@@ -5,6 +5,10 @@ use tokio::net::{TcpListener, UnixStream};
 async fn main() -> anyhow::Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("console") => demo::start().await,
+        Some("enroll") => {
+            println!("{}", demo::enroll().await?);
+            Ok(())
+        }
         Some("gateway") => {
             let listener = TcpListener::bind("0.0.0.0:3400").await?;
 
@@ -18,6 +22,6 @@ async fn main() -> anyhow::Result<()> {
                 });
             }
         }
-        _ => anyhow::bail!("Usage: apiv3-demo console|gateway"),
+        _ => anyhow::bail!("Usage: apiv3-demo console|gateway|enroll"),
     }
 }

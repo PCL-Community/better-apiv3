@@ -1,8 +1,6 @@
-"use client";
-
 import { BaseStyles } from "@primer/react";
 import { ThemeProvider } from "@primer/react/next";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useEffect } from "react";
 
 type ColorMode = "auto" | "day" | "night";

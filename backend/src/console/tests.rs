@@ -8,6 +8,35 @@ use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
+use webauthn_authenticator_rs::{WebauthnAuthenticator, softpasskey::SoftPasskey};
+
+pub(super) async fn enroll(app: &Router, db: &Pool, token: &str) -> SoftPasskey {
+    let mut key = SoftPasskey::new(true);
+    let code = crate::passkeys::issue_enrollment(db, 71, false)
+        .await
+        .unwrap();
+    let data = json!({"label": "Test key", "code": code}).to_string();
+    let challenge =
+        body(request(app, "/control/security/register", token, Some(&data), 200).await).await;
+    let response = key
+        .do_registration(
+            "http://localhost:3400".parse().unwrap(),
+            serde_json::from_value(challenge["options"].clone()).unwrap(),
+        )
+        .unwrap();
+
+    let finish = json!({"label": "Test key", "response": response}).to_string();
+    request(app, "/control/security/finish", token, Some(&finish), 200).await;
+    key
+}
+
+pub(super) fn confirm(device: &mut SoftPasskey, challenge: Value) -> Value {
+    let options = serde_json::from_value(challenge["options"].clone()).unwrap();
+    let proof = device
+        .do_authentication("http://localhost:3400".parse().unwrap(), options)
+        .unwrap();
+    json!(proof)
+}
 
 #[derive(Deserialize)]
 struct TokenRequest {
@@ -80,6 +109,7 @@ pub(super) async fn console_with(
         allowed_github_ids: if allowed { vec![71] } else { vec![] },
         require_all_rules: false,
         require_passkey: false,
+        sudo_timeout_minutes: 15,
     };
 
     let mut state = Control::new(
@@ -250,13 +280,37 @@ async fn sign_in_authorize_commit_and_sign_out() {
     .to_string();
 
     let path = format!("{path}/access");
-    request(&app, &path, &token, Some(&change), 200).await;
+    request(&app, &path, &token, Some(&change), 428).await;
+    let mut key = enroll(&app, &db, &token).await;
+    let prompt = body(request(&app, &path, &token, Some(&change), 200).await).await;
+    assert_eq!(prompt["sudoTimeoutMinutes"], 15);
+    let mut renewed: Value = serde_json::from_str(&change).unwrap();
+    renewed["proof"] = confirm(&mut key, prompt);
+    request(&app, &path, &token, Some(&renewed.to_string()), 200).await;
     request(&app, &path, &token, Some(&change), 409).await;
 
     let after = body(request(&app, &path, &token, None, 200).await).await;
     assert_eq!(after["rules"].as_array().unwrap().len(), 1);
 
+    let sudo = format!("/control/organizations/{org}/sudo");
+    conn.batch_execute("UPDATE sessions SET refreshed_at = now() - interval '6 minutes'")
+        .await
+        .unwrap();
+    let status = body(request(&app, &sudo, &token, None, 200).await).await;
+    assert!((1..=900).contains(&status["remainingSeconds"].as_i64().unwrap()));
+    assert!(
+        conn.query_one(
+            "SELECT refreshed_at < now() - interval '5 minutes' FROM sessions",
+            &[]
+        )
+        .await
+        .unwrap()
+        .get::<_, bool>(0)
+    );
+
     let new_token = cookie(&login(&app).await);
+    let status = body(request(&app, &sudo, &new_token, None, 200).await).await;
+    assert_eq!(status["remainingSeconds"], 0);
     let security = body(request(&app, "/control/security", &new_token, None, 200).await).await;
     assert_eq!(security["sessions"].as_array().unwrap().len(), 2);
 
@@ -385,6 +439,7 @@ async fn browser() {
         allowed_github_ids: vec![71],
         require_all_rules: false,
         require_passkey: false,
+        sudo_timeout_minutes: 7,
     };
 
     let mut state = Control::new(
@@ -474,7 +529,7 @@ async fn browser() {
 
     let run = tokio::task::spawn_blocking(move || {
         std::process::Command::new("node")
-            .arg(format!("console/tests/{test}.mjs"))
+            .arg(format!("console/tests/{test}.ts"))
             .current_dir("..")
             .env_remove("APIV3_CONFIG")
             .env("BASE_URL", &origin)
@@ -680,7 +735,7 @@ async fn mirror_fixture() -> (
 }
 
 #[tokio::test]
-#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.mjs"]
+#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.ts"]
 async fn mirror_transfers() {
     use crate::{jobs, mirrors, worker::Worker};
 
@@ -971,7 +1026,7 @@ async fn job_stream_resume_quota_revocation_and_mirror_edits() {
 }
 
 #[tokio::test]
-#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.mjs"]
+#[ignore = "requires isolated transport servers, run node backend/interop/mirrors.ts"]
 async fn mirror_transfers_restart() {
     use crate::{jobs, worker::Worker};
     use tokio::time::{Duration, sleep, timeout};

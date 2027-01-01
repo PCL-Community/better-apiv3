@@ -17,12 +17,17 @@ namespace: "apiv3"
 
 # Enable the console after building the static assets.
 # Use HTTPS in production. Plain HTTP is restricted to localhost.
+# require_passkey shows the enrollment requirement to all accounts.
+# Sensitive actions share a fixed window per session and organization (1–720 minutes).
+# The timeout applies to new windows only, up to the session's twelve-hour limit.
+# Activity never extends a window. Critical actions always require fresh verification.
 # console:
 #   origin: "http://localhost:3400"
 #   assets: "console/dist"
 #   allowed_github_ids: [123456]
 #   require_all_rules: false
 #   require_passkey: false
+#   sudo_timeout_minutes: 15
 
 # S3 uses path-style requests. The public URL must address the root of this bucket.
 # Set APIV3_S3_ACCESS_KEY_ID and APIV3_S3_SECRET_ACCESS_KEY in the service environment.

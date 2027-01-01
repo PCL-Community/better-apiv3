@@ -1,6 +1,6 @@
 import { DownloadIcon, KeyIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import type { PublicationAccess } from "./access";
 import type { usePublication } from "./use-publication";
 

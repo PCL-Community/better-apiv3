@@ -1,9 +1,7 @@
-"use client";
-
 import { signIn } from "@/client/accounts";
 import { MarkGithubIcon } from "@primer/octicons-react";
 import { Banner, Button } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useState } from "react";
 
 export function LoginForm() {

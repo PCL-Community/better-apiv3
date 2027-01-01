@@ -1,5 +1,8 @@
 import type { Payload } from "./contract";
-import { ApiClientError, confirmAction, read } from "@/lib/api";
+import { actionSignal, ApiClientError, confirmAction } from "@/lib/api";
+import type { Read } from "./queries";
+import { fingerprint, sha256Hex } from "@/lib/key-fingerprint";
+import { differences } from "./changes";
 import type { Format, Configuration, Repository } from "./distribution-model";
 import type {
     ProjectRepoConfigDto,
@@ -31,12 +34,15 @@ type Distribution = {
 
 const path = (project: string) => `/control/projects/${project}/distribution`;
 
-function distribution(project: string) {
+function distribution(read: Read, project: string) {
     return read<Distribution>(path(project));
 }
 
-export async function listRepoConfigs(project: string): Promise<ProjectRepoConfigDto[]> {
-    const data = await distribution(project);
+export async function listRepoConfigs(
+    read: Read,
+    project: string,
+): Promise<ProjectRepoConfigDto[]> {
+    const data = await distribution(read, project);
     const formats: Format[] = ["apt", "rpm"];
 
     return formats.flatMap((format) => {
@@ -67,8 +73,8 @@ export async function listRepoConfigs(project: string): Promise<ProjectRepoConfi
     });
 }
 
-export async function repositoryTrust(project: string, format: Format) {
-    const info = await distribution(project);
+export async function repositoryTrust(read: Read, project: string, format: Format) {
+    const info = await distribution(read, project);
     const keyring = info.keyrings.find((k) => k.format === format);
 
     if (!keyring) {
@@ -91,8 +97,14 @@ type RepoForm = Pick<
         >
     >;
 
-export async function configureRepository(project: string, format: Format, form: RepoForm) {
-    const data = await distribution(project);
+export async function configureRepository(
+    read: Read,
+    project: string,
+    format: Format,
+    form: RepoForm,
+) {
+    const signal = actionSignal();
+    const data = await distribution(read, project);
     const previous = data.settings[format];
 
     const repository: Repository = {
@@ -110,11 +122,14 @@ export async function configureRepository(project: string, format: Format, form:
         requirePackageSig: form.rpmRequirePackageSig ?? true,
     };
 
-    return save(data, { ...data.settings, [format]: repository }, format.toUpperCase());
+    return save(data, { ...data.settings, [format]: repository }, format.toUpperCase(), signal);
 }
 
-export async function getSparkleConfig(project: string): Promise<SparkleConfigDto | null> {
-    const data = await distribution(project);
+export async function getSparkleConfig(
+    read: Read,
+    project: string,
+): Promise<SparkleConfigDto | null> {
+    const data = await distribution(read, project);
     const feed = data.settings.sparkle;
 
     if (!feed) {
@@ -138,8 +153,9 @@ export async function getSparkleConfig(project: string): Promise<SparkleConfigDt
 
 export type SparkleForm = Omit<SparkleConfigDto, "projectId" | "createdAt" | "updatedAt">;
 
-export async function configureFeed(project: string, form: SparkleForm) {
-    const data = await distribution(project);
+export async function configureFeed(read: Read, project: string, form: SparkleForm) {
+    const signal = actionSignal();
+    const data = await distribution(read, project);
     const feed = data.settings.sparkle;
 
     const sparkle = {
@@ -159,16 +175,39 @@ export async function configureFeed(project: string, form: SparkleForm) {
         enclosureBaseUrl: form.enclosureBaseUrl?.replace(/\/+$/, "") || null,
     };
 
-    return save(data, { ...data.settings, sparkle }, "Sparkle");
+    return save(data, { ...data.settings, sparkle }, "Sparkle", signal);
 }
 
-async function save(data: Distribution, settings: Configuration, label: string) {
+async function save(
+    data: Distribution,
+    settings: Configuration,
+    label: string,
+    signal: AbortSignal,
+) {
+    const before = data.settings.rpm;
+    const after = settings.rpm;
+
     await confirmAction(
         path(data.id),
         {
             edit: { kind: "settings", revision: data.revision, settings },
         } satisfies Payload<"editDistribution">,
-        { action: "distribution", labels: [data.name, label] },
+        {
+            action: "distribution",
+            labels: [data.name, label],
+            changes: differences(
+                [
+                    "rpmSignatures",
+                    before?.requirePackageSig ?? true,
+                    after?.requirePackageSig ?? true,
+                ],
+                ["status", before?.enabled, after?.enabled],
+                ["packageNames", before?.packageNames.join(", "), after?.packageNames.join(", ")],
+                ["retainDays", before?.retainDays, after?.retainDays],
+                ["maxVersions", before?.maxVersions, after?.maxVersions],
+            ),
+        },
+        signal,
     );
 }
 
@@ -179,7 +218,7 @@ type Publication = SparklePublicationDto & {
     versionCode: number;
 };
 
-export async function getSparkleOverview(project: string) {
+export async function getSparkleOverview(read: Read, project: string) {
     const { items } = await read<{ items: Publication[] }>(`${path(project)}/sparkle`);
 
     const releases = new Map(
@@ -198,16 +237,18 @@ export async function getSparkleOverview(project: string) {
     return { publications: items, releases: [...releases.values()] };
 }
 
-export async function listSigningKeys(project: string) {
-    return (await distribution(project)).keyHistory;
+export async function listSigningKeys(read: Read, project: string) {
+    return (await distribution(read, project)).keyHistory;
 }
 
 export async function changeKeyState(
+    read: Read,
     project: string,
     key: SigningKeyDto,
     state: "retired" | "revoked",
 ) {
-    const { revision } = await distribution(project);
+    const signal = actionSignal();
+    const { revision } = await distribution(read, project);
 
     await confirmAction(
         path(project),
@@ -215,17 +256,20 @@ export async function changeKeyState(
             edit: { kind: "state", key: key.keyId, revision, state },
         } satisfies Payload<"editDistribution">,
         { action: state, labels: [key.usage, key.fingerprint] },
+        signal,
     );
 }
 
 export async function enrollKey(
+    read: Read,
     project: string,
     usage: SigningKeyDto["usage"],
     scheme: SigningKeyDto["scheme"],
     input: string,
     tokenDigest: string,
 ) {
-    const { revision } = await distribution(project);
+    const signal = actionSignal();
+    const { revision } = await distribution(read, project);
 
     const purpose = {
         sparkle_feed: "sparkle",
@@ -252,6 +296,18 @@ export async function enrollKey(
     await confirmAction(
         path(project),
         { edit: { kind: "key", revision, key } } satisfies Payload<"editDistribution">,
-        { action: "keys", labels: [purpose, scheme, material.slice(-24)] },
+        {
+            action: "keys",
+            labels: [purpose, scheme],
+            changes: [
+                algorithm === "openpgp"
+                    ? {
+                          field: "keyTextHash",
+                          after: await sha256Hex(new TextEncoder().encode(material)),
+                      }
+                    : { field: "publicKeyHash", after: await fingerprint(material) },
+            ],
+        },
+        signal,
     );
 }

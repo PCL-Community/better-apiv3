@@ -7,3 +7,4 @@ console:
     # Include the first owner's numeric GitHub ID before starting the console.
     allowed_github_ids: []
     require_passkey: false
+    sudo_timeout_minutes: 15

@@ -1,9 +1,8 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "@/client/navigation";
 import { startTransition, useOptimistic } from "react";
 
 export function useListFilters() {
+    const router = useRouter();
     const search = useSearchParams();
     const [params, setParams] = useOptimistic<URLSearchParams>(search);
 
@@ -22,7 +21,7 @@ export function useListFilters() {
         }
         startTransition(() => {
             setParams(url.searchParams);
-            window.history.replaceState(null, "", url);
+            return router.replace(url.href, { scroll: false });
         });
     }
 

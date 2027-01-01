@@ -1,65 +1,45 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
+import { AdminPage } from "@/components/admin-page";
 import { getBuildProfile } from "@/client/releases";
-import { getOrganizationProject, listProjectTargets, targetChannels } from "@/client/projects";
-
-import type { Metadata } from "next";
+import { loadProject } from "@/client/projects";
+import type { ProjectInput } from "@/client/queries";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
-
 import { TargetManager } from "./target-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Targets");
+export async function load(input: ProjectInput) {
+    const [{ orgId, projectId, organization, role, project, targets, assignments }, profile] =
+        await Promise.all([
+            loadProject(input),
+            getBuildProfile(input.queries.read, input.params.projectId),
+        ]);
     return {
-        title: t("metaTitle"),
+        title: getTranslations("Targets")("metaTitle"),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        targets,
+        usage: assignments,
+        profile,
     };
 }
 
-export default async function TargetsPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects] = await Promise.all([
-        getTranslations("Targets"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
+export default function TargetsPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    targets,
+    usage,
+    profile,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Targets");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
-    let organization;
-    let role;
-    let project;
-    let targets;
-    try {
-        [organization, role, project, targets] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectTargets(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
-
-    const [profile, usage] = await Promise.all([
-        getBuildProfile(projectId),
-        targetChannels(projectId),
-    ]);
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -79,6 +59,6 @@ export default async function TargetsPage({
                 usage={usage}
                 canManage={role === "owner"}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

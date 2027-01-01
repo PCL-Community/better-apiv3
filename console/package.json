@@ -1,37 +1,42 @@
 {
     "name": "@better-apiv3/console",
+    "type": "module",
     "private": true,
     "version": "0.1.0",
     "scripts": {
-        "build": "node build.mjs",
-        "lint": "eslint src next.config.ts",
-        "typecheck": "tsc --noEmit",
-        "test": "node --test tests/*.test.mjs",
-        "contracts": "node contracts.mjs"
+        "build": "bun --bun vite build",
+        "lint": "bun --bun eslint src vite.config.ts eslint.config.ts contracts.ts tests",
+        "typecheck": "bun --bun tsc --noEmit",
+        "test": "bun test --no-env-file ./tests/content.test.ts",
+        "contracts": "bun --no-env-file contracts.ts"
     },
     "dependencies": {
         "@primer/octicons-react": "^19.44.0",
         "@primer/primitives": "^11.10.1",
         "@primer/react": "^38.50.0",
         "@simplewebauthn/browser": "^14.2.0",
+        "@tanstack/react-query": "^5.109.0",
+        "@tanstack/react-router": "^1.172.1",
         "dompurify": "^3.5.2",
         "marked": "^18.4.4",
-        "next": "16.5.3",
-        "next-intl": "4.17.5",
         "react": "^19.3.1",
-        "react-dom": "^19.3.1"
+        "react-dom": "^19.3.1",
+        "use-intl": "^4.16.2"
     },
     "devDependencies": {
         "@playwright/test": "^1.66.1",
         "@scalar/api-reference": "^1.89.0",
-        "@types/node": "^24.19.5",
+        "@types/node": "^26.0.0",
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.4.0",
         "eslint": "^10.17.0",
         "eslint-plugin-react-hooks": "^7.1.1",
+        "jiti": "^2.7.0",
         "openapi-typescript": "^7.13.0",
         "pg": "^8.23.1",
         "typescript": "^6.0.3",
-        "typescript-eslint": "^8.77.0"
+        "typescript-eslint": "^8.77.0",
+        "vite": "^8.4.6"
     }
 }

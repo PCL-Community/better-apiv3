@@ -1,47 +1,48 @@
 # Start the services
 
-The development stack needs PostgreSQL 18 and Redis 8. Both are defined in `compose.yaml` and are
-the only services in the default profile, so no extra flags are required.
+The default [Compose configuration](../../compose.yaml) starts PostgreSQL 18 and Redis 8. Use these
+commands with Docker Compose v2, or replace `docker compose` with `podman-compose` for rootless
+Podman.
 
 ```sh
 docker compose up -d postgres redis
+docker compose ps
 ```
 
-With rootless Podman, use `podman-compose up -d postgres redis` instead. Both services wait for a
-health check; the Web process requires Redis for shared request budgets and readiness reporting, and
-the migration commands require PostgreSQL.
-
-Confirm they are healthy:
+Wait until both services are healthy. If either fails to start, check its logs.
 
 ```sh
-docker compose ps
 docker compose logs --tail=20 postgres redis
 ```
 
-The default `compose.yaml` publishes the ports on `127.0.0.1` only:
+| Service    | Loopback address  | Local defaults                   |
+| ---------- | ----------------- | -------------------------------- |
+| PostgreSQL | `127.0.0.1:55432` | User `app`, database `apiv3_dev` |
+| Redis      | `127.0.0.1:56379` | No password                      |
 
-| Service    | Host address      | Credentials in file | Database    |
-| ---------- | ----------------- | ------------------- | ----------- |
-| PostgreSQL | `127.0.0.1:55432` | user `app`          | `apiv3_dev` |
-| Redis      | `127.0.0.1:56379` | no password         | —           |
+The PostgreSQL password in `.env.local` must match the existing database role. The
+`POSTGRES_PASSWORD` setting in Compose only sets the initial password on a new volume. Changing that
+setting alone leaves an existing role untouched.
 
-The database password in `compose.yaml` and the one in `.env.example` must match. If you change
-either, change both; PostgreSQL only applies `POSTGRES_PASSWORD` when it initialises a new volume.
+## Keep the environments separate
 
-## Test and demo services
+The optional `test` profile exposes separate test services. `bun run test:interop` creates its own
+temporary database and cache on random loopback ports. The [backend guide](../../backend/README.md)
+explains when to start the optional S3 service.
 
-The test profile starts its own PostgreSQL and Redis on ports 55433 and 56380. Leave it stopped
-unless you run `bun run test:interop` or the browser suites. The demo launcher started by
-`bun run demo` runs its own containers and ports; do not mix it with this manual stack.
+`bun run demo` creates private PostgreSQL and Redis containers and publishes only the preview port.
+It can run alongside this stack on the default ports. Keep development, test and demo credentials
+and storage separate.
 
-## Resetting
-
-Remove the volumes to start from an empty database. A schema that no longer matches the embedded
-migrations blocks startup, so reset rather than patch a stale development database:
+## Stopping and restarting
 
 ```sh
-docker compose down -v postgres redis
+docker compose stop postgres redis
 docker compose up -d postgres redis
 ```
 
-Next: [configure the process](03-configure.md).
+These commands preserve the development volumes. If an existing schema no longer matches the
+checkout, [check the migration error](06-troubleshooting.md#database-migrations) before making any
+changes to the data.
+
+[Configure the process](03-configure.md)

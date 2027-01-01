@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { DialogOptionRow } from "@/components/admin/dialog-option-row";
@@ -22,8 +20,8 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useTranslations } from "use-intl";
+import { useRouter, useRefresh } from "@/client/navigation";
 import { startTransition, useOptimistic, useState } from "react";
 
 import { HealthLabel, useLobbyRefresh } from "./health";
@@ -49,6 +47,7 @@ export function LobbyManager({
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const router = useRouter();
+    const refresh = useRefresh();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
     const [slug, setSlug] = useState("");
@@ -82,7 +81,7 @@ export function LobbyManager({
             setCreateOpen(false);
             setSlug("");
             setName("");
-            router.refresh();
+            refresh("lobby");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("serviceCreateFailed")));
         } finally {
@@ -105,7 +104,7 @@ export function LobbyManager({
                 });
 
                 showFlash(t("maintenanceUpdatedFlash"), "success");
-                startTransition(() => router.refresh());
+                startTransition(() => refresh("lobby"));
             } catch (submitError) {
                 showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
             }
@@ -123,7 +122,7 @@ export function LobbyManager({
 
             showFlash(t("serviceDeletedFlash"), "success");
             setDeleteTarget(null);
-            router.refresh();
+            refresh("lobby");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("serviceDeleteFailed")));
         } finally {

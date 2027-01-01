@@ -1,17 +1,11 @@
 import { FishLogo } from "@/components/fish-logo";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Banner, Heading } from "@primer/react";
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
 
 import { LoginForm } from "./login-form";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Meta");
-    return {
-        title: t("loginTitle"),
-    };
-}
+import { useSearchParams } from "@/client/navigation";
 
 const KNOWN_AUTH_ERRORS = new Set([
     "LOGIN_NOT_ELIGIBLE",
@@ -32,21 +26,18 @@ const KNOWN_AUTH_ERRORS = new Set([
     "signup_disabled",
 ]);
 
-export default async function LoginPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ error?: string; error_description?: string }>;
-}) {
-    const [params, t] = await Promise.all([searchParams, getTranslations("Auth")]);
-
-    const message = params.error
-        ? KNOWN_AUTH_ERRORS.has(params.error)
-            ? t(`errors.${params.error}` as Parameters<typeof t>[0])
+export default function LoginPage() {
+    const error = useSearchParams().get("error");
+    const t = getTranslations("Auth");
+    const message = error
+        ? KNOWN_AUTH_ERRORS.has(error)
+            ? t(`errors.${error}` as Parameters<typeof t>[0])
             : t("errors.default")
         : null;
 
     return (
         <main className="gh-auth-shell">
+            <title>{`${getTranslations("Meta")("loginTitle")} | better-apiv3`}</title>
             <div className="gh-auth-topbar">
                 <LanguageSwitcher />
             </div>

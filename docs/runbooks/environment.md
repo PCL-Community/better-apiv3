@@ -2,9 +2,10 @@
 
 Use [apiv3.example.yaml](../../backend/apiv3.example.yaml) for settings and
 [.env.example](../../.env.example) for local process variables. Use different values for
-development, tests, staging and production. Bun reads `.env.local` at the repository root. The
-binaries read their process environment. Supply it through the service manager, the shell or
-Compose.
+development, tests, staging and production. The `dev`, `dev:web`, `start`, `worker`, `ctl` and
+`doctor` commands read the repository's `.env.local` through [scripts/env.ts](../../scripts/env.ts).
+Exported variables take precedence. For direct binary runs, supply the environment through the
+service manager, the shell or Compose. The local preview uses its own isolated configuration.
 
 ## Service credentials
 
@@ -45,12 +46,20 @@ connects over its private local network.
   hyphens. Give each environment a distinct value as well as its own stores.
 - `console.origin` is the browser origin, including a nonstandard port if used. Use an HTTPS DNS
   name without path, credentials, query or fragment. For local development use
-  `http://localhost:3400`. `console.assets` points at the exported Next.js directory. For the image
-  use `/app/console/dist`.
+  `http://localhost:3400`. `console.assets` points at the Vite output directory. For the image use
+  `/app/console/dist`.
 - `console.allowed_github_ids` accepts numeric user IDs. Include the first operator. An ID grants
   sign-in eligibility. Use `bootstrap` to assign ownership. `require_all_rules` selects all enabled
-  login rules instead of any one rule for other users. `require_passkey` requires a passkey for
-  protected changes. See [account setup](account-security.md).
+  login rules instead of any one rule for other users.
+- `console.require_passkey` defaults to `false`. Set it to `true` to show the enrollment requirement
+  to all users in **Account security**. Both settings require a registered passkey for sensitive and
+  critical changes. Routine work uses the existing role checks.
+- `console.sudo_timeout_minutes` accepts an integer from 1 to 720 and defaults to 15. Use the same
+  value on every Web replica. The window starts at verification and is shared across tabs in that
+  session and organization. The deadline is fixed when the passkey is verified and cannot extend
+  past twelve hours from sign-in. Changes to this setting apply to new windows only. Ending a
+  session or losing the required access ends its window early. See
+  [sudo mode](account-security.md#sudo-mode).
 - Choose an absolute `object_root` or `s3`. The latter requires a path-style endpoint, bucket,
   region and HTTPS `public_base_url` addressing the root of that bucket. Use a root URL for the
   endpoint. HTTP is permitted only on loopback for the endpoint. The public object prefix must serve

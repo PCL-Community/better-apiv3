@@ -1,8 +1,8 @@
-import { ProjectPage } from "@/components/admin-page";
+import { AdminPage } from "@/components/admin-page";
 
-import { requireAccount, getOrganizationRole, getOrganization } from "@/client/accounts";
+import type { ProjectInput } from "@/client/queries";
 import { draftsFor, getBuildProfile, channelSettings } from "@/client/releases";
-import { getOrganizationProject, listProjectTargets } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 import { getTranslations } from "@/client/language";
 import { notFound } from "@/client/navigation";
 
@@ -10,46 +10,34 @@ import { publicationAccess } from "../../automation/access";
 import { PublishForm } from "./publish-form";
 import { filterSuffix, releaseFilters, type ReleaseQuery } from "./release-filters";
 
-async function releaseTitle(query: ReleaseQuery) {
+function releaseTitle(query: ReleaseQuery) {
     return query.draft
-        ? (await getTranslations("ReleaseFlow"))("draftView")
-        : (await getTranslations("Automation"))("publishAction");
+        ? getTranslations("ReleaseFlow")("draftView")
+        : getTranslations("Automation")("publishAction");
 }
 
-export async function generateMetadata({ searchParams }: { searchParams: Promise<ReleaseQuery> }) {
-    return { title: await releaseTitle(await searchParams) };
-}
-
-export default async function NewReleasePage({
-    params,
-    searchParams,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-    searchParams: Promise<ReleaseQuery>;
-}) {
-    const { orgId, projectId } = await params;
-    const session = await requireAccount();
-    const userId = session.user.id;
-    const role = await getOrganizationRole(orgId);
-
+export async function load(input: ProjectInput) {
+    const {
+        account,
+        queries: { read },
+        searchParams: query,
+    } = input;
+    const {
+        orgId,
+        projectId,
+        organization: org,
+        project,
+        targets,
+        role,
+    } = await loadProject(input);
     if (role !== "owner" && role !== "maintainer") {
         notFound();
     }
 
-    const [org, project, targets, orgs, projects, nav, query] = await Promise.all([
-        getOrganization(orgId),
-        getOrganizationProject(orgId, projectId),
-        listProjectTargets(orgId, projectId),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-        getTranslations("Nav"),
-        searchParams,
-    ]);
-
     const [access, channels, profile] = await Promise.all([
-        publicationAccess(userId, project, role),
-        channelSettings(project.id),
-        getBuildProfile(project.id),
+        publicationAccess(read, account.user.id, project, role),
+        channelSettings(read, project.id),
+        getBuildProfile(read, project.id),
     ]);
     if (!access) {
         notFound();
@@ -63,19 +51,46 @@ export default async function NewReleasePage({
         notFound();
     }
 
-    const [draft] = typeof query.draft === "string" ? await draftsFor(projectId, query.draft) : [];
+    const [draft] =
+        typeof query.draft === "string" ? await draftsFor(read, projectId, query.draft) : [];
     if (query.draft && !draft) {
         notFound();
     }
-    const title = await releaseTitle(query);
+    return {
+        title: releaseTitle(query),
+        orgId,
+        org,
+        project,
+        targets,
+        access,
+        channels,
+        profile,
+        draft,
+        query,
+    };
+}
+
+export default function NewReleasePage({
+    title,
+    orgId,
+    org,
+    project,
+    targets,
+    access,
+    channels,
+    profile,
+    draft,
+    query,
+}: Awaited<ReturnType<typeof load>>) {
+    const orgs = getTranslations("Orgs");
+    const projects = getTranslations("Projects");
+    const nav = getTranslations("Nav");
     const base = `/admin/organizations/${orgId}`;
     const path = `${base}/projects/${project.id}`;
     const filters = releaseFilters({ ...query, channel: query.filterChannel });
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={project.id}
+        <AdminPage
             title={title}
             breadcrumbs={[
                 { label: orgs("title"), href: "/admin" },
@@ -104,6 +119,6 @@ export default async function NewReleasePage({
                 filters={filters}
                 initialChannel={Array.isArray(query.channel) ? "" : query.channel}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

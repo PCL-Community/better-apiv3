@@ -1,73 +1,64 @@
-# Create the schema and run Web
+# Initialize the database and start Web
 
-Run every command from the repository root. The scripts load `.env.local` themselves; no export is
-needed in the shell.
+Run these commands from the repository root after configuring the environment.
 
 ```sh
-bun install --frozen-lockfile --ignore-scripts
-
 bun run doctor
 bun run ctl check
 bun run ctl migrate
 bun run ctl storage-init
-```
-
-`doctor` checks the tools, configuration, environment variables and service connections in one pass.
-Fix everything it reports before continuing.
-
-What each step does:
-
-- `ctl check` validates `backend/apiv3.yaml`.
-- `ctl migrate` creates the schema. Migrations are embedded in the binary, recorded with SHA-256
-  checksums, and refuse to run against a different schema. An unfinished restore blocks startup.
-- `ctl storage-init` creates the content-addressed shard layout under `object_root`.
-
-Then start the Web process:
-
-```sh
 bun run dev
 ```
 
-`dev` builds the console into `console/dist` (a Next.js static export) and then runs
-`cargo run --bin apiv3-web` in debug mode. Watch for `Listening on 127.0.0.1:3400`.
+Resolve any failed checks before proceeding. On an empty database, `doctor` reports pending
+migrations as a warning. The migration command records the checksum of each applied SQL file. The
+storage command prepares the local directory or the configured bucket.
 
-## Verify
+`bun run dev` builds the Vite console into `console/dist` and runs the Rust Web process. Wait for
+`Listening on 127.0.0.1:3400`. To check the console credentials and assets before starting the
+server, run `bun run console:build`, then `bun run ctl check web`.
 
-In a second terminal:
+## Verify the running service
+
+Open a second terminal.
 
 ```sh
 curl -fsS http://127.0.0.1:3400/v3/health
 curl -fsS http://127.0.0.1:3400/v3/ready
-curl -fsS http://127.0.0.1:3400/v3/openapi.json | head
+curl -fsS 'http://127.0.0.1:3400/v3/ready?scope=deployment'
+curl -fsS -o /dev/null http://127.0.0.1:3400/v3/openapi.json
 curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:3400/admin
 ```
 
-- `/v3/health` reports the process is alive.
-- `/v3/ready` checks PostgreSQL, Redis and storage; `/v3/ready?scope=deployment` checks the same set
-  from a deployment point of view.
-- `/v3/openapi.json` is the public contract, also served at `/docs` when the console is enabled.
-- `/admin` must answer `200` and `/` must redirect to `/admin`. A `404` with `ROUTE_NOT_FOUND` means
-  `console:` is still commented out in the YAML: restart Web after enabling it.
+- Health checks that Web is running. Read readiness checks PostgreSQL and any configured storage.
+  Deployment readiness requires PostgreSQL, Redis and storage to be healthy.
+- With `console` enabled, `/admin` returns 200, `/` redirects to `/admin` and
+  [the public reference](http://localhost:3400/docs) opens the API documentation.
+- The public contract at `/v3/openapi.json` also works with the console disabled.
 
-## Working loop
+## Development commands
 
-- Editing Next.js pages or messages: run `bun run dev` again (or `bun run console:build`) so the
-  export in `console/dist` is rebuilt. Web serves the files it loaded at startup.
-- Editing Rust: restart `bun run dev`. To skip the console rebuild between Rust-only changes, run
-  `bun run dev:web` instead; run `bun run console:build` when the page assets change.
-- Editing `backend/apiv3.yaml`: restart Web; a new `namespace` should also come with a fresh
-  database.
+| Change                                 | Command                                                                       |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| React views, messages or Vite settings | Stop Web and run `bun run dev` to rebuild and reload the HTML entry point     |
+| Rust or service settings only          | Restart with `bun run dev:web` to keep the current assets                     |
+| Code ready for verification            | Run `bun run check` for formatting, lint, type checks, OpenAPI and unit tests |
 
-`bun run dev` runs only the public API and the console. Job execution, scheduled channels, mirrors
-and retention need the worker. Build release binaries once and start the worker in another terminal:
+The optional [VS Code workspace](../../better-apiv3.code-workspace) includes tasks for these
+commands. Cargo's development profile keeps line tables and uses the default incremental build
+settings. Set `CARGO_INCREMENTAL=0` when disk space is limited.
+
+## Worker
+
+Scheduled releases, mirror jobs and retention require a worker. Build the release binaries, then run
+the worker in a separate terminal with the same database, namespace, storage and release settings as
+Web.
 
 ```sh
 bun run build
 bun run worker
 ```
 
-The worker and Web must share `namespace`, storage settings and the release configuration. Until the
-worker runs, the console still works for browsing sample or manual data, but no scheduled jobs are
-processed.
+To run the release build of Web, stop the development server and use `bun run start`.
 
-Next: [sign in and create the first organization](05-sign-in-and-bootstrap.md).
+[Sign in and create the first organization](05-sign-in-and-bootstrap.md)

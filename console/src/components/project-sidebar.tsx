@@ -1,5 +1,3 @@
-"use client";
-
 import {
     BroadcastIcon,
     DatabaseIcon,
@@ -12,8 +10,8 @@ import {
     ZapIcon,
 } from "@primer/octicons-react";
 import { Button, Dialog, NavList } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { usePathname } from "next/navigation";
+import { useTranslations } from "use-intl";
+import { usePathname } from "@/client/navigation";
 import React, { useRef, useState } from "react";
 
 export function ProjectNavList({

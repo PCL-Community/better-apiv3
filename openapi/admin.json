@@ -62,6 +62,10 @@
                     }
                 }
             },
+            "EndSudo": {
+                "type": "object",
+                "additionalProperties": false
+            },
             "RenameOrganization": {
                 "type": "object",
                 "additionalProperties": false,
@@ -989,11 +993,15 @@
                                 "type": "integer",
                                 "format": "int64"
                             },
+                            "projectRevision": {
+                                "type": "integer",
+                                "format": "int64"
+                            },
                             "profile": {
                                 "$ref": "#/components/schemas/Source"
                             }
                         },
-                        "required": ["kind", "revision", "profile"]
+                        "required": ["kind", "revision", "projectRevision", "profile"]
                     },
                     {
                         "type": "object",
@@ -2147,6 +2155,22 @@
                     }
                 },
                 "required": ["id", "current", "userAgent", "updatedAt", "createdAt", "expiresAt"]
+            },
+            "ResultSudoStatus": {
+                "type": "object",
+                "properties": {
+                    "remainingSeconds": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "timeoutMinutes": {
+                        "type": "integer",
+                        "format": "uint16",
+                        "minimum": 0,
+                        "maximum": 65535
+                    }
+                },
+                "required": ["remainingSeconds", "timeoutMinutes"]
             },
             "ResultMemberships": {
                 "type": "object",
@@ -3537,6 +3561,16 @@
                     }
                 }
             },
+            "428": {
+                "description": "需要先登记通行密钥",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
             "429": {
                 "description": "请求过于频繁",
                 "content": {
@@ -3897,6 +3931,9 @@
                             }
                         }
                     },
+                    "428": {
+                        "$ref": "#/components/responses/428"
+                    },
                     "400": {
                         "$ref": "#/components/responses/400"
                     },
@@ -4019,6 +4056,9 @@
                             }
                         }
                     },
+                    "428": {
+                        "$ref": "#/components/responses/428"
+                    },
                     "400": {
                         "$ref": "#/components/responses/400"
                     },
@@ -4117,6 +4157,130 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/RevokeSession"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/control/organizations/{id}/sudo": {
+            "get": {
+                "operationId": "sudoStatus",
+                "tags": ["组织"],
+                "summary": "查看当前会话在该组织的 Sudo 剩余时间",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作结果",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultSudoStatus"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/400"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/401"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/403"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/404"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/409"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/413"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/503"
+                    }
+                }
+            }
+        },
+        "/control/organizations/{id}/sudo/end": {
+            "post": {
+                "operationId": "endSudo",
+                "tags": ["组织"],
+                "summary": "结束当前会话在该组织的 Sudo 模式",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作结果",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultSudoStatus"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/400"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/401"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/403"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/404"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/409"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/413"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/429"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/500"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/503"
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EndSudo"
                             }
                         }
                     }
@@ -4364,6 +4528,12 @@
                                                             "type": "object"
                                                         }
                                                     }
+                                                },
+                                                "sudoTimeoutMinutes": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 720,
+                                                    "description": "仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。"
                                                 }
                                             }
                                         }
@@ -4371,6 +4541,9 @@
                                 }
                             }
                         }
+                    },
+                    "428": {
+                        "$ref": "#/components/responses/428"
                     },
                     "400": {
                         "$ref": "#/components/responses/400"
@@ -5193,46 +5366,24 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "oneOf": [
-                                        {
-                                            "type": "object",
-                                            "required": ["id", "jobs", "status"],
-                                            "properties": {
-                                                "id": {
-                                                    "type": "string",
-                                                    "format": "uuid"
-                                                },
-                                                "jobs": {
-                                                    "type": "array",
-                                                    "items": {
-                                                        "type": "string",
-                                                        "format": "uuid"
-                                                    }
-                                                },
-                                                "status": {
-                                                    "const": "ready"
-                                                }
-                                            }
+                                    "type": "object",
+                                    "required": ["status", "id", "jobs"],
+                                    "properties": {
+                                        "status": {
+                                            "const": "ready"
                                         },
-                                        {
-                                            "type": "object",
-                                            "required": ["status", "options"],
-                                            "properties": {
-                                                "status": {
-                                                    "const": "confirm"
-                                                },
-                                                "options": {
-                                                    "type": "object",
-                                                    "required": ["publicKey"],
-                                                    "properties": {
-                                                        "publicKey": {
-                                                            "type": "object"
-                                                        }
-                                                    }
-                                                }
+                                        "id": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                        },
+                                        "jobs": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string",
+                                                "format": "uuid"
                                             }
                                         }
-                                    ]
+                                    }
                                 }
                             }
                         }
@@ -5733,6 +5884,12 @@
                                                             "type": "object"
                                                         }
                                                     }
+                                                },
+                                                "sudoTimeoutMinutes": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 720,
+                                                    "description": "仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。"
                                                 }
                                             }
                                         }
@@ -5740,6 +5897,9 @@
                                 }
                             }
                         }
+                    },
+                    "428": {
+                        "$ref": "#/components/responses/428"
                     },
                     "400": {
                         "$ref": "#/components/responses/400"
@@ -6619,39 +6779,17 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "oneOf": [
-                                        {
-                                            "type": "object",
-                                            "required": ["id", "status"],
-                                            "properties": {
-                                                "id": {
-                                                    "type": "string",
-                                                    "format": "uuid"
-                                                },
-                                                "status": {
-                                                    "const": "ready"
-                                                }
-                                            }
+                                    "type": "object",
+                                    "required": ["status", "id"],
+                                    "properties": {
+                                        "status": {
+                                            "const": "ready"
                                         },
-                                        {
-                                            "type": "object",
-                                            "required": ["status", "options"],
-                                            "properties": {
-                                                "status": {
-                                                    "const": "confirm"
-                                                },
-                                                "options": {
-                                                    "type": "object",
-                                                    "required": ["publicKey"],
-                                                    "properties": {
-                                                        "publicKey": {
-                                                            "type": "object"
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                        "id": {
+                                            "type": "string",
+                                            "format": "uuid"
                                         }
-                                    ]
+                                    }
                                 }
                             }
                         }
@@ -6792,39 +6930,17 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "oneOf": [
-                                        {
-                                            "type": "object",
-                                            "required": ["id", "status"],
-                                            "properties": {
-                                                "id": {
-                                                    "type": "string",
-                                                    "format": "uuid"
-                                                },
-                                                "status": {
-                                                    "const": "ready"
-                                                }
-                                            }
+                                    "type": "object",
+                                    "required": ["status", "id"],
+                                    "properties": {
+                                        "status": {
+                                            "const": "ready"
                                         },
-                                        {
-                                            "type": "object",
-                                            "required": ["status", "options"],
-                                            "properties": {
-                                                "status": {
-                                                    "const": "confirm"
-                                                },
-                                                "options": {
-                                                    "type": "object",
-                                                    "required": ["publicKey"],
-                                                    "properties": {
-                                                        "publicKey": {
-                                                            "type": "object"
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                        "id": {
+                                            "type": "string",
+                                            "format": "uuid"
                                         }
-                                    ]
+                                    }
                                 }
                             }
                         }
@@ -6976,6 +7092,12 @@
                                                             "type": "object"
                                                         }
                                                     }
+                                                },
+                                                "sudoTimeoutMinutes": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 720,
+                                                    "description": "仅敏感操作返回，验证成功后进入当前组织的 Sudo 模式。"
                                                 }
                                             }
                                         }
@@ -6983,6 +7105,9 @@
                                 }
                             }
                         }
+                    },
+                    "428": {
+                        "$ref": "#/components/responses/428"
                     },
                     "400": {
                         "$ref": "#/components/responses/400"

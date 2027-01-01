@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { EmptyState } from "@/components/admin/empty-state";
@@ -26,8 +24,9 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
+import { usePageQueries } from "@/client/queries";
 import { useState } from "react";
 
 type MemberRow = MemberDto & { id: string };
@@ -46,6 +45,7 @@ export function MembersManager({
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
     const router = useRouter();
+    const { read } = usePageQueries();
     const { showFlash } = useFlash();
     const [addOpen, setAddOpen] = useState(false);
     const [githubId, setGithubId] = useState("");
@@ -73,6 +73,7 @@ export function MembersManager({
         setError(null);
         try {
             await changeAccess(
+                read,
                 organizationId,
                 { kind: "add_member", github_id: githubIdNumber(githubId), role: addRole },
                 githubId.trim(),
@@ -98,6 +99,7 @@ export function MembersManager({
         setError(null);
         try {
             await changeAccess(
+                read,
                 organizationId,
                 {
                     kind: "set_member",
@@ -128,6 +130,7 @@ export function MembersManager({
             const nextDisabled = !disableTarget.disabledAt;
 
             await changeAccess(
+                read,
                 organizationId,
                 {
                     kind: "set_member",

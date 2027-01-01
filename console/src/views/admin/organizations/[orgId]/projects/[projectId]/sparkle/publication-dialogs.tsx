@@ -1,7 +1,7 @@
 import { formatDateTime } from "@/lib/format";
 import { DownloadIcon } from "@primer/octicons-react";
 import { Button, Dialog } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { Publication } from "./sparkle-manager";
 import styles from "./sparkle.module.css";
 

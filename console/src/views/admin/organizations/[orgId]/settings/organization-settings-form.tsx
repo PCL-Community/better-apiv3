@@ -1,5 +1,3 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
@@ -8,7 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import type { OrganizationDto } from "@/client/types";
 import { CopyIcon, GearIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, IconButton, Label, Text, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useState } from "react";
 

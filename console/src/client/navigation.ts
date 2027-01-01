@@ -1,7 +1,18 @@
-import { ApiClientError } from "@/lib/api";
-import { createContext } from "react";
+import { useBlocker, useRouter as useAppRouter, useRouterState } from "@tanstack/react-router";
+import { usePageQueries, type Resource } from "./queries";
+import { createContext, useCallback, useMemo } from "react";
+import { ApiClientError, cancelPage } from "@/lib/api";
 
 export const PagePath = createContext("/admin");
+
+export function usePathname() {
+    return useRouterState({ select: (state) => state.location.pathname });
+}
+
+export function useSearchParams() {
+    const search = useRouterState({ select: (state) => state.location.searchStr });
+    return useMemo(() => new URLSearchParams(search), [search]);
+}
 
 function isAdminPage(url: URL) {
     return url.origin === location.origin && /^\/admin(?:\/|$)/.test(url.pathname);
@@ -49,36 +60,81 @@ export function notFound(): never {
     throw new ApiClientError(404, "NOT_FOUND", "Not found");
 }
 
-function refresh() {
-    window.dispatchEvent(new Event("apiv3:load"));
+export function parseSearch(search: string) {
+    return Object.fromEntries(new URLSearchParams(search));
 }
 
-function navigate(
-    method: "pushState" | "replaceState",
-    path: string,
-    options?: { scroll?: boolean },
-) {
-    const url = new URL(path, location.href);
-
-    if (!isAdminPage(url)) {
-        throw new Error("Invalid page");
+export function stringifySearch(values: Record<string, unknown>) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(values)) {
+        if (typeof value === "string") {
+            query.set(key, value);
+        }
     }
 
-    history[method](null, "", url);
-    refresh();
-
-    if (options?.scroll !== false) {
-        window.scrollTo({ top: 0, behavior: "instant" });
-    }
+    return query.size ? "?" + query : "";
 }
 
-const navigation = {
-    refresh,
-    push: (path: string, options?: { scroll?: boolean }) => navigate("pushState", path, options),
-    replace: (path: string, options?: { scroll?: boolean }) =>
-        navigate("replaceState", path, options),
-};
+export function useUnsavedChanges(dirty: boolean) {
+    return useBlocker({
+        disabled: !dirty,
+        withResolver: true,
+        shouldBlockFn: ({ current, next }) =>
+            current.pathname !== next.pathname
+            || stringifySearch(current.search) !== stringifySearch(next.search),
+    });
+}
+
+export function useRefresh() {
+    const router = useAppRouter();
+    const queries = usePageQueries();
+
+    return useCallback(
+        async (...resources: Resource[]) => {
+            if (queries.signal.aborted) {
+                return;
+            }
+
+            await queries.invalidate(resources);
+            if (!queries.signal.aborted) {
+                const leaf = router.state.matches.at(-1)?.id;
+                await router.invalidate({ sync: true, filter: (match) => match.id === leaf });
+            }
+        },
+        [queries, router],
+    );
+}
+
+type Options = { scroll?: boolean; ignoreBlocker?: boolean };
 
 export function useRouter() {
-    return navigation;
+    const router = useAppRouter();
+
+    return useMemo(() => {
+        function navigate(path: string, replace: boolean, options?: Options) {
+            const url = new URL(path, location.href);
+            if (!isAdminPage(url)) {
+                throw new Error("Invalid page");
+            }
+
+            return router.navigate({
+                to: url.pathname,
+                search: parseSearch(url.search),
+                hash: url.hash.slice(1),
+                replace,
+                ignoreBlocker: options?.ignoreBlocker,
+                resetScroll: options?.scroll !== false,
+                hashScrollIntoView: options?.scroll !== false,
+            });
+        }
+
+        return {
+            push: (path: string, options?: Options) => navigate(path, false, options),
+            replace: (path: string, options?: Options) => navigate(path, true, options),
+            refresh: () => {
+                cancelPage();
+                return router.invalidate({ sync: true });
+            },
+        };
+    }, [router]);
 }

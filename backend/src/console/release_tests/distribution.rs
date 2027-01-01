@@ -369,7 +369,7 @@ async fn signed_packages() {
 }
 
 #[tokio::test]
-#[ignore = "run node backend/interop/mirrors.mjs with package tools"]
+#[ignore = "run node backend/interop/mirrors.ts with package tools"]
 async fn mirror_transfers_release() {
     full_publication(true).await;
 }

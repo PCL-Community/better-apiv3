@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { ProjectCreateDialog } from "@/components/admin/project-create-dialog";
@@ -8,7 +6,7 @@ import type { ProjectDto } from "@/client/types";
 import { SearchIcon } from "@primer/octicons-react";
 import { Label, Link, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 
 export function ProjectTable({

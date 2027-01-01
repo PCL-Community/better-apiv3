@@ -1,11 +1,9 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { localizeApiError } from "@/i18n/errors";
 import { createDraft } from "@/client/announcements";
 import { PlusIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useState } from "react";
 
@@ -36,7 +34,6 @@ export function CreateAnnouncementButton({
             router.push(
                 `/admin/organizations/${organizationId}/projects/${projectId}/announcements/${created.id}`,
             );
-            router.refresh();
         } catch (error) {
             showFlash(localizeApiError(error, tApiErrors, t("createAnnouncementFailed")), "danger");
         } finally {

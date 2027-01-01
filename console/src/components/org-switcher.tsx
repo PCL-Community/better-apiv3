@@ -1,10 +1,8 @@
-"use client";
-
 import { RoleBadge } from "@/components/role-badge";
 import type { OrgRole } from "@/modules/access/roles";
 import { HomeIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 type OrganizationOption = {
     id: string;

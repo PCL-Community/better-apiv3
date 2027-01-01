@@ -1,7 +1,9 @@
 import type { Payload } from "./contract";
-import { ApiClientError, apiFetch, confirmAction, post } from "@/lib/api";
+import type { Read } from "./queries";
+import { actionSignal, ApiClientError, confirmAction, post } from "@/lib/api";
 import { buildProfile } from "./releases";
 import type { Settings, Source } from "./release-model";
+import { repositoryChanges } from "./changes";
 
 type Repositories = {
     items: { repository: string; repositoryId: number; branch: string }[];
@@ -14,8 +16,10 @@ export function appName(url: string) {
     );
 }
 
-export async function catalog(endpoint: string, signal: AbortSignal) {
-    const settings = await apiFetch<Settings>(`${endpoint}/release-settings`, { signal });
+export async function catalog(read: Read, endpoint: string, signal: AbortSignal) {
+    const settings = await read<Settings>(`${endpoint}/release-settings`);
+    signal.throwIfAborted();
+
     const profile = buildProfile(settings);
 
     const result = {
@@ -23,7 +27,12 @@ export async function catalog(endpoint: string, signal: AbortSignal) {
         apps: settings.install
             ? { build: settings.install.build, release: settings.install.release ?? undefined }
             : null,
-        sourceRevision: settings.sourceRevision,
+        impact: {
+            previous: settings.source,
+            revision: settings.sourceRevision,
+            projectRevision: settings.revision,
+            channels: settings.channels.filter((c) => c.policy?.enabled).map((c) => c.name),
+        },
     };
 
     if (!result.apps) {
@@ -31,9 +40,7 @@ export async function catalog(endpoint: string, signal: AbortSignal) {
     }
 
     try {
-        const { items, partial } = await apiFetch<Repositories>(`${endpoint}/repositories`, {
-            signal,
-        });
+        const { items, partial } = await read<Repositories>(`${endpoint}/repositories`);
 
         return {
             ...result,
@@ -60,35 +67,42 @@ export async function branches(endpoint: string, repository: string, signal: Abo
     return { branches: items, truncated: items.length >= 100 };
 }
 
+export type ImportImpact = Awaited<ReturnType<typeof catalog>>["impact"];
+
 export async function importRepository(
+    fresh: Read,
     endpoint: string,
-    revision: number,
+    impact: ImportImpact,
     repository: string,
     branch: string,
     github: boolean,
 ) {
-    const profile = await post<Source>(`${endpoint}/repositories`, {
-        repository,
-        branch,
-        github,
-    } satisfies Payload<"inspectRepository">);
+    const signal = actionSignal();
+    const { revision, projectRevision, channels } = impact;
+    const profile = await post<Source>(
+        `${endpoint}/repositories`,
+        {
+            repository,
+            branch,
+            github,
+        } satisfies Payload<"inspectRepository">,
+        signal,
+    );
 
     await confirmAction(
         `${endpoint}/release-settings`,
         {
-            edit: { kind: "bind", revision, profile },
+            edit: { kind: "bind", revision, projectRevision, profile },
         } satisfies Payload<"editReleaseSettings">,
         {
             action: "repository",
             labels: [profile.repository, profile.commit],
-            changes: [
-                { field: "branch", after: profile.branch },
-                { field: "workflow", after: profile.descriptor.build.workflow },
-            ],
+            changes: repositoryChanges(impact.previous, profile, channels),
         },
+        signal,
     );
 
-    const saved = buildProfile(await apiFetch<Settings>(`${endpoint}/release-settings`));
+    const saved = buildProfile(await fresh<Settings>(`${endpoint}/release-settings`));
 
     if (!saved) {
         throw new ApiClientError(409, "BUILD_SOURCE_REQUIRED", "Repository unavailable");

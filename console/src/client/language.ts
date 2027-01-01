@@ -1,4 +1,4 @@
-import { createTranslator } from "next-intl";
+import { createTranslator } from "use-intl";
 import { UI_LOCALE_COOKIE, normalizeUiLocale, negotiateUiLocaleFromHeader } from "@/i18n/config";
 import zh from "../../messages/zh-CN.json";
 import en from "../../messages/en-US.json";

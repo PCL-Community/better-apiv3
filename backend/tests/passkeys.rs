@@ -457,29 +457,181 @@ async fn confirmation_is_single_use_and_bound_to_request_and_authorization() {
 
 #[tokio::test]
 #[ignore = "requires APIV3_TEST_DATABASE_URL"]
-async fn unregistered_actor_is_rechecked_after_enrollment_starts() {
+async fn normal_writes_need_only_the_role_but_sudo_and_critical_always_require_keys() {
+    use apiv3::{access::Role, passkeys::Level};
     let t = Test::new().await;
-    let command = t.command();
-    let enforced = Passkeys::new(&origin(), true).unwrap();
 
-    error(
-        enforced.authorize(&t.pool, &t.owner, &command, None).await,
-        "PASSKEY_REQUIRED",
-    );
+    for required in [true, false] {
+        let keys = Passkeys::new(&origin(), required).unwrap();
+        let authorize = async |level| {
+            keys.authorize_level(&t.pool, &t.owner, &t.command(), None, Role::Owner, level)
+                .await
+        };
+        ready(authorize(Level::Normal).await.unwrap());
+        error(authorize(Level::Critical).await, "PASSKEY_REQUIRED");
+        error(authorize(Level::Sensitive).await, "PASSKEY_REQUIRED");
+    }
+}
 
+#[tokio::test]
+#[ignore = "requires APIV3_TEST_DATABASE_URL"]
+async fn sudo_is_scoped_fixed_and_rechecked_when_consumed() {
+    use apiv3::{
+        access::Role,
+        passkeys::{Level, sudo},
+    };
+    let t = Test::new().await;
+    let mut key = token();
+    t.enroll(&mut key).await;
+
+    let mut conn = t.pool.get().await.unwrap();
+    let session = conn
+        .query_one(
+            "INSERT INTO sessions(identity_id) VALUES ($1) RETURNING id",
+            &[&t.owner.identity_id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let other = Session {
+        id: session,
+        ..t.owner.clone()
+    };
+    let other_org = apiv3::access::bootstrap_owner(&t.pool, 1234, "another", "Another")
+        .await
+        .unwrap();
+
+    let authorize = async |actor: &Session, org, level, response: Option<&PublicKeyCredential>| {
+        let command = Command {
+            organization: org,
+            ..t.command()
+        };
+        t.keys
+            .authorize_level(&t.pool, actor, &command, response, Role::Owner, level)
+            .await
+    };
+    let check = async |device: &mut SoftPasskey| {
+        let start = authorize(&t.owner, t.org, Level::Sensitive, None)
+            .await
+            .unwrap();
+        let response = proof(device, start);
+        ready(
+            authorize(&t.owner, t.org, Level::Sensitive, Some(&response))
+                .await
+                .unwrap(),
+        )
+    };
+    let grant = async || {
+        let row = conn.query_one("SELECT grant_id, expires_at, extract(epoch FROM expires_at - verified_at)::int FROM sudo_grants", &[]).await.unwrap();
+        (
+            row.get::<_, Uuid>(0),
+            row.get::<_, chrono::DateTime<chrono::Utc>>(1),
+            row.get::<_, i32>(2),
+        )
+    };
+
+    check(&mut key).await;
+    let initial = grant().await;
+    assert_eq!(initial.2, 900);
+
+    for (actor, org, level) in [
+        (&other, t.org, Level::Sensitive),
+        (&t.owner, other_org, Level::Sensitive),
+        (&t.owner, t.org, Level::Critical),
+    ] {
+        assert!(matches!(
+            authorize(actor, org, level, None).await.unwrap(),
+            Step::Confirm(_)
+        ));
+    }
+
+    let cmd = Command {
+        payload: b"another edit",
+        ..t.command()
+    };
     let approval = ready(
         t.keys
-            .authorize(&t.pool, &t.owner, &command, None)
+            .authorize_level(&t.pool, &t.owner, &cmd, None, Role::Owner, Level::Sensitive)
             .await
             .unwrap(),
     );
+    assert_eq!(grant().await, initial);
 
-    issue_enrollment(&t.pool, 1234, false).await.unwrap();
-    let mut client = t.pool.get().await.unwrap();
-    let tx = client.transaction().await.unwrap();
+    let tx = conn.transaction().await.unwrap();
+    let access = apiv3::access::require(&tx, &t.owner, t.org, Role::Owner)
+        .await
+        .unwrap();
+    for timeout in [1, 720] {
+        let status = sudo::status(&tx, &t.owner, t.org, &access, timeout)
+            .await
+            .unwrap();
+        assert!((890..=900).contains(&status.remaining_seconds));
+        assert_eq!(status.timeout_minutes, timeout);
+    }
 
+    sudo::end(&tx, &t.owner, t.org).await.unwrap();
     error(
-        approval.consume(&tx, &t.owner, &command).await,
+        approval.consume(&tx, &t.owner, &cmd).await,
         "POLICY_CHANGED",
     );
+    tx.commit().await.unwrap();
+
+    let approval = check(&mut key).await;
+    conn.batch_execute("UPDATE sudo_grants SET verified_at = now() - interval '16 minutes', expires_at = now() - interval '1 minute'").await.unwrap();
+    let tx = conn.transaction().await.unwrap();
+    error(
+        approval.consume(&tx, &t.owner, &t.command()).await,
+        "POLICY_CHANGED",
+    );
+    tx.commit().await.unwrap();
+
+    conn.execute(
+        "UPDATE sessions SET created_at = now() - interval '11 hours 58 minutes' WHERE id = $1",
+        &[&t.owner.id],
+    )
+    .await
+    .unwrap();
+    check(&mut key).await;
+    let limit = conn
+        .query_one(
+            "SELECT g.expires_at = s.created_at + interval '12 hours' FROM sudo_grants g
+         JOIN sessions s ON s.id = g.session_id WHERE g.session_id = $1",
+            &[&t.owner.id],
+        )
+        .await
+        .unwrap();
+    assert!(limit.get::<_, bool>(0));
+    apiv3::identity::revoke_others(&t.pool, &t.owner, Some(session))
+        .await
+        .unwrap();
+    check(&mut key).await;
+    conn.batch_execute("UPDATE memberships SET version = version + 1")
+        .await
+        .unwrap();
+    check(&mut key).await;
+
+    let auth = proof(
+        &mut key,
+        t.keys
+            .start_registration(&t.pool, &t.owner, "Second", None, None)
+            .await
+            .unwrap(),
+    );
+    let options = ready(
+        t.keys
+            .start_registration(&t.pool, &t.owner, "Second", None, Some(&auth))
+            .await
+            .unwrap(),
+    );
+    let response = token().do_registration(origin(), options).unwrap();
+    t.keys
+        .finish_registration(&t.pool, &t.owner, "Second", &response)
+        .await
+        .unwrap();
+    assert!(matches!(
+        authorize(&t.owner, t.org, Level::Sensitive, None)
+            .await
+            .unwrap(),
+        Step::Confirm(_)
+    ));
 }

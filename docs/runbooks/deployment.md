@@ -2,7 +2,7 @@
 
 Use one release of the application for the web server, worker, schema and console. The
 [production Compose example](../../compose.prod.example.yaml) runs PostgreSQL 18, Redis 8 and two
-processes from the same non-root application image. The image includes the exported Next.js console,
+processes from the same non-root application image. The image includes the Vite-built React console,
 Rust binaries, PostgreSQL client tools and distribution utilities. Install signing services on
 [independent hosts](../../signer/README.md).
 
@@ -58,6 +58,7 @@ console:
     assets: /app/console/dist
     allowed_github_ids: [123456]
     require_passkey: true
+    sudo_timeout_minutes: 15
 ```
 
 The application runs as UID and GID 10001 in the image. Grant that container identity read access to
@@ -171,3 +172,21 @@ renewal and pause. Verify a backup and isolated restore before opening productio
 3. A previous image can run only if it accepts the current migration sequence and published state.
    Otherwise keep publication stopped and repair forward. Never replace a newer published sequence
    with an older backup. Reconcile GitHub and signer receipts before resuming.
+
+### Upgrading an existing installation to sudo mode
+
+Before the maintenance window, check that at least one owner can sign in and use a registered
+passkey. Arrange [first-key enrollment](account-security.md#register-a-passkey) for operators who
+need to make sensitive or critical changes, even if `console.require_passkey` is false. Keep the
+existing console origin, session key, mirror key, database and object store.
+
+Follow the update procedure above. Take the backup with the current image and stop all writers
+before applying migration 014 with the new image. It adds an empty `sudo_grants` table and a
+nullable organization reference on pending challenges. It preserves accounts, sessions, passkeys,
+roles and release data. Leave the earlier SQL files and recorded checksums intact. Reapply
+`prod-roles.sql` to grant the application role access to the new table. Deploy the matching Web,
+console and Worker together. Existing configuration defaults to a 15-minute window.
+
+Reload open console tabs and retry any pending confirmations. Verify that routine edits work with
+the existing role, a sensitive change prompts once, and **Exit sudo mode** in the profile menu ends
+the window in the other tabs of that session and organization.

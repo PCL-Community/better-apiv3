@@ -1,7 +1,5 @@
-"use client";
-
 import { PageTabs } from "@/components/admin/page-tabs";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "@/client/navigation";
 
 export function SparkleTabs({
     label,

@@ -1,8 +1,6 @@
-"use client";
-
 import { syncMirror } from "@/client/mirrors";
 import type { MirrorTask, StorageMirrorDto } from "@/client/types";
-import { useRouter } from "@/client/navigation";
+import { useRefresh } from "@/client/navigation";
 
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
@@ -12,7 +10,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { SyncIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, Label, ProgressBar } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useEffect, useState } from "react";
 
 const statuses = {
@@ -162,7 +160,7 @@ export function MirrorHistory({
     canManage: boolean;
     onClose: () => void;
 }) {
-    const router = useRouter();
+    const refresh = useRefresh();
     const { showFlash } = useFlash();
     const t = useTranslations("Mirrors");
     const common = useTranslations("Common");
@@ -190,7 +188,7 @@ export function MirrorHistory({
                 showFlash(t("emptySync"));
             }
 
-            router.refresh();
+            refresh("mirrors");
         } catch (e) {
             showFlash(localizeApiError(e, errors, t("updateFailed")), "danger");
         } finally {
@@ -206,7 +204,7 @@ export function MirrorHistory({
                 base={`/control/projects/${projectId}`}
                 done={() => {
                     select(undefined);
-                    router.refresh();
+                    refresh("mirrors");
                 }}
             />
         );

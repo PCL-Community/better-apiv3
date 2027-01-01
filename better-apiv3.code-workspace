@@ -1,74 +1,61 @@
 {
     "folders": [
-        // 根仓库：跨模块的构建脚本、工作区清单、README 与 runbooks 入口
         {
             "name": "root",
             "path": ".",
         },
-        // ── 后端与签名（Rust）────────────────────────────────────────────
         {
-            "name": "backend · Rust services",
+            "name": "backend",
             "path": "backend",
         },
         {
-            "name": "signer · PKCS#11",
+            "name": "signer",
             "path": "signer",
         },
-        // ── 前端（Next.js 静态导出）──────────────────────────────────────
         {
-            "name": "console · Next.js",
+            "name": "console",
             "path": "console",
         },
-        // ── 契约与运维 ──────────────────────────────────────────────────
         {
-            "name": "openapi · contracts",
+            "name": "openapi",
             "path": "openapi",
         },
         {
-            "name": "infra · deploy & observability",
+            "name": "infra",
             "path": "infra",
         },
         {
-            "name": "docs · runbooks",
+            "name": "docs",
             "path": "docs",
         },
         {
-            "name": "scripts · local demo",
+            "name": "scripts",
             "path": "scripts",
         },
     ],
-
     "settings": {
-        // ── 资源管理器：隐藏构建产物，保留源码 ───────────────────────────
         "files.exclude": {
             "**/target": true,
             "**/node_modules": true,
-            "**/.next": true,
-            "**/.next-e2e": true,
-            "**/console/dist": true,
-            "**/console/dist-demo": true,
             "**/test-results": true,
             "**/playwright-report": true,
+            "**/dist": true,
+            "**/dist-demo": true,
         },
         "search.exclude": {
             "**/target": true,
             "**/node_modules": true,
-            "**/.next": true,
-            "**/console/dist": true,
-            "**/console/dist-demo": true,
             "**/bun.lock": true,
             "**/Cargo.lock": true,
+            "**/dist": true,
+            "**/dist-demo": true,
         },
         "files.watcherExclude": {
             "**/target/**": true,
             "**/node_modules/**": true,
-            "**/.next/**": true,
-            "**/console/dist/**": true,
-            "**/console/dist-demo/**": true,
+            "**/dist/**": true,
+            "**/dist-demo/**": true,
         },
-
-        // ── Rust ────────────────────────────────────────────────────────
-        // 根 Cargo.toml 是虚拟工作区，backend 与 signer 均在其下。
         "rust-analyzer.linkedProjects": ["Cargo.toml"],
         "rust-analyzer.check.command": "clippy",
         "rust-analyzer.check.extraArgs": [
@@ -82,11 +69,13 @@
             "editor.tabSize": 4,
             "editor.formatOnSave": true,
         },
-
-        // ── TypeScript / Next.js ────────────────────────────────────────
-        "js/ts.tsdk.path": "console/node_modules/typescript/lib",
+        "js/ts.tsdk.path": "node_modules/typescript/lib",
         "js/ts.tsdk.promptToUseWorkspaceVersion": true,
-        "eslint.workingDirectories": [{ "directory": "console", "changeProcessCWD": true }],
+        "eslint.workingDirectories": [
+            {
+                "mode": "auto",
+            },
+        ],
         "[typescript]": {
             "editor.tabSize": 4,
             "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -95,8 +84,6 @@
             "editor.tabSize": 4,
             "editor.defaultFormatter": "esbenp.prettier-vscode",
         },
-
-        // ── SQL 迁移（backend/sql）──────────────────────────────────────
         "[sql]": {
             "editor.tabSize": 4,
             "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -104,8 +91,6 @@
         "files.associations": {
             "*.sql": "sql",
         },
-
-        // ── 通用 ────────────────────────────────────────────────────────
         "editor.formatOnSave": true,
         "editor.tabSize": 4,
         "files.eol": "\n",
@@ -114,15 +99,25 @@
         "terminal.integrated.cwd": "${workspaceFolder:root}",
         "search.useIgnoreFiles": true,
     },
-
     "tasks": {
         "version": "2.0.0",
         "tasks": [
             {
+                "label": "doctor: check local environment",
+                "type": "shell",
+                "command": "bun run doctor",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
                 "label": "console: build",
                 "type": "shell",
                 "command": "bun run console:build",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "group": "build",
                 "problemMatcher": [],
             },
@@ -130,7 +125,19 @@
                 "label": "dev: console + web",
                 "type": "shell",
                 "command": "bun run dev",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "isBackground": true,
+                "problemMatcher": [],
+            },
+            {
+                "label": "dev: web only",
+                "type": "shell",
+                "command": "bun run dev:web",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "isBackground": true,
                 "problemMatcher": [],
             },
@@ -138,7 +145,9 @@
                 "label": "cargo: check workspace",
                 "type": "shell",
                 "command": "cargo check --locked --workspace --all-targets",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "group": "build",
                 "problemMatcher": ["$rustc"],
             },
@@ -146,7 +155,9 @@
                 "label": "cargo: test workspace",
                 "type": "shell",
                 "command": "cargo test --locked --workspace",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "group": "test",
                 "problemMatcher": ["$rustc"],
             },
@@ -154,36 +165,59 @@
                 "label": "test: all (cargo + console)",
                 "type": "shell",
                 "command": "bun run test",
-                "options": { "cwd": "${workspaceFolder:root}" },
-                "group": { "kind": "test", "isDefault": true },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": {
+                    "kind": "test",
+                    "isDefault": true,
+                },
                 "problemMatcher": [],
             },
             {
                 "label": "lint: clippy + eslint",
                 "type": "shell",
                 "command": "bun run lint",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "problemMatcher": [],
             },
             {
                 "label": "openapi: export",
                 "type": "shell",
                 "command": "bun run openapi:export",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "problemMatcher": [],
             },
             {
                 "label": "openapi: check",
                 "type": "shell",
                 "command": "bun run openapi:check",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
                 "problemMatcher": [],
             },
             {
                 "label": "ctl: check config",
                 "type": "shell",
                 "command": "bun run ctl check",
-                "options": { "cwd": "${workspaceFolder:root}" },
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "problemMatcher": [],
+            },
+            {
+                "label": "check: workspace",
+                "type": "shell",
+                "command": "bun run check",
+                "options": {
+                    "cwd": "${workspaceFolder:root}",
+                },
+                "group": "test",
                 "problemMatcher": [],
             },
         ],

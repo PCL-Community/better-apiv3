@@ -6,15 +6,15 @@ GitHub Actions, collects the build outputs, verifies signatures and updates each
 destination. Scheduled channels follow new commits on the same project.
 
 The API, authentication, worker, signing programs and operations CLI are written in Rust. The
-administration console uses Next.js, React, Primer and next-intl. Next.js exports static assets at
-build time. The Rust web process serves the pages and their same-origin API. Web and Worker use one
-runtime image. Neither process needs Node.js or Bun on the server.
+administration console uses React, Primer, TanStack Router, TanStack Query and use-intl. Vite builds
+the static assets. The Rust web process serves the pages and their same-origin API. Web and Worker
+share one runtime image and run without Node.js or Bun.
 
 ## Try the console
 
-From the repository root on Linux, install Node.js 26, Bun 1.5, stable Rust, a C toolchain,
-pkg-config, OpenSSL development files with ML-DSA support (3.5 or later) and rootless Podman. The
-manual stack below also runs on Docker Compose; the demo launcher itself needs Podman.
+From the repository root on Linux, install Bun 1.5, stable Rust, a C toolchain, pkg-config, OpenSSL
+development files with ML-DSA support (3.5 or later) and rootless Podman. If you use Docker Compose,
+follow the [local development quickstart](docs/quickstart/00-index.md).
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -33,6 +33,10 @@ uses a local GitHub simulator and independent sample credentials. It has no rele
 Repository listings, release history and signing materials are examples. Anyone who can reach the
 loopback port can use the sample owner account. Keep the demo local and use fictitious data.
 
+To try sudo mode, run `bun run demo --enroll` in a second terminal while the demo is running. Enter
+the one-time code in **Account security → Add a passkey** within ten minutes. Use a test passkey for
+this local demo. Subsequent changes use the registered passkey.
+
 Stop with Ctrl+C or run `bun run demo --stop` in another terminal. Run `bun run demo` again to
 resume. Changes survive restarts in a demo-only volume keyed by the SQL schema digest. A new schema
 gets its own volume. Use `bun run demo --rebuild` to refresh the image or choose another
@@ -41,14 +45,15 @@ a time.
 
 ## Develop locally
 
-For a step-by-step setup of a working local environment, including the failure points seen during
-first start, follow the [quickstart](docs/quickstart/00-index.md).
+The [quickstart](docs/quickstart/00-index.md) covers prerequisites, first sign-in and
+troubleshooting.
 
 The development stack uses PostgreSQL 18 and Redis 8. The test profile has its own services. Use a
 fresh database with the [Rust schema](backend/sql). Keep the development, test and demo databases
 separate.
 
 ```sh
+bun install --frozen-lockfile --ignore-scripts
 cp -n .env.example .env.local
 cp -n backend/apiv3.example.yaml backend/apiv3.yaml
 docker compose up -d postgres redis   # or podman-compose
@@ -62,11 +67,10 @@ containing your numeric GitHub ID and use `http://localhost:3400` for the origin
 `APIV3_GITHUB_SECRET` and independent 32-byte keys for `APIV3_SESSION_KEY` and `APIV3_MIRROR_KEY`.
 Generate each key separately with `openssl rand -hex 32`.
 
-Once PostgreSQL is ready, run these commands from the repository root. Run `bun run doctor` first to
-check the tools, configuration, environment variables and connections in one pass. The `ctl`, `dev`,
-`worker` and `start` scripts load `.env.local` through `scripts/env.mjs`; when calling a binary
-directly, export the variables yourself (see
-[configure the process](docs/quickstart/03-configure.md)).
+Once PostgreSQL is ready, run these commands from the repository root. The `ctl`, `dev`, `dev:web`,
+`worker`, `start` and `doctor` scripts read `.env.local` through [scripts/env.ts](scripts/env.ts).
+Exported variables take precedence. For direct binary runs,
+[set the process environment](docs/quickstart/03-configure.md) first.
 
 ```sh
 bun run doctor
@@ -86,9 +90,15 @@ bun run ctl bootstrap 123456 example "Example Organization"
 ```
 
 Sign in again. Follow the [account guide](docs/runbooks/account-security.md) to enroll a passkey.
-For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart
-`bun run dev` after changing page assets or Rust code. See the [backend guide](backend/README.md)
-for build requirements, tests and direct binary commands.
+Routine work uses your organization role. For sensitive changes, the console asks for a passkey and
+resumes the action in sudo mode. The default window lasts 15 minutes in the same session and
+organization. Open the profile menu to see the time left or exit early. Critical changes such as
+transferring ownership or rotating signing keys require fresh confirmation every time.
+
+For worker tasks, run `bun run build` once and `bun run worker` in a separate terminal. Restart with
+`bun run dev` after changing the console. For Rust or configuration changes alone, use
+`bun run dev:web` to reuse the built assets. See the [backend guide](backend/README.md) for build
+requirements, tests and direct binary commands.
 
 To use the development containers, stop host processes listening on port 3400. Supply the four
 console and mirror credentials in `.env.local`, copy `infra/runtime/development.yaml` to
@@ -126,15 +136,16 @@ The macOS build counter advances separately. See the
 | `bun run doctor`                    | Check tools, config, environment and service connections in one pass             |
 | `bun run dev`                       | Build the console and run the Rust web process in debug mode                     |
 | `bun run dev:web`                   | Run the Rust web process without rebuilding the console                          |
-| `bun run build`                     | Export the Next.js console and build the workspace binaries in release mode      |
+| `bun run build`                     | Build the Vite console and build the workspace binaries in release mode          |
 | `bun run start`, `bun run worker`   | Run the built Web or Worker                                                      |
 | `bun run ctl …`                     | Run `apiv3ctl` with the local configuration                                      |
-| `bun run console:build`             | Export the console to `console/dist`                                             |
+| `bun run console:build`             | Build the console to `console/dist`                                              |
 | `bun run format:check`              | Check formatting with Prettier without writing files                             |
 | `bun run format`                    | Apply Prettier to supported files across the workspace                           |
 | `bun run lint`, `bun run typecheck` | Run ESLint, Clippy and TypeScript checks                                         |
 | `bun run check`                     | Run formatting, lint, typecheck, OpenAPI and test checks                         |
-| `bun run test`                      | Run workspace tests and the console unit tests                                   |
+| `bun run console:test`              | Run the console unit tests with Bun                                              |
+| `bun run test`                      | Run Rust workspace, console and development script tests                         |
 | `bun run test:interop`              | Run the public API, database, publication, mirror and browser suites             |
 | `bun run test:capacity`             | Exercise a signed pause and console activity during 300 concurrent reads         |
 | `bun run openapi:export`            | Regenerate the public and console specifications and console API types           |
@@ -142,15 +153,15 @@ The macOS build counter advances separately. See the
 
 ## Repository layout
 
-| Directory                      | Contents                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| [backend](backend)             | Rust services, CLI, signing orchestration, SQL, integration tests and sample projects    |
-| [console](console)             | Next.js pages and components, Primer styles, messages, client adapters and browser tests |
-| [signer](signer)               | PKCS #11 hardware helper, test module and signing host setup                             |
-| [infra](infra)                 | Container configuration, database roles, alerts and Grafana dashboard                    |
-| [openapi](openapi)             | Generated [public](openapi/public.json) and [console](openapi/admin.json) contracts      |
-| [scripts](scripts)             | Local demo launcher                                                                      |
-| [docs/runbooks](docs/runbooks) | Deployment, publishing, monitoring and recovery procedures                               |
+| Directory                      | Contents                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| [backend](backend)             | Rust services, CLI, signing orchestration, SQL, integration tests and sample projects |
+| [console](console)             | React pages, Primer styles, TanStack routes and queries, messages and browser tests   |
+| [signer](signer)               | PKCS #11 hardware helper, test module and signing host setup                          |
+| [infra](infra)                 | Container configuration, database roles, alerts and Grafana dashboard                 |
+| [openapi](openapi)             | Generated [public](openapi/public.json) and [console](openapi/admin.json) contracts   |
+| [scripts](scripts)             | Bun environment loader, development diagnostics and isolated demo launcher            |
+| [docs/runbooks](docs/runbooks) | Deployment, publishing, monitoring and recovery procedures                            |
 
 The public API is available at `/v3/openapi.json`. Enabling the console adds the interactive
 reference at `/docs` and the authenticated console reference at `/admin/docs`. The client protocol

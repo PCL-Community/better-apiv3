@@ -5,7 +5,7 @@ import { formatDateTime } from "@/lib/format";
 import { SearchIcon } from "@primer/octicons-react";
 import { Banner, Label, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 import styles from "./repositories.module.css";
 import {
