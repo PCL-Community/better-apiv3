@@ -1,9 +1,9 @@
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { getLocaleLabel, MAX_PROJECT_LOCALES, normalizeProjectLocale } from "@/i18n/locales";
-import type { projectTranslationUsage } from "@/client/projects";
+import type { Usage } from "@/client/projects";
 import { XIcon } from "@primer/octicons-react";
 import { Button, Dialog, FormControl, Label, Link, Select, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useMemo, useState } from "react";
 
 type LocaleSelection = {
@@ -28,7 +28,7 @@ export function ProjectLocaleEditor({
     creating?: boolean;
     readOnly?: boolean;
     savedLocales?: string[];
-    usage?: Awaited<ReturnType<typeof projectTranslationUsage>>;
+    usage?: Usage;
     projectPath?: string;
 }) {
     const t = useTranslations("ProjectSettings");

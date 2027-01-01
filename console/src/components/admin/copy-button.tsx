@@ -1,9 +1,7 @@
-"use client";
-
 import { copyText } from "@/lib/clipboard";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useId, useState } from "react";
 
 const clipboardChange = new EventTarget();

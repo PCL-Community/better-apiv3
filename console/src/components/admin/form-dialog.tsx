@@ -1,7 +1,5 @@
-"use client";
-
 import { Dialog } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import React, { useCallback, useRef } from "react";
 
 export function FormDialog({

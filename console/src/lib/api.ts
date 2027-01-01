@@ -192,7 +192,6 @@ export async function confirmAction<T = void>(
     return next;
 }
 
-let requests = new Map<string, Promise<unknown>>();
 let lifecycle = new AbortController();
 let displayed = lifecycle.signal;
 
@@ -205,21 +204,13 @@ export function actionSignal() {
     return displayed;
 }
 
+export function cancelPage() {
+    lifecycle.abort();
+}
+
 export function startLoad() {
     lifecycle.abort();
     lifecycle = new AbortController();
-    requests = new Map();
 
     return lifecycle.signal;
-}
-
-export function read<T>(path: string): Promise<T> {
-    let result = requests.get(path);
-
-    if (!result) {
-        result = apiFetch(path, { signal: lifecycle.signal });
-        requests.set(path, result);
-    }
-
-    return result as Promise<T>;
 }

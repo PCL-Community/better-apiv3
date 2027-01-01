@@ -1,13 +1,14 @@
 import { useFlash } from "@/components/admin/flash";
 import { useListFilters } from "@/components/admin/use-list-filters";
 import { localizeApiError } from "@/i18n/errors";
-import { apiFetch } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { usePageQueries } from "@/client/queries";
 import type { ChannelDto, ProjectRepoConfigDto } from "@/client/types";
 import { SyncIcon } from "@primer/octicons-react";
 import { Button, Select } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useTranslations } from "use-intl";
+import { usePathname } from "@/client/navigation";
+import { useState } from "react";
 import styles from "./repositories.module.css";
 
 export type RepoFormat = ProjectRepoConfigDto["format"];
@@ -66,45 +67,24 @@ export type RepositoryNavigation = ReturnType<typeof useRepositoryNavigation>;
 export function useRepositoryList<T>(url: string) {
     const t = useTranslations("Repositories");
     const errors = useTranslations("ApiErrors");
-    const [revision, setRevision] = useState(0);
-    const [result, setResult] = useState<{
-        url: string;
-        revision: number;
-        items: T[];
-        error?: string;
-    }>();
+    const queries = usePageQueries();
+    const result = useQuery({
+        ...queries.options<{ items: T[] }>(url),
+        enabled: !!url,
+        gcTime: 0,
+        staleTime: 0,
+        refetchOnMount: "always",
+    });
 
-    useEffect(() => {
-        if (!url) {
-            return;
-        }
-        const controller = new AbortController();
-        const { signal } = controller;
-        apiFetch<{ items: T[] }>(url, { signal })
-            .then(({ items }) => {
-                if (!signal.aborted) {
-                    setResult({ url, revision, items });
-                }
-            })
-            .catch((error) => {
-                if (!signal.aborted) {
-                    setResult({
-                        url,
-                        revision,
-                        items: [],
-                        error: localizeApiError(error, errors, t("loadFailed")),
-                    });
-                }
-            });
-        return () => controller.abort();
-    }, [url, revision, errors, t]);
-
-    const current = result?.url === url ? result : undefined;
     return {
-        items: current?.items ?? [],
-        error: current?.error,
-        loading: !!url && current?.revision !== revision,
-        refresh: () => setRevision((value) => value + 1),
+        items: result.isError ? [] : (result.data?.items ?? []),
+        error: result.error ? localizeApiError(result.error, errors, t("loadFailed")) : undefined,
+        loading: result.isFetching,
+        refresh: () => {
+            if (url) {
+                void result.refetch();
+            }
+        },
     };
 }
 

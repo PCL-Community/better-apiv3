@@ -2,7 +2,7 @@ import { CopyButton } from "@/components/admin/copy-button";
 import { githubUrl } from "@/lib/github-url";
 import { ChevronRightIcon, FileCodeIcon, GearIcon, LinkExternalIcon } from "@primer/octicons-react";
 import { Link } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import styles from "./repository.module.css";
 
 const apps = /* language=YAML */ `release:

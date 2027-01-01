@@ -1,5 +1,6 @@
 import type { Payload } from "./contract";
-import { actionSignal, ApiClientError, confirmAction, read } from "@/lib/api";
+import type { Read } from "./queries";
+import { actionSignal, ApiClientError, confirmAction } from "@/lib/api";
 import type { AutomationSettings } from "./types";
 import { viewState } from "./release-model";
 import { channelChanges } from "./changes";
@@ -19,7 +20,7 @@ import type {
 
 export type { BuildProfile } from "./release-model";
 
-export function releaseSettings(project: string) {
+export function releaseSettings(read: Read, project: string) {
     return read<Settings>(`/control/projects/${project}/release-settings`);
 }
 
@@ -68,8 +69,8 @@ export function buildProfile(settings: Settings): BuildProfile | null {
     };
 }
 
-export async function getBuildProfile(project: string) {
-    return buildProfile(await releaseSettings(project));
+export async function getBuildProfile(read: Read, project: string) {
+    return buildProfile(await releaseSettings(read, project));
 }
 
 function configuration(settings: Settings, c: Channel): AutomationSettings | null {
@@ -127,8 +128,8 @@ function configuration(settings: Settings, c: Channel): AutomationSettings | nul
     };
 }
 
-export async function channelSettings(project: string, id?: string) {
-    const settings = await releaseSettings(project);
+export async function channelSettings(read: Read, project: string, id?: string) {
+    const settings = await releaseSettings(read, project);
 
     return settings.channels
         .filter((c) => !id || c.id === id)
@@ -158,12 +159,12 @@ export async function channelSettings(project: string, id?: string) {
         }));
 }
 
-export async function hasChannelAutomation(project: string, id: string) {
-    return !!(await releaseSettings(project)).channels.find((c) => c.id === id)?.policy;
+export async function hasChannelAutomation(read: Read, project: string, id: string) {
+    return !!(await releaseSettings(read, project)).channels.find((c) => c.id === id)?.policy;
 }
 
-export async function publicationChannels(project: string) {
-    const settings = await releaseSettings(project);
+export async function publicationChannels(read: Read, project: string) {
+    const settings = await releaseSettings(read, project);
 
     return settings.channels.flatMap((c) =>
         c.policy
@@ -184,12 +185,12 @@ export async function publicationChannels(project: string) {
     );
 }
 
-export async function projectPolicies(project: string) {
-    return (await releaseSettings(project)).policies ?? [];
+export async function projectPolicies(read: Read, project: string) {
+    return (await releaseSettings(read, project)).policies ?? [];
 }
 
-export async function delegationInfo(project: string) {
-    const { trust, channels } = await releaseSettings(project);
+export async function delegationInfo(read: Read, project: string) {
+    const { trust, channels } = await releaseSettings(read, project);
 
     return trust
         ? {
@@ -203,31 +204,32 @@ export async function delegationInfo(project: string) {
         : null;
 }
 
-export async function currentUpdates(project: string) {
-    return (await releaseSettings(project)).heads.map((head) => ({
+export async function currentUpdates(read: Read, project: string) {
+    return (await releaseSettings(read, project)).heads.map((head) => ({
         ...head,
         publishedAt: date(head.publishedAt),
     }));
 }
 
-export async function settingsFor(project: string) {
+export async function settingsFor(read: Read, project: string) {
     const [channels, policies, delegation] = await Promise.all([
-        channelSettings(project),
-        projectPolicies(project),
-        delegationInfo(project),
+        channelSettings(read, project),
+        projectPolicies(read, project),
+        delegationInfo(read, project),
     ]);
 
     return { channels, policies, delegation };
 }
 
 export async function saveChannel(
+    read: Read,
     view: Awaited<ReturnType<typeof channelSettings>>[number],
     config: AutomationSettings,
     owners: Record<string, number>,
     signal = actionSignal(),
 ) {
     const { projectId: project, channelId: channel } = view;
-    const settings = await releaseSettings(project);
+    const settings = await releaseSettings(read, project);
     const selected = settings.channels.find((c) => c.id === channel);
 
     if (
@@ -389,16 +391,17 @@ function planView(row: RawPlan): Plan {
     };
 }
 
-function planDetail(project: string, id: string) {
+function planDetail(read: Read, project: string, id: string) {
     return read<Detail>(`/control/projects/${project}/plans/${id}`);
 }
 
 export async function releasePlans(
+    read: Read,
     project: string,
     filter: { channelId?: string; id?: string; limit?: number } = {},
 ): Promise<Plan[]> {
     if (filter.id) {
-        const { plan } = await planDetail(project, filter.id);
+        const { plan } = await planDetail(read, project, filter.id);
 
         return plan ? [planView(plan)] : [];
     }
@@ -428,7 +431,7 @@ export async function releasePlans(
     return plans;
 }
 
-export async function draftsFor(project: string, id?: string): Promise<ReleaseDraft[]> {
+export async function draftsFor(read: Read, project: string, id?: string): Promise<ReleaseDraft[]> {
     const { drafts } = await read<Page>(`/control/projects/${project}/plans`);
 
     return drafts
@@ -436,10 +439,10 @@ export async function draftsFor(project: string, id?: string): Promise<ReleaseDr
         .map((d) => ({ ...d, createdAt: new Date(d.createdAt), updatedAt: new Date(d.updatedAt) }));
 }
 
-export async function publicationFiles(project: string, id: string) {
+export async function publicationFiles(read: Read, project: string, id: string) {
     const [{ detail }, settings] = await Promise.all([
-        planDetail(project, id),
-        releaseSettings(project),
+        planDetail(read, project, id),
+        releaseSettings(read, project),
     ]);
 
     return detail.assets.map((f) => ({
@@ -450,8 +453,8 @@ export async function publicationFiles(project: string, id: string) {
     }));
 }
 
-export async function listDistributionJobs(project: string, id: string) {
-    const { detail, plan } = await planDetail(project, id);
+export async function listDistributionJobs(read: Read, project: string, id: string) {
+    const { detail, plan } = await planDetail(read, project, id);
     const jobs = [...detail.destinations];
 
     if (plan?.mirrors && detail.mirrorState) {
@@ -468,12 +471,16 @@ export async function listDistributionJobs(project: string, id: string) {
     return jobs;
 }
 
-export async function listReleaseNotes(project: string, id: string) {
-    return (await planDetail(project, id)).detail.notes;
+export async function listReleaseNotes(read: Read, project: string, id: string) {
+    return (await planDetail(read, project, id)).detail.notes;
 }
 
-export async function publicationHistory(project: string, id: string): Promise<History[]> {
-    const { detail } = await planDetail(project, id);
+export async function publicationHistory(
+    read: Read,
+    project: string,
+    id: string,
+): Promise<History[]> {
+    const { detail } = await planDetail(read, project, id);
 
     return detail.history.map((e) => ({
         ...e,

@@ -1,12 +1,5 @@
-import { getTranslations } from "@/client/language";
-import ProjectSettingsPage from "./settings-page";
+import type { ProjectInput } from "@/client/queries";
+import { loadSettings } from "./settings-page";
+export { default } from "./settings-page";
 
-export async function generateMetadata(): Promise<{ title: string }> {
-    return {
-        title: getTranslations("Nav")("general"),
-    };
-}
-
-export default function Page(props: { params: Promise<{ orgId: string; projectId: string }> }) {
-    return ProjectSettingsPage({ ...props, page: "general" });
-}
+export const load = (input: ProjectInput) => loadSettings(input, "general");

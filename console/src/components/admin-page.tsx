@@ -1,10 +1,6 @@
-"use client";
-
-import { PagePath } from "@/client/navigation";
+import { PagePath, usePathname } from "@/client/navigation";
 import { type BreadcrumbItem, PageBreadcrumbs } from "@/components/page-breadcrumbs";
-import { ProjectMobileNav, ProjectSidebar } from "@/components/project-sidebar";
 import { PageHeader } from "@primer/react";
-import { usePathname } from "next/navigation";
 import React, { useContext } from "react";
 
 function Header({
@@ -69,49 +65,6 @@ export function AdminPage({
                 {...(actions ? { actions } : {})}
             />
             {children}
-        </div>
-    );
-}
-
-export function ProjectPage({
-    organizationId,
-    projectId,
-    breadcrumbs,
-    title,
-    description,
-    actions,
-    children,
-}: {
-    organizationId: string;
-    projectId: string;
-    breadcrumbs: BreadcrumbItem[];
-    title: React.ReactNode;
-    description?: React.ReactNode;
-    actions?: React.ReactNode;
-    children: React.ReactNode;
-}) {
-    return (
-        <div className="project-shell">
-            <aside className="project-sidebar">
-                <ProjectSidebar
-                    organizationId={organizationId}
-                    projectId={projectId}
-                />
-            </aside>
-            <div className="project-main">
-                <ProjectMobileNav
-                    organizationId={organizationId}
-                    projectId={projectId}
-                />
-                <AdminPage
-                    breadcrumbs={breadcrumbs}
-                    title={title}
-                    description={description}
-                    actions={actions}
-                >
-                    {children}
-                </AdminPage>
-            </div>
         </div>
     );
 }

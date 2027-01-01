@@ -1,11 +1,11 @@
-import { getOrganization, getOrganizationRole, requireAccount } from "@/client/accounts";
+import type { ProjectInput } from "@/client/queries";
 import { listRepoConfigs, repositoryTrust } from "@/client/distribution";
 import { getTranslations } from "@/client/language";
 import { notFound } from "@/client/navigation";
-import { getOrganizationProject, listProjectChannels } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
 import { channelSettings, getBuildProfile } from "@/client/releases";
-import { ProjectPage } from "@/components/admin-page";
+import { AdminPage } from "@/components/admin-page";
 import { ApiClientError as ApiError } from "@/lib/api";
 
 import { repositorySource } from "@/modules/repositories/client-config";
@@ -13,49 +13,18 @@ import { LinkButton } from "@primer/react";
 
 import { RepositoriesManager } from "./repositories-manager";
 import { RepositorySettings } from "./repository-settings";
-import type { RepoFormat } from "./repository-ui";
 
-export async function RepositoryScreen({
-    orgId,
-    projectId,
-    format,
-    settings = false,
-}: {
-    orgId: string;
-    projectId: string;
-    format?: RepoFormat;
-    settings?: boolean;
-}) {
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Repositories"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    let channels;
-    let configs;
-    try {
-        [organization, role, project, channels, configs] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectChannels(orgId, projectId),
-            listRepoConfigs(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
+export async function loadRepositories(input: ProjectInput, format?: string, settings = false) {
+    if (format !== undefined && format !== "apt" && format !== "rpm") {
         notFound();
     }
-
+    const [{ orgId, projectId, organization, role, project, channels }, configs] =
+        await Promise.all([
+            loadProject(input),
+            listRepoConfigs(input.queries.read, input.params.projectId),
+        ]);
+    const session = input.account;
+    const t = getTranslations("Repositories");
     const path = `/admin/organizations/${orgId}/projects/${projectId}/repositories`;
     const title = format
         ? settings
@@ -71,7 +40,7 @@ export async function RepositoryScreen({
     let signerSettings: { channel: string; name: string; json: string }[] = [];
     if (settings && format && config?.enabled && canManage) {
         try {
-            const trust = await repositoryTrust(projectId, format);
+            const trust = await repositoryTrust(input.queries.read, projectId, format);
             const requirePackageSig = format === "rpm" && config.rpmRequirePackageSig;
             if (!requirePackageSig || trust.packageFingerprints.length) {
                 signerSettings = channels.map(({ slug, name }) => {
@@ -104,7 +73,10 @@ export async function RepositoryScreen({
     }
     const [profile, automation] =
         canManage && format && !settings
-            ? await Promise.all([getBuildProfile(projectId), channelSettings(projectId)])
+            ? await Promise.all([
+                  getBuildProfile(input.queries.read, projectId),
+                  channelSettings(input.queries.read, projectId),
+              ])
             : [null, []];
     const delivery =
         format && canManage
@@ -123,10 +95,51 @@ export async function RepositoryScreen({
                   }),
               )
             : {};
+    return {
+        title: format ? title : t("metaTitle"),
+        heading: title,
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        channels,
+        configs,
+        settings,
+        format,
+        path,
+        canManage,
+        publicBase,
+        config,
+        signerSettings,
+        delivery,
+    } as const;
+}
+
+export function RepositoryScreen({
+    heading: title,
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    channels,
+    configs,
+    settings,
+    format,
+    path,
+    canManage,
+    publicBase,
+    config,
+    signerSettings,
+    delivery,
+}: Awaited<ReturnType<typeof loadRepositories>>) {
+    const t = getTranslations("Repositories");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
+
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -188,6 +201,6 @@ export async function RepositoryScreen({
                     ))}
                 </div>
             )}
-        </ProjectPage>
+        </AdminPage>
     );
 }

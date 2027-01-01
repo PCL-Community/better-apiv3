@@ -1,16 +1,18 @@
 import type { CredentialDto, LobbyServiceDto } from "./types";
 import type { ResultOf, Payload } from "./contract";
-import { read, post } from "@/lib/api";
+import type { Read } from "./queries";
+import { post } from "@/lib/api";
 
-function snapshot(project: string) {
+function snapshot(read: Read, project: string) {
     return read<ResultOf<"lobby">>(`/control/projects/${project}/lobby`);
 }
 
 export async function listLobbyServices(
+    read: Read,
     organizationId: string,
     projectId: string,
 ): Promise<LobbyServiceDto[]> {
-    const { services } = await snapshot(projectId);
+    const { services } = await snapshot(read, projectId);
 
     return services.map(({ id, slug, settings: s }) => ({
         id,
@@ -24,11 +26,12 @@ export async function listLobbyServices(
     }));
 }
 
-export async function getPublicLobbyStatus(project: string) {
-    return { status: (await snapshot(project)).health };
+export async function getPublicLobbyStatus(read: Read, project: string) {
+    return { status: (await snapshot(read, project)).health };
 }
 
 export async function listLobbyCredentials(
+    read: Read,
     project: string,
     service: string,
 ): Promise<CredentialDto[]> {

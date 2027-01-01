@@ -1,11 +1,9 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { PageTabs } from "@/components/admin/page-tabs";
 import { localizeApiError } from "@/i18n/errors";
-import { updateProject } from "@/client/projects";
+import { useUpdateProject } from "@/client/projects";
 import { formatDateTime } from "@/lib/format";
 
 import type { BuildProfile, currentUpdates } from "@/client/releases";
@@ -13,8 +11,8 @@ import type { ChannelDto, TargetDto } from "@/client/types";
 
 import { GitCommitIcon, RocketIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, Label, Link, LinkButton, TextInput } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useLocale, useTranslations } from "use-intl";
+import { useRouter, useRefresh } from "@/client/navigation";
 import { useEffect, useState } from "react";
 import type { PublicationAccess } from "../../automation/access";
 import { PublicationTools } from "../../automation/channel-publication";
@@ -23,7 +21,7 @@ import { getDeviceKey } from "../../automation/device";
 import { PlanStatus } from "../../automation/plan-actions";
 import { type Channel, ChannelSummary } from "../../automation/release-dialogs";
 import type { Distribution } from "../../automation/settings-fields";
-import { type Plan, usePublication, useRefreshPlans } from "../../automation/use-publication";
+import { type Plan, usePublication, usePublicationRefresh } from "../../automation/use-publication";
 
 type SettingsProps = {
     channel: ChannelDto;
@@ -63,7 +61,12 @@ export function ChannelView({
     const busy =
         config?.busy
         ?? plans.some((plan) => !["published", "failed", "cancelled"].includes(plan.state));
-    useRefreshPlans(busy, !settings && automate && config.scheduled, !!tools.dialog);
+    usePublicationRefresh({
+        active: busy,
+        scheduled: !settings && automate && config.scheduled,
+        paused: !!tools.dialog,
+        target: "both",
+    });
 
     return (
         <div className="gh-page-sections">
@@ -254,6 +257,8 @@ function Settings({
     const errors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const router = useRouter();
+    const refresh = useRefresh();
+    const updateProject = useUpdateProject(channel.projectId);
     const [name, setName] = useState(channel.name);
     const [renaming, setRenaming] = useState(false);
     const [deleting, setDeleting] = useState(false);
@@ -292,7 +297,6 @@ function Settings({
         setError("");
         try {
             await updateProject(
-                channel.projectId,
                 remove
                     ? { kind: "delete_channel", id: channel.id }
                     : { kind: "rename_channel", id: channel.id, name: name.trim() },
@@ -300,11 +304,11 @@ function Settings({
 
             showFlash(t(remove ? "deletedFlash" : "updatedFlash"), "success");
             if (remove) {
-                router.replace(`${projectPath}/channels`);
+                await router.replace(`${projectPath}/channels`);
             } else {
                 setRenaming(false);
+                await refresh("release-settings");
             }
-            router.refresh();
         } catch (e) {
             setError(localizeApiError(e, errors, t(remove ? "deleteFailed" : "updateFailed")));
         } finally {
@@ -411,10 +415,11 @@ function Settings({
                         setDevice(key);
                         return key;
                     }}
-                    onClose={() => router.push(path)}
+                    onClose={() => router.push(path, { ignoreBlocker: true })}
                     onSaved={() => {
-                        router.replace(path);
-                        router.refresh();
+                        void router
+                            .replace(path, { ignoreBlocker: true })
+                            .then(() => refresh("release-settings"));
                     }}
                 />
             ) : (

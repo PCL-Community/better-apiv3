@@ -1,19 +1,12 @@
-import Link from "next/link";
 import type { ComponentProps } from "react";
-import { useRouter } from "./navigation";
 
-export default function ConsoleLink(props: ComponentProps<typeof Link> & { href: string }) {
-    const router = useRouter();
+type Props = ComponentProps<"a"> & { href: string; scroll?: boolean };
 
+export default function ConsoleLink({ scroll, ...props }: Props) {
     return (
-        <Link
+        <a
             {...props}
-            prefetch={false}
-            onNavigate={(event) => {
-                event.preventDefault();
-                const navigate = props.replace ? router.replace : router.push;
-                navigate(props.href, { scroll: props.scroll });
-            }}
+            data-scroll={scroll}
         />
     );
 }

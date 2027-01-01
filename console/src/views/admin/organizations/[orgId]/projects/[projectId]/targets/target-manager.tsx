@@ -1,11 +1,9 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import type { TargetDto } from "@/client/types";
 import { RepoIcon } from "@primer/octicons-react";
 import { Link, LinkButton } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 const platforms = { windows: "Windows", linux: "Linux", macos: "macOS" };
 const architectures = { x64: "x64", arm64: "ARM64", universal: "Universal" };

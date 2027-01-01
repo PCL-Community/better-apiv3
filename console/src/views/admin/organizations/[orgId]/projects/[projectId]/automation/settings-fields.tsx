@@ -13,7 +13,7 @@ import {
     Textarea,
     TextInput,
 } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { type ChangeEvent, useState } from "react";
 import styles from "./settings.module.css";
 

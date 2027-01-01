@@ -1,7 +1,4 @@
-FROM docker.io/oven/bun:1.5.0 AS bun
-
-FROM docker.io/library/node:26-trixie-slim AS console
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+FROM docker.io/oven/bun:1.5.0 AS console
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY console/package.json console/package.json

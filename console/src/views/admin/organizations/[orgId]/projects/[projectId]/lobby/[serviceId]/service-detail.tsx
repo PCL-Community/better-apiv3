@@ -1,5 +1,3 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
@@ -13,8 +11,8 @@ import type { CredentialDto, LobbyServiceDto, PublicLobbyStatusDto } from "@/cli
 import { CopyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
 import { Banner, Button, IconButton, Label, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useLocale, useTranslations } from "use-intl";
+import { useRefresh } from "@/client/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 
 import { HealthLabel, useLobbyRefresh } from "../health";
@@ -43,7 +41,7 @@ export function ServiceDetail({
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
-    const router = useRouter();
+    const refresh = useRefresh();
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
     const [issuedToken, setIssuedToken] = useState<string | null>(null);
@@ -73,7 +71,7 @@ export function ServiceDetail({
                         : t("criticalUpdatedFlash"),
                     "success",
                 );
-                startToggle(() => router.refresh());
+                startToggle(() => refresh("lobby"));
             } catch (submitError) {
                 showFlash(localizeApiError(submitError, tApiErrors, t("updateFailed")), "danger");
             }
@@ -91,7 +89,7 @@ export function ServiceDetail({
             setIssuedToken(created.token);
             setCreateOpen(false);
             showFlash(t("credentialCreatedFlash"), "success");
-            router.refresh();
+            refresh("credentials");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("credentialCreateFailed")));
         } finally {
@@ -114,7 +112,7 @@ export function ServiceDetail({
 
             showFlash(t("credentialRevokedFlash"), "success");
             setRevokeTarget(null);
-            router.refresh();
+            refresh("credentials");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("credentialRevokeFailed")));
         } finally {

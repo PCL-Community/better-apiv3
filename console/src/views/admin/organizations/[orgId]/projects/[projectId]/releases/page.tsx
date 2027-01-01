@@ -1,66 +1,52 @@
-import { ProjectPage } from "@/components/admin-page";
-import { requireAccount, getOrganizationRole, getOrganization } from "@/client/accounts";
-import { ApiClientError as ApiError } from "@/lib/api";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
 
 import { draftsFor, releasePlans } from "@/client/releases";
-import { getOrganizationProject } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 import { publicationAccess, visiblePlans } from "../automation/access";
 import { ReleaseManager } from "./release-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Releases");
+export async function load(input: ProjectInput) {
+    const {
+        account,
+        queries: { read },
+    } = input;
+    const { orgId, projectId, project, organization, role } = await loadProject(input);
+    const [access, plans] = await Promise.all([
+        publicationAccess(read, account.user.id, project, role),
+        releasePlans(read, projectId),
+    ]);
+    const drafts = access ? await draftsFor(read, projectId) : [];
+
     return {
-        title: t("title"),
+        title: getTranslations("Releases")("title"),
+        orgId,
+        projectId,
+        organization,
+        project,
+        access,
+        plans,
+        drafts,
     };
 }
 
-export default async function ReleasesPage({
-    params,
-}: {
-    params: Promise<{
-        orgId: string;
-        projectId: string;
-    }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Releases"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
+export default function ReleasesPage({
+    orgId,
+    projectId,
+    organization,
+    project,
+    access,
+    plans,
+    drafts,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Releases");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
-    let organization;
-    let role;
-    let project;
-    try {
-        [organization, role, project] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
-        notFound();
-    }
-
-    const [access, plans] = await Promise.all([
-        publicationAccess(session.user.id, project, role),
-        releasePlans(projectId),
-    ]);
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -76,10 +62,10 @@ export default async function ReleasesPage({
             <ReleaseManager
                 organizationId={orgId}
                 projectId={projectId}
-                drafts={access ? await draftsFor(projectId) : []}
+                drafts={drafts}
                 access={access}
                 plans={visiblePlans(access, plans)}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

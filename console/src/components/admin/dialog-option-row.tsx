@@ -1,5 +1,3 @@
-"use client";
-
 import { Checkbox } from "@primer/react";
 import React from "react";
 

@@ -1,5 +1,6 @@
 import type { Payload } from "./contract";
-import { actionSignal, ApiClientError, apiFetch, confirmAction, post } from "@/lib/api";
+import type { Read } from "./queries";
+import { actionSignal, ApiClientError, confirmAction, post } from "@/lib/api";
 import { buildProfile } from "./releases";
 import type { Settings, Source } from "./release-model";
 import { repositoryChanges } from "./changes";
@@ -15,8 +16,10 @@ export function appName(url: string) {
     );
 }
 
-export async function catalog(endpoint: string, signal: AbortSignal) {
-    const settings = await apiFetch<Settings>(`${endpoint}/release-settings`, { signal });
+export async function catalog(read: Read, endpoint: string, signal: AbortSignal) {
+    const settings = await read<Settings>(`${endpoint}/release-settings`);
+    signal.throwIfAborted();
+
     const profile = buildProfile(settings);
 
     const result = {
@@ -37,9 +40,7 @@ export async function catalog(endpoint: string, signal: AbortSignal) {
     }
 
     try {
-        const { items, partial } = await apiFetch<Repositories>(`${endpoint}/repositories`, {
-            signal,
-        });
+        const { items, partial } = await read<Repositories>(`${endpoint}/repositories`);
 
         return {
             ...result,
@@ -69,6 +70,7 @@ export async function branches(endpoint: string, repository: string, signal: Abo
 export type ImportImpact = Awaited<ReturnType<typeof catalog>>["impact"];
 
 export async function importRepository(
+    fresh: Read,
     endpoint: string,
     impact: ImportImpact,
     repository: string,
@@ -100,9 +102,7 @@ export async function importRepository(
         signal,
     );
 
-    const saved = buildProfile(
-        await apiFetch<Settings>(`${endpoint}/release-settings`, { signal }),
-    );
+    const saved = buildProfile(await fresh<Settings>(`${endpoint}/release-settings`));
 
     if (!saved) {
         throw new ApiClientError(409, "BUILD_SOURCE_REQUIRED", "Repository unavailable");

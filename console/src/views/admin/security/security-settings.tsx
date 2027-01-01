@@ -1,5 +1,3 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
@@ -11,7 +9,7 @@ import type { securitySummary } from "@/client/accounts";
 import { DeviceDesktopIcon, KeyIcon } from "@primer/octicons-react";
 import { Banner, Button, FormControl, Label, TextInput } from "@primer/react";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useState } from "react";
 

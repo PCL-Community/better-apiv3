@@ -1,15 +1,14 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ListToolbar } from "@/components/admin/list-toolbar";
 import { localizeApiError } from "@/i18n/errors";
+import { usePageQueries } from "@/client/queries";
 import { listOrganizationAuditLogs } from "@/client/accounts";
 import { formatDateTime } from "@/lib/format";
 import type { AuditLogItemDto, AuditLogListDto } from "@/client/types";
 import { SearchIcon } from "@primer/octicons-react";
 import { Banner, Button, Label, Stack, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 
 export function AuditLogViewer({
@@ -23,6 +22,7 @@ export function AuditLogViewer({
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
+    const { fresh } = usePageQueries();
     const [items, setItems] = useState<AuditLogItemDto[]>(initialData.items);
     const [nextCursor, setNextCursor] = useState<string | null>(initialData.nextCursor);
     const [actionFilter, setActionFilter] = useState("");
@@ -60,7 +60,7 @@ export function AuditLogViewer({
                 params.set("cursor", options.cursor);
             }
 
-            const data = await listOrganizationAuditLogs(organizationId, params);
+            const data = await listOrganizationAuditLogs(fresh, organizationId, params);
             setItems((prev) => (options.append ? [...prev, ...data.items] : data.items));
             setApplied({ action: effectiveAction, targetType: effectiveTargetType });
             setNextCursor(data.nextCursor);

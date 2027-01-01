@@ -1,0 +1,41 @@
+<!doctype html>
+<html
+    lang="zh-CN"
+    class="js-focus-visible"
+    data-js-focus-visible=""
+    data-color-mode="auto"
+    data-light-theme="light"
+    data-dark-theme="dark"
+>
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1"
+        />
+        <script>
+            (() => {
+                const name = "%MODE%" === "demo" ? "demo-color-mode" : "color-mode";
+                const cookies = document.cookie.split("; ");
+                if (cookies.includes(`${name}=night`)) {
+                    document.documentElement.dataset.colorMode = "dark";
+                }
+                if (cookies.includes(`${name}=day`)) {
+                    document.documentElement.dataset.colorMode = "light";
+                }
+            })();
+        </script>
+        <link
+            rel="icon"
+            href="/icon.svg"
+            type="image/svg+xml"
+        />
+    </head>
+    <body>
+        <div id="root"></div>
+        <script
+            type="module"
+            src="/src/main.tsx"
+        ></script>
+    </body>
+</html>

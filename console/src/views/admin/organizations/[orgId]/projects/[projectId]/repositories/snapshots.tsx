@@ -3,7 +3,7 @@ import { formatDateTime } from "@/lib/format";
 import type { ChannelDto, RepoPublicationDto } from "@/client/types";
 import { Banner, Dialog, Label, Link, Select } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useNow, useTranslations } from "next-intl";
+import { useLocale, useNow, useTranslations } from "use-intl";
 import { useState } from "react";
 import styles from "./repositories.module.css";
 import {

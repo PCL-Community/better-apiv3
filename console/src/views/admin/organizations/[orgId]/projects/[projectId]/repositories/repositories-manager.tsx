@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "@/client/link";
 import type { ChannelDto, ChannelRepoPointerDto, ProjectRepoConfigDto } from "@/client/types";
 import { CopyButton } from "@/components/admin/copy-button";
@@ -9,7 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { repositorySource } from "@/modules/repositories/client-config";
 import { CodeIcon, GearIcon, SyncIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, IconButton, Label } from "@primer/react";
-import { useLocale, useNow, useTranslations } from "next-intl";
+import { useLocale, useNow, useTranslations } from "use-intl";
 import { useRef, useState } from "react";
 import styles from "./repositories.module.css";
 import { RepositoryPackages } from "./repository-packages";

@@ -1,6 +1,9 @@
 import type { Payload } from "./contract";
 import type { ProjectDto, ChannelDto, TargetDto } from "./types";
-import { read, post } from "@/lib/api";
+import { useState } from "react";
+import { post } from "@/lib/api";
+import { organizationOf } from "./accounts";
+import { usePageQueries, type ProjectInput, type Read } from "./queries";
 import { viewState, type State } from "./release-model";
 import { notFound } from "./navigation";
 
@@ -47,7 +50,7 @@ type Distribution = {
     } | null;
 };
 
-type Usage = {
+export type Usage = {
     announcements: Array<{
         locale: string;
         id: string;
@@ -82,8 +85,29 @@ type Change = Extract<
     }
 >;
 
-function settings(project: string) {
-    return read<Settings>(`/control/projects/${project}/settings`);
+function settingsPath(project: string) {
+    return `/control/projects/${project}/settings`;
+}
+
+export async function loadProject({ account, params, queries }: ProjectInput) {
+    const { orgId, projectId } = params;
+    const organization = organizationOf(account, orgId);
+    const data = await queries.read<Settings>(settingsPath(projectId));
+    if (data.organizationId !== orgId) {
+        notFound();
+    }
+
+    return {
+        orgId,
+        projectId,
+        organization,
+        role: organization.role,
+        project: summary(data),
+        channels: data.channels.map((c) => ({ ...c, organizationId: orgId, projectId })),
+        targets: targets(data, orgId, projectId),
+        assignments: data.assignments,
+        usage: data.usage,
+    };
 }
 
 function summary(s: Settings): ProjectDto {
@@ -101,44 +125,32 @@ function summary(s: Settings): ProjectDto {
     };
 }
 
-export async function updateProject(project: string, edit: Change) {
-    const { revision } = await settings(project);
-    const result = await post<{ settings: Settings }>(`/control/projects/${project}/settings`, {
-        revision,
-        edit,
-    });
+export function useUpdateProject(projectId: string) {
+    const queries = usePageQueries();
+    const path = settingsPath(projectId);
+    const [revision, setRevision] = useState(() => queries.current<Settings>(path)?.revision);
 
-    return summary(result.settings);
+    return async (edit: Change) => {
+        queries.signal.throwIfAborted();
+        if (revision === undefined) {
+            throw new Error("Missing project revision");
+        }
+
+        const result = await post<{ settings: Settings }>(path, { revision, edit });
+        queries.set(path, result.settings);
+        setRevision(result.settings.revision);
+        return summary(result.settings);
+    };
 }
 
-export async function listOrganizationProjects(org: string) {
+export async function listOrganizationProjects(org: string, read: Read) {
     const { projects } = await read<{ projects: ProjectDto[] }>(`/control/organizations/${org}`);
 
     return projects;
 }
 
-export async function getOrganizationProject(org: string, project: string) {
-    const s = await settings(project);
-
-    if (s.organizationId !== org) {
-        notFound();
-    }
-
-    return summary(s);
-}
-
-export async function listProjectChannels(
-    organizationId: string,
-    projectId: string,
-): Promise<ChannelDto[]> {
-    return (await settings(projectId)).channels.map((c) => ({ ...c, organizationId, projectId }));
-}
-
-export async function listProjectTargets(
-    organizationId: string,
-    projectId: string,
-): Promise<TargetDto[]> {
-    return (await settings(projectId)).targets.map((t) => ({
+function targets(data: Settings, organizationId: string, projectId: string): TargetDto[] {
+    return data.targets.map((t) => ({
         id: t.id,
         organizationId,
         projectId,
@@ -151,15 +163,7 @@ export async function listProjectTargets(
     }));
 }
 
-export async function projectTranslationUsage(project: string) {
-    return (await settings(project)).usage;
-}
-
-export async function targetChannels(project: string) {
-    return (await settings(project)).assignments;
-}
-
-export async function projectOverview(org: string, project: string) {
+export async function projectOverview(read: Read, org: string, project: string) {
     const info = await read<Statistics & Distribution & { organization_id: string }>(
         `/control/projects/${project}`,
     );

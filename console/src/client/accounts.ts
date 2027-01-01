@@ -1,8 +1,9 @@
+import type { Read } from "./queries";
 import type { ResultOf, Payload } from "./contract";
 import {
     actionSignal,
     apiFetch,
-    read,
+    cancelPage,
     confirmAction,
     ApiClientError,
     notifySecurityChange,
@@ -14,10 +15,8 @@ import { differences } from "./changes";
 
 export type Account = ResultOf<"account">;
 
-export const requireAccount = () => read<Account>("/control/me");
-
-export async function listOrganizations(): Promise<OrganizationDto[]> {
-    return (await requireAccount()).organizations.map((o) => ({
+export function organizationsOf(account: Account): OrganizationDto[] {
+    return account.organizations.map((o) => ({
         id: o.id,
         slug: o.slug,
         name: o.name,
@@ -28,12 +27,8 @@ export async function listOrganizations(): Promise<OrganizationDto[]> {
     }));
 }
 
-export async function getOrganization(id: string) {
-    return (await listOrganizations()).find((o) => o.id === id) ?? notFound();
-}
-
-export async function getOrganizationRole(id: string) {
-    return (await getOrganization(id)).role;
+export function organizationOf(account: Account, id: string) {
+    return organizationsOf(account).find((o) => o.id === id) ?? notFound();
 }
 
 export function signIn() {
@@ -54,11 +49,12 @@ export function signIn() {
 
 export async function signOut() {
     await apiFetch("/control/logout", { method: "POST" });
+    cancelPage();
     notifySecurityChange();
     location.replace("/login");
 }
 
-export const securitySummary = () => read<ResultOf<"security">>("/control/security");
+export const securitySummary = (read: Read) => read<ResultOf<"security">>("/control/security");
 
 export function sudoStatus(organizationId: string, signal: AbortSignal) {
     return apiFetch<ResultOf<"sudoStatus">>(`/control/organizations/${organizationId}/sudo`, {
@@ -71,12 +67,12 @@ export async function endSudo(organizationId: string) {
     notifySecurityChange();
 }
 
-function access(id: string) {
+function access(read: Read, id: string) {
     return read<ResultOf<"access">>(`/control/organizations/${id}/access`);
 }
 
-export async function listMembers(id: string): Promise<MemberDto[]> {
-    const { members } = await access(id);
+export async function listMembers(read: Read, id: string): Promise<MemberDto[]> {
+    const { members } = await access(read, id);
 
     return members.map((m) => ({
         userId: m.identity_id,
@@ -92,8 +88,8 @@ export async function listMembers(id: string): Promise<MemberDto[]> {
     }));
 }
 
-export async function listAccessRules(id: string): Promise<AccessRuleDto[]> {
-    const { rules } = await access(id);
+export async function listAccessRules(read: Read, id: string): Promise<AccessRuleDto[]> {
+    const { rules } = await access(read, id);
 
     return (rules ?? []).map(({ id, target, role, created_at }) => {
         if (!role) {
@@ -128,12 +124,13 @@ export function githubId(value: string) {
 }
 
 export async function changeAccess(
+    read: Read,
     org: string,
     edit: Payload<"changeAccess">["edit"],
     label: string,
 ) {
     const signal = actionSignal();
-    const existing = await access(org);
+    const existing = await access(read, org);
     const current =
         edit.kind === "set_member"
             ? existing.members.find((m) => m.identity_id === edit.identity)
@@ -155,7 +152,7 @@ export async function changeAccess(
         { edit, policy_version: existing.policy_version },
         {
             action: edit.kind.endsWith("rule") ? "rules" : "members",
-            labels: [(await getOrganization(org)).name, label],
+            labels: [organizationOf(await read<Account>("/control/me"), org).name, label],
             changes,
         },
         signal,
@@ -163,6 +160,7 @@ export async function changeAccess(
 }
 
 export async function listOrganizationAuditLogs(
+    read: Read,
     org: string,
     query: URLSearchParams | { limit: number },
 ): Promise<AuditLogListDto> {
@@ -170,7 +168,7 @@ export async function listOrganizationAuditLogs(
         query instanceof URLSearchParams
             ? query
             : new URLSearchParams({ limit: String(query.limit) });
-    const data = await apiFetch<ResultOf<"auditLog">>(`/control/organizations/${org}/audit?${q}`);
+    const data = await read<ResultOf<"auditLog">>(`/control/organizations/${org}/audit?${q}`);
 
     return {
         nextCursor: data.next_cursor?.toString() ?? null,

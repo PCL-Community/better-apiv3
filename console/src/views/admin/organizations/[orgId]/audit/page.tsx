@@ -1,36 +1,22 @@
 import { AdminPage } from "@/components/admin-page";
 import { AuditLogViewer } from "@/components/admin/audit-log-viewer";
-import { ApiClientError as ApiError } from "@/lib/api";
-import { listOrganizationAuditLogs, getOrganization } from "@/client/accounts";
-import type { Metadata } from "next";
+import type { OrganizationInput } from "@/client/queries";
+import { listOrganizationAuditLogs, organizationOf } from "@/client/accounts";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Audit");
-    return { title: t("title") };
+export async function load({ account, params: { orgId }, queries }: OrganizationInput) {
+    const organization = organizationOf(account, orgId);
+    const initialData = await listOrganizationAuditLogs(queries.fresh, orgId, { limit: 50 });
+    return { title: getTranslations("Audit")("title"), orgId, organization, initialData };
 }
 
-export default async function OrganizationAuditPage({
-    params,
-}: {
-    params: Promise<{ orgId: string }>;
-}) {
-    const { orgId } = await params;
-    const [t, tOrgs] = await Promise.all([getTranslations("Audit"), getTranslations("Orgs")]);
-
-    let organization;
-
-    try {
-        organization = await getOrganization(orgId);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    const initialData = await listOrganizationAuditLogs(orgId, { limit: 50 });
+export default function AuditPage({
+    orgId,
+    organization,
+    initialData,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Audit");
+    const tOrgs = getTranslations("Orgs");
 
     return (
         <AdminPage

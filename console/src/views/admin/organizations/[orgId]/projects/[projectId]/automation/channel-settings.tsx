@@ -1,3 +1,5 @@
+import { usePageQueries } from "@/client/queries";
+import { useRouter } from "@/client/navigation";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
@@ -11,7 +13,7 @@ import type { BuildProfile } from "@/client/releases";
 import type { AutomationSettings, TargetDto } from "@/client/types";
 
 import { Banner, Button, Link } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { type ChangeEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { signingKey, validateApprovers } from "./device";
 import {
@@ -155,6 +157,8 @@ export function ChannelSettings({
             || !sameItems(selected, defaults.targets)
             || !sameItems(devices, settings?.approvalKeys ?? [])
             || Object.entries(values).some(([key, value]) => value !== (initial[key] ?? "")));
+    const router = useRouter();
+    const queries = usePageQueries();
     const form = useRef<HTMLFormElement | null>(null);
     const actions = useRef<HTMLDivElement>(null);
 
@@ -197,11 +201,11 @@ export function ChannelSettings({
             ?? form.current?.querySelector<HTMLElement>('[role="alert"]');
         const section = focus?.closest<HTMLElement>("section[id]");
         if (section && location.hash !== `#${section.id}`) {
-            window.history.replaceState(null, "", `#${section.id}`);
+            void router.replace(`#${section.id}`, { scroll: false });
         }
         focus?.focus({ preventScroll: true });
         focus?.scrollIntoView({ block: "center" });
-    }, [error, pending]);
+    }, [error, pending, router]);
 
     function report(field: string, message: string) {
         setError({
@@ -269,7 +273,7 @@ export function ChannelSettings({
         setDisabling(true);
         setError(null);
         try {
-            await saveChannel(view, { ...settings, enabled: false }, owners);
+            await saveChannel(queries.read, view, { ...settings, enabled: false }, owners);
 
             setSubmitted(true);
             showFlash(t("editorDisabled"), "success");
@@ -443,6 +447,7 @@ export function ChannelSettings({
             };
 
             await saveChannel(
+                queries.read,
                 view,
                 config,
                 {

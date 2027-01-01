@@ -1,7 +1,5 @@
-"use client";
-
-import { useRouter } from "@/client/navigation";
-import { updateProject } from "@/client/projects";
+import { useRefresh } from "@/client/navigation";
+import { useUpdateProject } from "@/client/projects";
 import type { currentUpdates } from "@/client/releases";
 import type { ChannelDto } from "@/client/types";
 import { EmptyState } from "@/components/admin/empty-state";
@@ -21,12 +19,12 @@ import {
     Text,
     TextInput,
 } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 
 import type { PublicationAccess } from "../automation/access";
 import { PublicationTools } from "../automation/channel-publication";
-import { usePublication, useRefreshPlans } from "../automation/use-publication";
+import { usePublication, usePublicationRefresh } from "../automation/use-publication";
 
 export function ChannelManager({
     organizationId,
@@ -48,7 +46,8 @@ export function ChannelManager({
     const t = useTranslations("Channels");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
-    const router = useRouter();
+    const refresh = useRefresh();
+    const updateProject = useUpdateProject(projectId);
     const { showFlash } = useFlash();
     const [createOpen, setCreateOpen] = useState(false);
     const [slug, setSlug] = useState("");
@@ -59,11 +58,12 @@ export function ChannelManager({
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    useRefreshPlans(
-        !!access?.channels.some((channel) => channel.busy),
-        !!access?.channels.some((channel) => channel.enabled && channel.scheduled),
-        createOpen || pending || !!publication.dialog,
-    );
+    usePublicationRefresh({
+        active: !!access?.channels.some((channel) => channel.busy),
+        scheduled: !!access?.channels.some((channel) => channel.enabled && channel.scheduled),
+        paused: createOpen || pending || !!publication.dialog,
+        target: "release-settings",
+    });
 
     async function createChannel() {
         if (pending) {
@@ -72,7 +72,7 @@ export function ChannelManager({
         setPending(true);
         setError(null);
         try {
-            await updateProject(projectId, {
+            await updateProject({
                 kind: "add_channel",
                 name: name.trim(),
                 slug: slug.trim(),
@@ -82,7 +82,7 @@ export function ChannelManager({
             setCreateOpen(false);
             setSlug("");
             setName("");
-            router.refresh();
+            await refresh("release-settings");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("createFailed")));
         } finally {

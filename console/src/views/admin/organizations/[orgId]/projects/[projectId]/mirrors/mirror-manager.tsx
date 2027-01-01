@@ -1,7 +1,5 @@
-"use client";
-
 import { removeMirror, saveMirror } from "@/client/mirrors";
-import { useRouter } from "@/client/navigation";
+import { useRefresh } from "@/client/navigation";
 import type { StorageMirrorDto } from "@/client/types";
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
@@ -26,7 +24,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useState } from "react";
 import { MirrorHistory } from "./mirror-history";
 
@@ -88,7 +86,7 @@ export function MirrorManager({
     const t = useTranslations("Mirrors");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
-    const router = useRouter();
+    const refresh = useRefresh();
     const { showFlash } = useFlash();
 
     const [history, setHistory] = useState<string>();
@@ -160,7 +158,7 @@ export function MirrorManager({
             setFormOpen(false);
             setForm(EMPTY_FORM);
             setEditing(null);
-            router.refresh();
+            refresh("mirrors");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("saveFailed")));
         } finally {
@@ -182,7 +180,7 @@ export function MirrorManager({
         try {
             await saveMirror(projectId, { ...mirror, ...patch }, mirror);
 
-            router.refresh();
+            refresh("mirrors");
         } catch (submitError) {
             setToggleValues((current) => {
                 const nextValues = { ...current };
@@ -210,7 +208,7 @@ export function MirrorManager({
 
             showFlash(t("deletedFlash"), "success");
             setDeleteTarget(null);
-            router.refresh();
+            refresh("mirrors");
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {

@@ -1,12 +1,10 @@
-"use client";
-
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { RoleBadge } from "@/components/role-badge";
 import { formatDateTime } from "@/lib/format";
 import type { OrganizationDto } from "@/client/types";
 import { Link, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 export function OrganizationTable({ organizations }: { organizations: OrganizationDto[] }) {
     const t = useTranslations("Orgs");

@@ -1,12 +1,10 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { useMobileLayout } from "@/components/admin/use-mobile-layout";
 import { endSudo, signOut as endSession, sudoStatus } from "@/client/accounts";
 import { securityChannel } from "@/lib/api";
 import { BookIcon, LockIcon, ShieldLockIcon, SignOutIcon, SyncIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Avatar } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 
 function useSudoCountdown(organizationId?: string) {

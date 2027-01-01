@@ -2,6 +2,7 @@
     "name": "better-apiv3",
     "version": "0.1.0",
     "private": true,
+    "type": "module",
     "scripts": {
         "dev": "bun run console:build && cargo run --bin apiv3-web",
         "demo": "node scripts/demo.mjs",
@@ -12,7 +13,7 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "lint": "bun run --cwd console lint && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
-        "typecheck": "bun run --cwd console typecheck",
+        "typecheck": "bun run --cwd console typecheck && bun --bun tsc --noEmit",
         "test": "cargo test --locked --workspace && bun run console:test",
         "openapi:export": "cargo run --quiet --locked --bin apiv3ctl -- openapi >openapi/public.json && cargo run --quiet --locked --bin apiv3ctl -- openapi --admin >openapi/admin.json && prettier --write openapi/public.json openapi/admin.json && bun run --cwd console contracts",
         "openapi:check": "cargo run --quiet --locked --bin apiv3ctl -- openapi --check openapi/public.json && cargo run --quiet --locked --bin apiv3ctl -- openapi --admin --check openapi/admin.json && bun run --cwd console contracts --check",
@@ -22,10 +23,15 @@
         "console:test": "bun run --cwd console test"
     },
     "devDependencies": {
+        "@types/bun": "^1.5.0",
+        "@types/node": "^26.0.0",
+        "@types/pg": "^8.16.0",
+        "@types/ssh2": "^1.15.0",
         "pg": "^8.23.1",
         "prettier": "^3.10.3",
         "prettier-plugin-sql": "^0.20.0",
-        "ssh2": "^1.17.0"
+        "ssh2": "^1.17.0",
+        "typescript": "^6.0.3"
     },
     "packageManager": "bun@1.5.0",
     "trustedDependencies": [],

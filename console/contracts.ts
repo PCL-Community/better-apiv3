@@ -6,7 +6,7 @@ import ts from "typescript";
 
 const args = process.argv.slice(2);
 if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
-    throw new Error("Usage: node contracts.mjs [--check]");
+    throw new Error("Usage: bun contracts.ts [--check]");
 }
 
 const schema = new URL("../openapi/admin.json", import.meta.url);
@@ -16,7 +16,7 @@ const options = { ...(await resolveConfig(filepath)), filepath };
 const types = await openapiTS(schema, { defaultNonNullable: false });
 const generated = await format(COMMENT_HEADER + astToString(types), options);
 
-function printDeclarations(text) {
+function printDeclarations(text: string) {
     // Prettier preserves optional blank lines between declarations.
     const source = ts.createSourceFile(filepath, text, ts.ScriptTarget.Latest);
     return ts.createPrinter().printFile(source);

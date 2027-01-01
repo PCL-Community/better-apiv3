@@ -2,7 +2,7 @@ import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { ApiClientError, type ConfirmationRequest, onConfirmation } from "@/lib/api";
 import { isOrgRole } from "@/modules/access/roles";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 
 type Prompt = {

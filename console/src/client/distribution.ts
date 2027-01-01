@@ -1,5 +1,6 @@
 import type { Payload } from "./contract";
-import { actionSignal, ApiClientError, confirmAction, read } from "@/lib/api";
+import { actionSignal, ApiClientError, confirmAction } from "@/lib/api";
+import type { Read } from "./queries";
 import { fingerprint, sha256Hex } from "@/lib/key-fingerprint";
 import { differences } from "./changes";
 import type { Format, Configuration, Repository } from "./distribution-model";
@@ -33,12 +34,15 @@ type Distribution = {
 
 const path = (project: string) => `/control/projects/${project}/distribution`;
 
-function distribution(project: string) {
+function distribution(read: Read, project: string) {
     return read<Distribution>(path(project));
 }
 
-export async function listRepoConfigs(project: string): Promise<ProjectRepoConfigDto[]> {
-    const data = await distribution(project);
+export async function listRepoConfigs(
+    read: Read,
+    project: string,
+): Promise<ProjectRepoConfigDto[]> {
+    const data = await distribution(read, project);
     const formats: Format[] = ["apt", "rpm"];
 
     return formats.flatMap((format) => {
@@ -69,8 +73,8 @@ export async function listRepoConfigs(project: string): Promise<ProjectRepoConfi
     });
 }
 
-export async function repositoryTrust(project: string, format: Format) {
-    const info = await distribution(project);
+export async function repositoryTrust(read: Read, project: string, format: Format) {
+    const info = await distribution(read, project);
     const keyring = info.keyrings.find((k) => k.format === format);
 
     if (!keyring) {
@@ -93,9 +97,14 @@ type RepoForm = Pick<
         >
     >;
 
-export async function configureRepository(project: string, format: Format, form: RepoForm) {
+export async function configureRepository(
+    read: Read,
+    project: string,
+    format: Format,
+    form: RepoForm,
+) {
     const signal = actionSignal();
-    const data = await distribution(project);
+    const data = await distribution(read, project);
     const previous = data.settings[format];
 
     const repository: Repository = {
@@ -116,8 +125,11 @@ export async function configureRepository(project: string, format: Format, form:
     return save(data, { ...data.settings, [format]: repository }, format.toUpperCase(), signal);
 }
 
-export async function getSparkleConfig(project: string): Promise<SparkleConfigDto | null> {
-    const data = await distribution(project);
+export async function getSparkleConfig(
+    read: Read,
+    project: string,
+): Promise<SparkleConfigDto | null> {
+    const data = await distribution(read, project);
     const feed = data.settings.sparkle;
 
     if (!feed) {
@@ -141,9 +153,9 @@ export async function getSparkleConfig(project: string): Promise<SparkleConfigDt
 
 export type SparkleForm = Omit<SparkleConfigDto, "projectId" | "createdAt" | "updatedAt">;
 
-export async function configureFeed(project: string, form: SparkleForm) {
+export async function configureFeed(read: Read, project: string, form: SparkleForm) {
     const signal = actionSignal();
-    const data = await distribution(project);
+    const data = await distribution(read, project);
     const feed = data.settings.sparkle;
 
     const sparkle = {
@@ -206,7 +218,7 @@ type Publication = SparklePublicationDto & {
     versionCode: number;
 };
 
-export async function getSparkleOverview(project: string) {
+export async function getSparkleOverview(read: Read, project: string) {
     const { items } = await read<{ items: Publication[] }>(`${path(project)}/sparkle`);
 
     const releases = new Map(
@@ -225,17 +237,18 @@ export async function getSparkleOverview(project: string) {
     return { publications: items, releases: [...releases.values()] };
 }
 
-export async function listSigningKeys(project: string) {
-    return (await distribution(project)).keyHistory;
+export async function listSigningKeys(read: Read, project: string) {
+    return (await distribution(read, project)).keyHistory;
 }
 
 export async function changeKeyState(
+    read: Read,
     project: string,
     key: SigningKeyDto,
     state: "retired" | "revoked",
 ) {
     const signal = actionSignal();
-    const { revision } = await distribution(project);
+    const { revision } = await distribution(read, project);
 
     await confirmAction(
         path(project),
@@ -248,6 +261,7 @@ export async function changeKeyState(
 }
 
 export async function enrollKey(
+    read: Read,
     project: string,
     usage: SigningKeyDto["usage"],
     scheme: SigningKeyDto["scheme"],
@@ -255,7 +269,7 @@ export async function enrollKey(
     tokenDigest: string,
 ) {
     const signal = actionSignal();
-    const { revision } = await distribution(project);
+    const { revision } = await distribution(read, project);
 
     const purpose = {
         sparkle_feed: "sparkle",

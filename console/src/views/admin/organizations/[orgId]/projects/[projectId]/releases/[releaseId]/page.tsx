@@ -1,6 +1,5 @@
-import { ProjectPage } from "@/components/admin-page";
-import { requireAccount, getOrganizationRole, getOrganization } from "@/client/accounts";
-import { ApiClientError as ApiError } from "@/lib/api";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
 
 import {
     listDistributionJobs,
@@ -9,9 +8,8 @@ import {
     releasePlans,
     listReleaseNotes,
 } from "@/client/releases";
-import { getOrganizationProject } from "@/client/projects";
+import { loadProject } from "@/client/projects";
 
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
 import { notFound } from "@/client/navigation";
 import { publicationAccess, visiblePlans } from "../../automation/access";
@@ -22,75 +20,70 @@ import {
     ReleaseTitle,
 } from "../../automation/automated-release";
 
-import { filterSuffix, releaseFilters, type ReleaseQuery } from "../new/release-filters";
+import { filterSuffix, releaseFilters } from "../new/release-filters";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Releases");
-    return {
-        title: t("detailTitle"),
-    };
-}
-
-export default async function ReleaseDetailPage({
-    params,
-    searchParams,
-}: {
-    searchParams: Promise<ReleaseQuery>;
-    params: Promise<{
-        orgId: string;
-        projectId: string;
-        releaseId: string;
-    }>;
-}) {
-    const { orgId, projectId, releaseId } = await params;
-    const [session, t, tOrgs, tProjects] = await Promise.all([
-        requireAccount(),
-        getTranslations("Releases"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-
-    try {
-        [organization, role, project] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-    if (!role) {
-        notFound();
-    }
-
+export async function load(input: ProjectInput<"releaseId">) {
+    const {
+        account,
+        queries: { read },
+    } = input;
+    const { orgId, projectId, project, organization, role } = await loadProject(input);
+    const { releaseId } = input.params;
     const [access, plans] = await Promise.all([
-        publicationAccess(session.user.id, project, role),
-        releasePlans(projectId, { id: releaseId }),
+        publicationAccess(read, account.user.id, project, role),
+        releasePlans(read, projectId, { id: releaseId }),
     ]);
     const [plan] = visiblePlans(access, plans);
-    const listQuery = filterSuffix(releaseFilters(await searchParams));
     if (!plan) {
         notFound();
     }
 
+    const listQuery = filterSuffix(releaseFilters(input.searchParams));
     const [files, jobs, notes, history] = await Promise.all([
-        publicationFiles(projectId, releaseId),
-        listDistributionJobs(projectId, releaseId),
-        listReleaseNotes(projectId, releaseId),
-        access ? publicationHistory(projectId, releaseId) : [],
+        publicationFiles(read, projectId, releaseId),
+        listDistributionJobs(read, projectId, releaseId),
+        listReleaseNotes(read, projectId, releaseId),
+        access ? publicationHistory(read, projectId, releaseId) : [],
     ]);
+    const publicBase = account.publicBase;
+
+    return {
+        title: getTranslations("Releases")("detailTitle"),
+        orgId,
+        projectId,
+        organization,
+        project,
+        access,
+        plan,
+        listQuery,
+        files,
+        jobs,
+        notes,
+        history,
+        publicBase,
+    };
+}
+
+export default function ReleasePage({
+    orgId,
+    projectId,
+    organization,
+    project,
+    access,
+    plan,
+    listQuery,
+    files,
+    jobs,
+    notes,
+    history,
+    publicBase,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Releases");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -132,9 +125,9 @@ export default async function ReleaseDetailPage({
                 }
                 history={history}
                 notes={notes}
-                baseUrl={session.publicBase || location.origin}
+                baseUrl={publicBase || location.origin}
                 defaultLocale={project.defaultLocale}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

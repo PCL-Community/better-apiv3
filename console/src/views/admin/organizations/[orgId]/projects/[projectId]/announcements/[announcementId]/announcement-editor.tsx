@@ -1,7 +1,6 @@
-"use client";
-
 import { deleteDraft as removeDraft, updateAnnouncement } from "@/client/announcements";
-import { adminLink, useRouter } from "@/client/navigation";
+import { usePageQueries } from "@/client/queries";
+import { useUnsavedChanges, useRouter, useRefresh } from "@/client/navigation";
 import type { AnnouncementAction, AnnouncementDetailDto } from "@/client/types";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { DialogOptionRow } from "@/components/admin/dialog-option-row";
@@ -40,8 +39,8 @@ import {
     Text,
     TextInput,
 } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import React, { useState, useSyncExternalStore } from "react";
 
 const emptySubscribe = () => () => {};
 
@@ -131,6 +130,8 @@ export function AnnouncementEditor({
     const tApiErrors = useTranslations("ApiErrors");
     const uiLocale = useLocale();
     const router = useRouter();
+    const refresh = useRefresh();
+    const queries = usePageQueries();
     const { showFlash } = useFlash();
     const initialTranslation = initialAnnouncement.translations.find(
         (translation) => translation.locale === initialLocale,
@@ -176,18 +177,12 @@ export function AnnouncementEditor({
     const [removeTranslation, setRemoveTranslation] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [pendingLocale, setPendingLocale] = useState<string | null>(null);
-    const [pendingNavigation, setPendingNavigation] = useState<
-        | { href: string }
-        | {
-              delta: number;
-          }
-        | null
-    >(null);
     const { formRef, error, fieldError, clearFieldError, setError } =
         useFormError<AnnouncementField>();
-    const allowNavigationRef = useRef(false);
 
     const dirty = translationDirty || metaDirty;
+    const blocker = useUnsavedChanges(dirty);
+    const pendingNavigation = blocker.status === "blocked";
     const channelScope = parseList(scopeChannels);
     const invalidChannels = channelScope.filter((channel) => !availableChannels.includes(channel));
     const invalidPlatforms = parseList(scopePlatforms).filter(
@@ -205,78 +200,6 @@ export function AnnouncementEditor({
             : detail.state === "archived"
               ? t("stateArchived")
               : t("stateDraft");
-
-    useEffect(() => {
-        if (!dirty) {
-            allowNavigationRef.current = false;
-            return;
-        }
-
-        function beforeUnload(event: BeforeUnloadEvent) {
-            if (allowNavigationRef.current) {
-                return;
-            }
-            event.preventDefault();
-            event.returnValue = "";
-        }
-
-        function intercept(event: MouseEvent) {
-            const url = adminLink(event);
-            if (allowNavigationRef.current || !url || url.href === location.href) {
-                return;
-            }
-
-            event.preventDefault();
-            if (!pending) {
-                setPendingNavigation({ href: url.pathname + url.search + url.hash });
-            }
-        }
-
-        const navigation =
-            "navigation" in window && window.navigation instanceof EventTarget
-                ? (window.navigation as EventTarget & { currentEntry: { index: number } | null })
-                : null;
-
-        function traverse(event: Event) {
-            if (
-                allowNavigationRef.current
-                || event.defaultPrevented
-                || !event.cancelable
-                || !("navigationType" in event)
-                || event.navigationType !== "traverse"
-                || !("destination" in event)
-                || !navigation?.currentEntry
-            ) {
-                return;
-            }
-            const destination = event.destination as {
-                url: string | null;
-                sameDocument: boolean;
-                index: number;
-            };
-            if (!destination.sameDocument || !destination.url) {
-                return;
-            }
-            const url = new URL(destination.url);
-            const delta = destination.index - navigation.currentEntry.index;
-            if (!delta || (url.pathname === location.pathname && url.search === location.search)) {
-                return;
-            }
-            event.preventDefault();
-            if (!pending) {
-                setPendingNavigation({ delta });
-            }
-        }
-
-        window.addEventListener("beforeunload", beforeUnload);
-        document.addEventListener("click", intercept, true);
-        navigation?.addEventListener("navigate", traverse);
-        return () => {
-            window.removeEventListener("beforeunload", beforeUnload);
-            document.removeEventListener("click", intercept, true);
-            navigation?.removeEventListener("navigate", traverse);
-        };
-    }, [dirty, pending]);
 
     function applyLocale(locale: string, source: AnnouncementDetailDto) {
         const translation = source.translations.find((item) => item.locale === locale);
@@ -361,7 +284,7 @@ export function AnnouncementEditor({
 
     function rejectField(field: AnnouncementField, message: string) {
         setPendingLocale(null);
-        setPendingNavigation(null);
+        blocker.reset?.();
         setError(message, field);
         return null;
     }
@@ -427,7 +350,7 @@ export function AnnouncementEditor({
         setPending(true);
         setError(null);
         try {
-            const current = await updateAnnouncement(detail, {
+            const current = await updateAnnouncement(queries, detail, {
                 kind: "save_announcement",
                 revision: detail.rowVersion,
                 settings: metaDirty
@@ -460,7 +383,7 @@ export function AnnouncementEditor({
             applyMetadata(current);
             applyTranslation(current);
             showFlash(t("savedFlash"), "success");
-            router.refresh();
+            await refresh("overview");
             return current;
         } catch (submitError) {
             const reason = friendlyError(submitError, t("saveFailed"));
@@ -517,7 +440,7 @@ export function AnnouncementEditor({
         setPending(true);
         setError(null);
         try {
-            const updated = await updateAnnouncement(detail, {
+            const updated = await updateAnnouncement(queries, detail, {
                 kind: action,
                 revision: rowVersion,
             });
@@ -528,7 +451,7 @@ export function AnnouncementEditor({
             setPublishRowVersion(null);
             setPublishDetail(null);
             showFlash(action === "publish" ? t("publishedFlash") : t("archivedFlash"), "success");
-            router.refresh();
+            await refresh("overview");
         } catch (submitError) {
             setError(friendlyError(submitError, t("actionFailed")));
         } finally {
@@ -543,7 +466,7 @@ export function AnnouncementEditor({
         setPending(true);
         setError(null);
         try {
-            const updated = await updateAnnouncement(detail, {
+            const updated = await updateAnnouncement(queries, detail, {
                 kind: "remove_translation",
                 revision: detail.rowVersion,
                 locale: activeLocale,
@@ -552,7 +475,7 @@ export function AnnouncementEditor({
             setDetail(updated);
             applyLocale(activeLocale, updated);
             showFlash(t("translationDeleted", { code: activeLocale }), "success");
-            router.refresh();
+            await refresh("overview");
         } catch (submitError) {
             setError(friendlyError(submitError, t("deleteFailed")));
         } finally {
@@ -569,11 +492,10 @@ export function AnnouncementEditor({
         setError(null);
         try {
             await removeDraft(detail);
-            allowNavigationRef.current = true;
-            router.replace(
+            void router.replace(
                 `/admin/organizations/${organizationId}/projects/${projectId}/announcements`,
+                { ignoreBlocker: true },
             );
-            router.refresh();
         } catch (submitError) {
             setError(localizeApiError(submitError, tApiErrors, t("deleteFailed")));
         } finally {
@@ -582,17 +504,7 @@ export function AnnouncementEditor({
     }
 
     function proceedWithNavigation() {
-        if (!pendingNavigation) {
-            return;
-        }
-        allowNavigationRef.current = true;
-        const target = pendingNavigation;
-        setPendingNavigation(null);
-        if ("delta" in target) {
-            window.history.go(target.delta);
-        } else {
-            router.push(target.href);
-        }
+        blocker.proceed?.();
     }
 
     async function saveAndNavigate() {
@@ -1518,13 +1430,13 @@ export function AnnouncementEditor({
                     width="medium"
                     onClose={() => {
                         if (!pending) {
-                            setPendingNavigation(null);
+                            blocker.reset?.();
                         }
                     }}
                     footerButtons={[
                         {
                             content: t("continueEditingButton"),
-                            onClick: () => setPendingNavigation(null),
+                            onClick: () => blocker.reset?.(),
                             disabled: pending,
                         },
                         {

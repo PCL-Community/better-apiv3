@@ -1,8 +1,6 @@
-"use client";
-
 import { AlertIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useEffect } from "react";
 

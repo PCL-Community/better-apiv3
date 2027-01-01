@@ -1,63 +1,53 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
+import { AdminPage } from "@/components/admin-page";
+import type { ProjectInput } from "@/client/queries";
+import { loadProject } from "@/client/projects";
 import { getBuildProfile } from "@/client/releases";
-import { projectTranslationUsage, getOrganizationProject } from "@/client/projects";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
-
 import { ProjectSettingsForm } from "./project-settings-form";
 import { SourceSettings } from "./repository/source-settings";
 
-export default async function ProjectSettingsPage({
-    params,
-    page,
-}: {
-    page: "general" | "locales" | "repository";
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects] = await Promise.all([
-        getTranslations("ProjectSettings"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    try {
-        [organization, role, project] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
-
-    const title = (await getTranslations("Nav"))(page);
-    const projectPath = `/admin/organizations/${orgId}/projects/${projectId}`;
-    const usage =
-        page === "locales" && (role === "maintainer" || role === "owner")
-            ? await projectTranslationUsage(projectId)
-            : undefined;
+export async function loadSettings(
+    input: ProjectInput,
+    page: "general" | "locales" | "repository",
+) {
+    const { orgId, projectId, organization, role, project, usage } = await loadProject(input);
+    const canManage = role === "maintainer" || role === "owner";
     const profile =
-        page === "repository" && (role === "maintainer" || role === "owner")
-            ? await getBuildProfile(projectId)
+        page === "repository" && canManage
+            ? await getBuildProfile(input.queries.read, projectId)
             : null;
+
+    return {
+        title: getTranslations("Nav")(page),
+        orgId,
+        projectId,
+        organization,
+        role,
+        project,
+        profile,
+        page,
+        usage: page === "locales" && canManage ? usage : undefined,
+    };
+}
+
+export default function ProjectSettingsPage({
+    orgId,
+    projectId,
+    organization,
+    role,
+    project,
+    profile,
+    page,
+    usage,
+    title,
+}: Awaited<ReturnType<typeof loadSettings>>) {
+    const t = getTranslations("ProjectSettings");
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
+    const projectPath = `/admin/organizations/${orgId}/projects/${projectId}`;
+
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -92,6 +82,6 @@ export default async function ProjectSettingsPage({
                     />
                 )}
             </div>
-        </ProjectPage>
+        </AdminPage>
     );
 }

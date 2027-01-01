@@ -16,7 +16,7 @@ network=
 cleanup() {
     local i
     for ((i = ${#containers[@]} - 1; i >= 0; i--)); do
-        "$engine" rm -f "${containers[i]}" >/dev/null || :
+        "$engine" rm -fv "${containers[i]}" >/dev/null || :
     done
 
     if [[ -n "$network" ]]; then
@@ -40,7 +40,7 @@ trap 'exit 130' INT TERM
     ! command -v node
     ! command -v bun
     test -s /app/console/dist/index.html
-    test -s /app/console/dist/_next/static/scalar.js
+    test -s /app/console/dist/assets/standalone-*.js
     for tool in apiv3-web apiv3-worker apiv3ctl rpm rpmkeys gpg gpgv dpkg-deb bsdiff bspatch createrepo_c; do
         command -v "$tool" >/dev/null
     done
@@ -190,8 +190,24 @@ grep -Fq '"status":"ready"' "$dir/ready"
 [[ $(sql <<<'select count(*) from worker_health') -gt 0 ]]
 
 "$engine" exec "$web" sh -ec '
+    verify_asset() {
+        curl -fsS "http://127.0.0.1:3400$1" -o /tmp/asset
+        test -s /tmp/asset
+        test "$(sha256sum </tmp/asset)" = "$(sha256sum <"/app/console/dist$1")"
+    }
+
     curl -fsS http://127.0.0.1:3400/admin/security -o /tmp/account.html
-    grep -Fq "/_next/static/" /tmp/account.html
+    grep -Eq "/assets/[[:alnum:]_.-]+\.js" /tmp/account.html
+    grep -Eq "/assets/[[:alnum:]_.-]+\.css" /tmp/account.html
+    for asset in $(grep -Eo "/assets/[[:alnum:]_.-]+\.(css|js)" /tmp/account.html); do
+        verify_asset "$asset"
+    done
+
+    curl -fsS http://127.0.0.1:3400/docs -o /tmp/docs.html
+    grep -Fq "/assets/" /tmp/docs.html
+    for script in /app/console/dist/assets/standalone-*.js; do
+        verify_asset "/assets/${script##*/}"
+    done
 
     curl -fsS http://127.0.0.1:3400/v3/openapi.json -o /tmp/public.json
     grep -Fq "Public API" /tmp/public.json

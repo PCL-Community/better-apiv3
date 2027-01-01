@@ -1,4 +1,5 @@
-import { apiFetch, post } from "@/lib/api";
+import { post } from "@/lib/api";
+import type { PageQueries, Read } from "./queries";
 import type { Payload, ResultOf, Schema } from "./contract";
 import type { AnnouncementDetailDto, AnnouncementDto } from "./types";
 
@@ -38,13 +39,13 @@ function detail(organizationId: string, projectId: string, item: Item): Announce
     };
 }
 
-export async function listProjectAnnouncements(projectId: string) {
+export async function listProjectAnnouncements(read: Read, projectId: string) {
     const items: AnnouncementDto[] = [];
     let cursor: string | null = null;
     const base = `/control/projects/${projectId}/announcements`;
 
     do {
-        const page: Page = await apiFetch(`${base}${cursor ? `?cursor=${cursor}` : ""}`);
+        const page: Page = await read(`${base}${cursor ? `?cursor=${cursor}` : ""}`);
 
         for (const row of page.items) {
             items.push({ ...row, updatedAt: row.updated_at });
@@ -56,8 +57,8 @@ export async function listProjectAnnouncements(projectId: string) {
     return items;
 }
 
-export async function getProjectAnnouncement(org: string, project: string, id: string) {
-    const item = await apiFetch<Item>(`/control/projects/${project}/announcements/${id}`);
+export async function getProjectAnnouncement(read: Read, org: string, project: string, id: string) {
+    const item = await read<Item>(`/control/projects/${project}/announcements/${id}`);
 
     return detail(org, project, item);
 }
@@ -79,13 +80,18 @@ type Update =
           translation?: Schema["Translation"];
       };
 
-export async function updateAnnouncement(current: AnnouncementDetailDto, update: Update) {
+export async function updateAnnouncement(
+    queries: PageQueries,
+    current: AnnouncementDetailDto,
+    update: Update,
+) {
     const { organizationId, projectId, id } = current;
     const { item } = await post<{ item: Item }>(`/control/projects/${projectId}/content`, {
         ...update,
         id,
     } satisfies Payload<"changeContent">);
 
+    queries.set(`/control/projects/${projectId}/announcements/${id}`, item);
     return detail(organizationId, projectId, item);
 }
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { localizeApiError } from "@/i18n/errors";
@@ -7,8 +5,8 @@ import { actionSignal, confirmAction } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { settingsFor } from "@/client/releases";
 import { Banner, Button, FormControl, Link, TextInput } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useLocale, useTranslations } from "use-intl";
+import { useRefresh } from "@/client/navigation";
 import { useState } from "react";
 import { ExportDialog } from "../../automation/release-dialogs";
 
@@ -23,7 +21,7 @@ export function ChannelTrust({ project, projectId, orgId, delegation, policies }
     const errors = useTranslations("ApiErrors");
     const locale = useLocale();
     const { showFlash } = useFlash();
-    const router = useRouter();
+    const refresh = useRefresh();
     const [action, setAction] = useState<"export" | "register" | null>(null);
     const [file, setFile] = useState<File>();
     const [pins, setPins] = useState(["", ""]);
@@ -64,7 +62,7 @@ export function ChannelTrust({ project, projectId, orgId, delegation, policies }
 
             close();
             showFlash(t("registered"), "success");
-            router.refresh();
+            await refresh("release-settings");
         } catch (e) {
             setError(localizeApiError(e, errors, t("invalidBundle")));
         } finally {

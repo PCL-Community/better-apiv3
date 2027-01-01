@@ -1,7 +1,7 @@
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import type { Plan } from "@/client/release-model";
 import { Button, Label } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useState } from "react";
 
 export function usePlanLabel(plan: Plan) {

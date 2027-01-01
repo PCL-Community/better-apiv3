@@ -50,12 +50,13 @@ jobs:
                   rustup component add rustfmt clippy
                   bun install --frozen-lockfile --ignore-scripts
 
-            - name: Check Rust and Next.js
+            - name: Check Rust and the console
               run: |
                   cargo fmt --all --check
                   bun run format:check
                   bun run lint
                   bun run typecheck
+                  bun run console:test
                   cargo test --locked --workspace --all-targets
                   cargo build --locked --workspace --bins
                   APIV3_CONFIG=backend/apiv3.example.yaml target/debug/apiv3ctl check

@@ -7,6 +7,7 @@ import {
 } from "@/client/repository";
 import { localizeApiError } from "@/i18n/errors";
 import { ApiClientError } from "@/lib/api";
+import { usePageQueries } from "@/client/queries";
 import { githubUrl } from "@/lib/github-url";
 import { GitBranchIcon, LinkExternalIcon, RepoIcon } from "@primer/octicons-react";
 import {
@@ -20,7 +21,7 @@ import {
     Spinner,
     TextInput,
 } from "@primer/react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "use-intl";
 import { useEffect, useRef, useState } from "react";
 import { AppGuide, CreateFileLink, RepositoryGuide } from "./repository-help";
 import styles from "./repository.module.css";
@@ -243,6 +244,7 @@ function BranchForm({
     const t = useTranslations("BuildSource");
     const format = useFormatter();
     const errors = useTranslations("ApiErrors");
+    const { fresh } = usePageQueries();
     const updating = profile?.repository.toLowerCase() === repository.toLowerCase();
     const [result, setResult] = useState<Branches & { revision: number; error?: string }>();
     const [retry, setRetry] = useState(0);
@@ -298,6 +300,7 @@ function BranchForm({
         setFailure(undefined);
         try {
             const saved = await importRepository(
+                fresh,
                 endpoint,
                 impact,
                 repository,

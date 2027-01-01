@@ -1,10 +1,9 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { useFlash } from "@/components/admin/flash";
 import { SettingsNavigation } from "@/components/admin/settings-navigation";
 import { localizeApiError } from "@/i18n/errors";
-import { actionSignal, ApiClientError, apiFetch, post, confirmAction } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { actionSignal, ApiClientError, post, confirmAction } from "@/lib/api";
 import { githubUrl } from "@/lib/github-url";
 import { renderMarkdown } from "@/lib/markdown";
 import {
@@ -29,13 +28,14 @@ import {
     Textarea,
     TextInput,
 } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useTranslations } from "use-intl";
+import { usePageQueries } from "@/client/queries";
+import { useRouter, useRefresh } from "@/client/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { PublicationAccess } from "../../automation/access";
 import { getDeviceKey, authorize } from "../../automation/device";
 import type { Channel } from "../../automation/release-dialogs";
-import { usePublication, useRefreshPlans } from "../../automation/use-publication";
+import { usePublication, usePublicationRefresh } from "../../automation/use-publication";
 import styles from "../releases.module.css";
 import { filterSuffix, type ReleaseFilters } from "./release-filters";
 
@@ -69,6 +69,8 @@ export function PublishForm({
     const errors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
     const router = useRouter();
+    const queries = usePageQueries();
+    const refreshData = useRefresh();
     const tools = usePublication(access);
     const { scope, deviceId } = access;
     const path = `/organizations/${scope.orgId}/projects/${scope.projectId}`;
@@ -100,7 +102,6 @@ export function PublishForm({
     const [preview, setPreview] = useState(false);
     const [confirm, setConfirm] = useState(false);
     const [device, setDevice] = useState<string | null>(null);
-    const [source, setSource] = useState<{ key: string; commit: string } | null>(null);
     const [refresh, setRefresh] = useState(0);
     const [submitting, setSubmitting] = useState<"publish" | "save" | "delete" | null>(null);
     const [navigating, startNavigation] = useTransition();
@@ -112,12 +113,23 @@ export function PublishForm({
     const [error, setError] = useState("");
     const [conflict, setConflict] = useState(false);
     const [invalid, setInvalid] = useState(false);
-    const key = `${id}-${channel?.revision}-${refresh}`;
-    const commit = source?.key === key ? source.commit : undefined;
+    const source = useQuery({
+        ...queries.options<{ commit: string }>(
+            `${api}/release-ref`,
+            id,
+            channel?.revision ?? 0,
+            refresh,
+        ),
+        enabled,
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnMount: "always",
+    });
+    const commit = source.isError ? "" : source.data?.commit;
     const authorized = !!device && settings?.approvalKeys.includes(device);
     const open = !!tools.dialog;
     const busy = !!channel?.busy;
-    useRefreshPlans(busy, false, pending || open);
+    usePublicationRefresh({ active: busy, paused: pending || open, target: "release-settings" });
     useEffect(() => {
         if (open) {
             return;
@@ -145,35 +157,15 @@ export function PublishForm({
 
         function refreshSettings() {
             if (!document.hidden) {
-                router.refresh();
+                void refreshData("release-settings");
                 setRefresh((value) => value + 1);
             }
         }
 
         document.addEventListener("visibilitychange", refreshSettings);
         return () => document.removeEventListener("visibilitychange", refreshSettings);
-    }, [enabled, authorized, router]);
-    useEffect(() => {
-        if (!enabled) {
-            return;
-        }
-        let active = true;
+    }, [enabled, authorized, refreshData]);
 
-        apiFetch<{ commit: string }>(`${api}/release-ref`)
-            .then((result) => {
-                if (active) {
-                    setSource({ key, commit: result.commit });
-                }
-            })
-            .catch(() => {
-                if (active) {
-                    setSource({ key, commit: "" });
-                }
-            });
-        return () => {
-            active = false;
-        };
-    }, [api, enabled, id, key]);
     const platforms = new Map<string, string[]>();
     for (const target of targets.filter((t) => settings?.targetIds.includes(t.id))) {
         const label = { windows: "Windows", linux: "Linux", macos: "macOS" }[target.platform];
@@ -214,7 +206,7 @@ export function PublishForm({
                 });
 
                 signal.throwIfAborted();
-                startNavigation(() => router.replace(list));
+                startNavigation(() => router.replace(list, { ignoreBlocker: true }));
                 return;
             }
 
@@ -262,6 +254,7 @@ export function PublishForm({
                 });
 
                 signal.throwIfAborted();
+                await queries.invalidate(["plans"]);
                 return { ...input, ...updated, translations: savedNotes };
             }
 
@@ -271,11 +264,13 @@ export function PublishForm({
                 setDraft(result);
                 setVersion(result.version);
                 setTranslations(result.translations);
-                showFlash(t("saved"), "success");
                 if (!draft || conflict) {
                     const query = filterSuffix(filters, { draft: result.id });
-                    startNavigation(() => router.replace(`${project}/releases/new${query}`));
+                    await router.replace(`${project}/releases/new${query}`, {
+                        ignoreBlocker: true,
+                    });
                 }
+                showFlash(t("saved"), "success");
                 return;
             }
 
@@ -296,7 +291,7 @@ export function PublishForm({
                 return;
             }
 
-            const context = await releaseSettings(scope.projectId);
+            const context = await releaseSettings(queries.fresh, scope.projectId);
             const config = context.channels.find((c) => c.id === id);
 
             if (!config || context.revision !== channel.projectRevision) {
@@ -309,7 +304,10 @@ export function PublishForm({
 
             if (!draft) {
                 const query = filterSuffix(filters, { draft: saved.id });
-                history.replaceState(null, "", `${project}/releases/new${query}`);
+                await router.replace(`${project}/releases/new${query}`, {
+                    scroll: false,
+                    ignoreBlocker: true,
+                });
             }
 
             const { body } = await post<{ body: string }>(
@@ -347,7 +345,11 @@ export function PublishForm({
             );
 
             showFlash(a("queued"), "success");
-            startNavigation(() => router.replace(`${project}/releases/${result.id}${listQuery}`));
+            startNavigation(() =>
+                router.replace(`${project}/releases/${result.id}${listQuery}`, {
+                    ignoreBlocker: true,
+                }),
+            );
         } catch (e) {
             if (e instanceof ApiClientError && e.code === "DRAFT_STALE") {
                 setConflict(true);
@@ -512,7 +514,7 @@ export function PublishForm({
                                 size="small"
                                 variant="invisible"
                                 leadingVisual={SyncIcon}
-                                onClick={() => router.refresh()}
+                                onClick={() => refreshData("plans", "release-settings")}
                             >
                                 {t("refreshSettings")}
                             </Button>

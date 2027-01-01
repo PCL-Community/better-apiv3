@@ -1,5 +1,3 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { CopyButton } from "@/components/admin/copy-button";
 import { isKnownApiErrorCode } from "@/i18n/errors";
@@ -34,12 +32,12 @@ import {
     XCircleFillIcon,
 } from "@primer/octicons-react";
 import { Banner, Button, CounterLabel, Label, Link, Select } from "@primer/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { useState } from "react";
 import type { PublicationAccess } from "./access";
 import { PlanActions, usePlanLabel } from "./plan-actions";
 import styles from "./release-detail.module.css";
-import { type Plan, usePublication, useRefreshPlans } from "./use-publication";
+import { type Plan, usePublication, usePublicationRefresh } from "./use-publication";
 
 function FailureMessage({ message }: { message: string }) {
     const t = useTranslations("ApiErrors");
@@ -61,7 +59,7 @@ function Progress({ plan, jobs }: { plan: Plan; jobs: Jobs }) {
         plan.current
         && plan.paused
         && jobs.some((j) => j.destination !== "mirrors" && !j.withdrawn);
-    useRefreshPlans(withdrawing, false, false);
+    usePublicationRefresh({ active: withdrawing });
     const [expanded, setExpanded] = useState(plan.current && plan.paused);
     const failed = plan.state === "failed";
     const cancelled = plan.state === "cancelled";
@@ -335,7 +333,7 @@ export function ReleaseActions({ plan, access }: { plan: Plan; access: Publicati
     const config = access?.channels.find((item) => item.id === plan.channelId);
     const [confirm, setConfirm] = useState(false);
     const active = !["failed", "published", "cancelled"].includes(plan.state);
-    useRefreshPlans(active, false, confirm || tools.pending);
+    usePublicationRefresh({ active, paused: confirm || tools.pending });
     if (!access) {
         return null;
     }
@@ -495,7 +493,7 @@ function Artifacts({ files, baseUrl }: { files: Files; baseUrl: string | null })
 function FollowUpRuns({ plan, access }: { plan: Plan; access: PublicationAccess }) {
     const t = useTranslations("Automation");
     const tools = usePublication(access);
-    useRefreshPlans(!!plan.followUpAt, false, tools.pending);
+    usePublicationRefresh({ active: !!plan.followUpAt, paused: tools.pending });
     if (!access || !plan.followUps.length) {
         return null;
     }
@@ -590,7 +588,7 @@ export function AutomatedRelease({
     const errors = useTranslations("ApiErrors");
     const canRetry = plan.retryable && channel?.enabled && !channel.busy;
     const retryBusy = plan.state === "failed" && plan.retryable && !!channel?.busy;
-    useRefreshPlans(retryBusy, false, false);
+    usePublicationRefresh({ active: retryBusy, target: "both" });
     const settings =
         access
         && `/admin/organizations/${access.scope.orgId}/projects/${access.scope.projectId}/channels/${plan.channelId}?tab=settings`;

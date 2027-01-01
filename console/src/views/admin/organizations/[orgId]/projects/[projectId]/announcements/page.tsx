@@ -1,61 +1,39 @@
-import { ProjectPage } from "@/components/admin-page";
-import { ApiClientError as ApiError } from "@/lib/api";
-
-import { getOrganizationRole, getOrganization } from "@/client/accounts";
+import { AdminPage } from "@/components/admin-page";
 import { listProjectAnnouncements } from "@/client/announcements";
-import { getOrganizationProject } from "@/client/projects";
-
-import type { Metadata } from "next";
+import { loadProject } from "@/client/projects";
 import { getTranslations } from "@/client/language";
-import { notFound } from "@/client/navigation";
-
+import type { ProjectInput } from "@/client/queries";
 import { AnnouncementManager } from "./announcement-manager";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Announcements");
+export async function load(input: ProjectInput) {
+    const [{ orgId, projectId, organization, project }, announcements] = await Promise.all([
+        loadProject(input),
+        listProjectAnnouncements(input.queries.read, input.params.projectId),
+    ]);
+
     return {
-        title: t("title"),
+        title: getTranslations("Announcements")("title"),
+        orgId,
+        projectId,
+        organization,
+        project,
+        announcements,
     };
 }
 
-export default async function AnnouncementsPage({
-    params,
-}: {
-    params: Promise<{ orgId: string; projectId: string }>;
-}) {
-    const { orgId, projectId } = await params;
-    const [t, tOrgs, tProjects] = await Promise.all([
-        getTranslations("Announcements"),
-        getTranslations("Orgs"),
-        getTranslations("Projects"),
-    ]);
-
-    let organization;
-    let role;
-    let project;
-    let announcements;
-    try {
-        [organization, role, project, announcements] = await Promise.all([
-            getOrganization(orgId),
-            getOrganizationRole(orgId),
-            getOrganizationProject(orgId, projectId),
-            listProjectAnnouncements(projectId),
-        ]);
-    } catch (error) {
-        if (error instanceof ApiError && error.status === 404) {
-            notFound();
-        }
-        throw error;
-    }
-
-    if (!role) {
-        notFound();
-    }
+export default function AnnouncementsPage({
+    title,
+    orgId,
+    projectId,
+    organization,
+    project,
+    announcements,
+}: Awaited<ReturnType<typeof load>>) {
+    const tOrgs = getTranslations("Orgs");
+    const tProjects = getTranslations("Projects");
 
     return (
-        <ProjectPage
-            organizationId={orgId}
-            projectId={projectId}
+        <AdminPage
             breadcrumbs={[
                 { label: tOrgs("title"), href: "/admin" },
                 { label: organization.name, href: `/admin/organizations/${orgId}` },
@@ -64,9 +42,9 @@ export default async function AnnouncementsPage({
                     label: project.name,
                     href: `/admin/organizations/${orgId}/projects/${projectId}`,
                 },
-                { label: t("title") },
+                { label: title },
             ]}
-            title={t("title")}
+            title={title}
         >
             <AnnouncementManager
                 organizationId={orgId}
@@ -74,8 +52,8 @@ export default async function AnnouncementsPage({
                 defaultLocale={project.defaultLocale}
                 supportedLocaleCount={project.supportedLocales.length}
                 announcements={announcements}
-                canManage={role !== "viewer"}
+                canManage={organization.role !== "viewer"}
             />
-        </ProjectPage>
+        </AdminPage>
     );
 }

@@ -1,5 +1,3 @@
-"use client";
-
 import { useFlash } from "@/components/admin/flash";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { ProjectLocaleEditor } from "@/components/admin/project-locale-editor";
@@ -11,7 +9,7 @@ import { slugPattern } from "@/modules/projects/identifiers";
 import type { ProjectDto } from "@/client/types";
 import { PlusIcon } from "@primer/octicons-react";
 import { Banner, Button, Checkbox, FormControl, TextInput } from "@primer/react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { useRouter } from "@/client/navigation";
 import { useRef, useState } from "react";
 
@@ -114,7 +112,6 @@ export function ProjectCreateDialog({
             setOpen(false);
             reset();
             router.push(`/admin/organizations/${organizationId}/projects/${project.id}`);
-            router.refresh();
         } catch (submitError) {
             const message = localizeApiError(submitError, tApiErrors, t("createFailed"));
             if (

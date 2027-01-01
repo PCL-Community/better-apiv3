@@ -1,5 +1,3 @@
-"use client";
-
 import type { AnnouncementDto } from "@/client/types";
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { CreateAnnouncementButton } from "@/components/admin/create-announcement-button";
@@ -9,7 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { SearchIcon } from "@primer/octicons-react";
 import { Label, Link, SegmentedControl, Text, TextInput } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 export function AnnouncementManager({
     organizationId,

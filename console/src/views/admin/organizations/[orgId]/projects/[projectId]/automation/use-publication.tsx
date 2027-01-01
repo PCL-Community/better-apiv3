@@ -2,8 +2,10 @@ import { useFlash } from "@/components/admin/flash";
 import { localizeApiError } from "@/i18n/errors";
 import { confirmAction } from "@/lib/api";
 import { settingsFor } from "@/client/releases";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import type { Plan } from "@/client/release-model";
+import { useTranslations } from "use-intl";
+import { usePageQueries } from "@/client/queries";
+import { useRefresh } from "@/client/navigation";
 import { useEffect, useState } from "react";
 import type { PublicationAccess } from "./access";
 import { getDeviceKey } from "./device";
@@ -11,36 +13,56 @@ import { DeviceDialog, ExportDialog } from "./release-dialogs";
 
 type Dashboard = Awaited<ReturnType<typeof settingsFor>>;
 
-export type { Plan } from "@/client/release-model";
-
-import type { Plan } from "@/client/release-model";
+export type { Plan };
 
 type Action = "device" | "export";
 type Content = { action: Action; data: Dashboard };
 
-export function useRefreshPlans(active: boolean, scheduled: boolean, paused: boolean) {
-    const router = useRouter();
+type RefreshSchedule = {
+    active: boolean;
+    scheduled?: boolean;
+    paused?: boolean;
+    target?: "plans" | "release-settings" | "both";
+};
+
+export function usePublicationRefresh({
+    active,
+    scheduled,
+    paused,
+    target = "plans",
+}: RefreshSchedule) {
+    const refresh = useRefresh();
+
     useEffect(() => {
         if ((!active && !scheduled) || paused) {
             return;
         }
+
         const timer = window.setInterval(
             () => {
-                if (!document.hidden) {
-                    router.refresh();
+                if (document.hidden) {
+                    return;
+                }
+
+                if (target === "both") {
+                    void refresh("plans", "release-settings");
+                } else {
+                    void refresh(target);
                 }
             },
-            active ? 10000 : 60000,
+            active ? 10_000 : 60_000,
         );
+
         return () => window.clearInterval(timer);
-    }, [active, scheduled, paused, router]);
+    }, [active, scheduled, paused, refresh, target]);
 }
 
 export function usePublication(access: PublicationAccess) {
     const t = useTranslations("Automation");
     const errors = useTranslations("ApiErrors");
     const { showFlash } = useFlash();
-    const router = useRouter();
+    const refresh = useRefresh();
+    const { read } = usePageQueries();
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const [device, setDevice] = useState("");
@@ -81,7 +103,7 @@ export function usePublication(access: PublicationAccess) {
     function open(action: Action) {
         return run(async () => {
             const [data] = await Promise.all([
-                settingsFor(access!.scope.projectId),
+                settingsFor(read, access!.scope.projectId),
                 action === "device" ? readDevice() : null,
             ]);
 
@@ -108,7 +130,7 @@ export function usePublication(access: PublicationAccess) {
                 { action: command, labels: [plan.channelName, plan.version] },
             );
 
-            router.refresh();
+            await refresh("plans", "release-settings");
         });
     }
 

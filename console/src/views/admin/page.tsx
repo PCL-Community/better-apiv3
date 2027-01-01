@@ -2,20 +2,25 @@ import { AdminPage } from "@/components/admin-page";
 import { CopyButton } from "@/components/admin/copy-button";
 import { EmptyState } from "@/components/admin/empty-state";
 import { OrganizationTable } from "@/components/admin/organization-table";
-import { requireAccount, listOrganizations } from "@/client/accounts";
+import { organizationsOf } from "@/client/accounts";
+import type { PageInput } from "@/client/queries";
 
-import type { Metadata } from "next";
 import { getTranslations } from "@/client/language";
 
-export async function generateMetadata(): Promise<Metadata> {
-    const t = await getTranslations("Orgs");
-    return { title: t("title") };
+export async function load({ account }: PageInput) {
+    return {
+        title: getTranslations("Orgs")("title"),
+        organizations: organizationsOf(account),
+        githubId: account.user.github_id,
+    };
 }
 
-export default async function AdminHomePage() {
-    const [session, t] = await Promise.all([requireAccount(), getTranslations("Orgs")]);
-    const organizations = await listOrganizations();
-    const bootstrapCommand = `apiv3ctl bootstrap ${session.user.github_id} <slug> "<${t("bootstrapOrgNamePlaceholder")}>"`;
+export default function AdminHomePage({
+    organizations,
+    githubId,
+}: Awaited<ReturnType<typeof load>>) {
+    const t = getTranslations("Orgs");
+    const bootstrapCommand = `apiv3ctl bootstrap ${githubId} <slug> "<${t("bootstrapOrgNamePlaceholder")}>"`;
 
     return (
         <AdminPage

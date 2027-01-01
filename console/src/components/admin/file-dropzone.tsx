@@ -1,7 +1,5 @@
-"use client";
-
 import { FileIcon, UploadIcon } from "@primer/octicons-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import React, { useState } from "react";
 
 function formatFileSize(bytes: number): string {

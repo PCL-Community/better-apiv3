@@ -1,17 +1,15 @@
-"use client";
-
 import type { PublicLobbyStatusDto } from "@/client/types";
 import { Label } from "@primer/react";
-import { useTranslations } from "next-intl";
-import { useRouter } from "@/client/navigation";
+import { useTranslations } from "use-intl";
+import { useRefresh } from "@/client/navigation";
 import { useEffect } from "react";
 
 export function useLobbyRefresh() {
-    const router = useRouter();
+    const refreshData = useRefresh();
     useEffect(() => {
         const refresh = () => {
             if (!document.hidden) {
-                router.refresh();
+                void refreshData("lobby");
             }
         };
         const id = setInterval(refresh, 15_000);
@@ -20,7 +18,7 @@ export function useLobbyRefresh() {
             clearInterval(id);
             document.removeEventListener("visibilitychange", refresh);
         };
-    }, [router]);
+    }, [refreshData]);
 }
 
 const labels = {
