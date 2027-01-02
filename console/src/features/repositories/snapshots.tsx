@@ -1,4 +1,5 @@
-import { Banner, Dialog, Label, Link, Select } from "@primer/react";
+import { FilterBar } from "@/components/filter-bar";
+import { Banner, Dialog, Label, Link } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -11,12 +12,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { repositorySnapshots, type RepoPublicationDto } from "./queries";
 import styles from "./repositories.module.css";
-import {
-    ChannelFilter,
-    RefreshButton,
-    useRepositoryResult,
-    type RepositoryNavigation,
-} from "./repository-ui";
+import { RefreshButton, useRepositoryResult, type RepositoryNavigation } from "./repository-ui";
 
 const states = {
     building: ["attention", "stateBuilding"],
@@ -152,29 +148,27 @@ export function Snapshots({ scope, channels, nav }: SnapshotContext) {
                     />
                 </div>
             </div>
-            <div className={styles.row}>
-                <ChannelFilter
-                    allowAll
-                    channels={channels}
-                    selected={channelId}
-                    onSelect={(id) => nav.update({ channel: id })}
-                />
-                <Select
-                    aria-label={t("colState")}
-                    value={state}
-                    onChange={(e) => nav.update({ state: e.target.value })}
-                >
-                    <Select.Option value="">{t("allStates")}</Select.Option>
-                    {Object.entries(states).map(([value, [, label]]) => (
-                        <Select.Option
-                            key={value}
-                            value={value}
-                        >
-                            {t(label)}
-                        </Select.Option>
-                    ))}
-                </Select>
-            </div>
+            <FilterBar
+                resetKey={nav.params.toString()}
+                label={t("publicationsHeading")}
+                fields={[
+                    {
+                        key: "channel",
+                        label: t("channelLabel"),
+                        options: channels.map(({ id, name }) => ({ value: id, label: name })),
+                    },
+                    {
+                        key: "state",
+                        label: t("colState"),
+                        options: Object.entries(states).map(([value, [, label]]) => ({
+                            value,
+                            label: t(label),
+                        })),
+                    },
+                ]}
+                values={{ channel: channelId, state }}
+                onSearch={nav.update}
+            />
             {error && (
                 <Banner
                     variant="critical"

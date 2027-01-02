@@ -1,3 +1,6 @@
+import { PlusIcon } from "@primer/octicons-react";
+import { Button } from "@primer/react";
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -19,14 +22,32 @@ function Screen() {
     const { orgId } = Route.useParams();
     const t = useTranslations("Members");
     const title = t("title");
+    const [addOpen, setAddOpen] = useState(false);
+    const canManage = organization.role === "owner";
 
     return (
         <>
             <title>{`${title} | better-apiv3`}</title>
-            <AdminPage title={title}>
+            <AdminPage
+                title={title}
+                actions={
+                    canManage ? (
+                        <Button
+                            variant="primary"
+                            leadingVisual={PlusIcon}
+                            onClick={() => setAddOpen(true)}
+                        >
+                            {t("addMember")}
+                        </Button>
+                    ) : null
+                }
+            >
                 <MembersManager
+                    key={orgId}
                     organizationId={orgId}
-                    canManage={organization.role === "owner"}
+                    canManage={canManage}
+                    addOpen={addOpen}
+                    setAddOpen={setAddOpen}
                 />
             </AdminPage>
         </>

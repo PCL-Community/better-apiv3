@@ -1,42 +1,26 @@
-import { SearchIcon } from "@primer/octicons-react";
-import { Label, Link, TextInput } from "@primer/react";
+import { Label, Link } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { AdminDataTable } from "@/components/admin-data-table";
-import { ListToolbar } from "@/components/list-toolbar";
+import { FilterBar } from "@/components/filter-bar";
 import ConsoleLink from "@/components/router-link";
-import { formatDateTime } from "@/lib/format";
-
-import { ProjectCreateDialog } from "./project-create-dialog";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { useListSearch } from "@/components/use-list-search";
 import { DirectoryResults } from "@/features/organizations/directory-results";
 import { organizationProjects } from "@/features/organizations/queries";
+import { formatDateTime } from "@/lib/format";
 
-export function ProjectTable({
-    organizationId,
-    canManage,
-}: {
-    organizationId: string;
-    canManage: boolean;
-}) {
+export function ProjectTable({ organizationId }: { organizationId: string }) {
     const t = useTranslations("Projects");
     const locale = useLocale();
     const [query, setQuery] = useState("");
-    const input = useListSearch(query, setQuery);
     const result = useInfiniteQuery({
         ...organizationProjects(organizationId, query),
         placeholderData: keepPreviousData,
     });
     const projects = result.data?.pages.flatMap((page) => page.items) ?? [];
-    const showSearch =
-        projects.length > 8
-        || !!input.value
-        || !!query
-        || result.isPlaceholderData
-        || result.isError;
+    const showSearch = projects.length > 8 || !!query || result.isPlaceholderData || result.isError;
     const columns: Column<(typeof projects)[number]>[] = [
         {
             id: "name",
@@ -84,27 +68,16 @@ export function ProjectTable({
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
-            <ListToolbar
-                filters={
-                    showSearch ? (
-                        <TextInput
-                            className="filter-bar-search"
-                            aria-label={t("searchAriaLabel")}
-                            leadingVisual={SearchIcon}
-                            placeholder={t("searchPlaceholder")}
-                            {...input}
-                        />
-                    ) : null
-                }
-                action={
-                    canManage ? (
-                        <ProjectCreateDialog
-                            organizationId={organizationId}
-                            canManage={canManage}
-                        />
-                    ) : null
-                }
-            />
+            {showSearch && (
+                <FilterBar
+                    label={t("searchAriaLabel")}
+                    placeholder={t("searchPlaceholder")}
+                    fields={[{ key: "q", label: t("searchAriaLabel") }]}
+                    values={{ q: query }}
+                    textKey="q"
+                    onSearch={({ q }) => setQuery(q)}
+                />
+            )}
             <DirectoryResults result={result}>
                 <AdminDataTable
                     ariaLabel={t("listAriaLabel")}

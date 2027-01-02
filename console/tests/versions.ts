@@ -80,25 +80,30 @@ test("Browse published releases as a viewer, filter across pages and read transl
     await expect(version("2.15.2999")).toBeVisible();
     await page.goBack();
     await expect(version("2.15.2949")).toBeVisible();
-    const channelFilter = page.getByLabel("Release channel", { exact: true });
+    await search.fill("channel:");
+    await page.getByRole("option", { name: / Stable$/ }).click();
     await page.route("**/control/projects/*/plans?*", (route) => route.abort("timedout"), {
         times: 1,
     });
-    await channelFilter.selectOption({ label: "Stable" });
+    await search.press("Enter");
     await expect(page.getByText("Request failed. Please try again.")).toBeVisible();
-    await expect(channelFilter.locator("option:checked")).toHaveText("Stable");
-    await expect(channelFilter).toHaveValue(new URL(page.url()).searchParams.get("channel")!);
+    const channelId = new URL(page.url()).searchParams.get("channel")!;
+    await expect(search).toHaveValue(`channel:${channelId}`);
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(version("2.15.2999")).toHaveCount(0);
     await expect(version("2.15.0")).toBeVisible();
 
     assert.ok(requests.at(-1)?.searchParams.has("channel"));
     assert.equal(requests.at(-1)?.searchParams.has("cursor"), false);
-    await page.getByPlaceholder("Search versions or commits").fill("2.15.0");
+    await search.fill(`q:2.15.0 channel:${channelId}`);
+    await search.press("Escape");
+    await search.press("Enter");
     await expect(page).toHaveURL((url) => url.searchParams.get("q") === "2.15.0");
 
     await page.reload();
-    await expect(page.getByPlaceholder("Search versions or commits")).toHaveValue("2.15.0");
+    await expect(page.getByPlaceholder("Search versions or commits")).toHaveValue(
+        `q:2.15.0 channel:${channelId}`,
+    );
 
     await version("2.15.0").click();
     await expect(page.getByRole("button", { name: "Cancel release" })).toHaveCount(0);

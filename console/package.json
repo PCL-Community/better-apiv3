@@ -8,7 +8,7 @@
         "build": "bun --bun vite build",
         "lint": "bun --bun eslint src vite.config.ts eslint.config.ts contracts.ts tests",
         "typecheck": "bun --bun tsc --noEmit",
-        "test": "bun test --no-env-file ./tests/content.test.ts",
+        "test": "bun test --no-env-file ./tests/content.test.ts ./tests/member-search.test.ts ./tests/rule-search.test.ts ./tests/audit-search.test.ts ./tests/filter-query.test.ts",
         "contracts": "bun --no-env-file contracts.ts"
     },
     "dependencies": {

@@ -1,5 +1,8 @@
+import { PlusIcon } from "@primer/octicons-react";
+import { Button } from "@primer/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { LobbyManager } from "@/features/lobby/lobby-manager";
@@ -19,24 +22,42 @@ export const Route = createFileRoute(
 function Screen() {
     const scope = Route.useParams();
     const { organization } = Route.useRouteContext();
-    const title = useTranslations("Lobby")("title");
+    const t = useTranslations("Lobby");
+    const title = t("title");
     const {
         data: { health, services },
     } = useSuspenseQuery(lobbyOptions(scope));
     const manage = hasRequiredRole(organization.role, "maintainer");
+    const canManage = organization.role !== "viewer";
+    const [addOpen, setAddOpen] = useState(false);
 
     return (
         <>
             <title>{`${title} | better-apiv3`}</title>
-            <AdminPage title={title}>
+            <AdminPage
+                title={title}
+                actions={
+                    canManage ? (
+                        <Button
+                            variant="primary"
+                            leadingVisual={PlusIcon}
+                            onClick={() => setAddOpen(true)}
+                        >
+                            {t("addService")}
+                        </Button>
+                    ) : null
+                }
+            >
                 <LobbyManager
                     key={scope.projectId}
                     organizationId={scope.orgId}
                     projectId={scope.projectId}
                     services={services}
                     health={health}
-                    canManage={organization.role !== "viewer"}
+                    canManage={canManage}
                     canManageCredentials={manage}
+                    addOpen={addOpen}
+                    setAddOpen={setAddOpen}
                 />
             </AdminPage>
         </>

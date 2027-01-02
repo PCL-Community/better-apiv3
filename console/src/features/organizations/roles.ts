@@ -1,4 +1,4 @@
-import type { Schema } from "@/api/contract";
+import type { Schema } from "../../api/contract";
 
 export type OrgRole = Schema["ResultRole"];
 export const orgRoleValues = [

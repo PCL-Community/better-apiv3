@@ -1,24 +1,17 @@
-import { SearchIcon } from "@primer/octicons-react";
-import { Banner, Label, TextInput } from "@primer/react";
+import { Banner, Label } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
 
 import { AdminDataTable } from "@/components/admin-data-table";
 import { CursorPagination } from "@/components/cursor-pagination";
-import { ListToolbar } from "@/components/list-toolbar";
-import { useListSearch } from "@/components/use-list-search";
+import { FilterBar } from "@/components/filter-bar";
 import type { ChannelDto, ProjectScope } from "@/features/projects/queries";
 import { formatDateTime } from "@/lib/format";
 
 import { repositoryPackages, type RepoPackageDto } from "./queries";
 import styles from "./repositories.module.css";
-import {
-    ChannelFilter,
-    RefreshButton,
-    useRepositoryResult,
-    type RepositoryNavigation,
-} from "./repository-ui";
+import { RefreshButton, useRepositoryResult, type RepositoryNavigation } from "./repository-ui";
 
 function version(pkg: RepoPackageDto) {
     return pkg.packageVersion || "—";
@@ -64,7 +57,6 @@ export function RepositoryPackages({
     const common = useTranslations("Common");
     const { channel, format } = nav;
     const query = nav.params.get("q") ?? "";
-    const search = useListSearch(query, (value) => nav.update({ q: value }));
     const result = useQuery(
         repositoryPackages(scope, channel?.id, {
             format,
@@ -163,27 +155,20 @@ export function RepositoryPackages({
                     />
                 </div>
             </div>
-            <ListToolbar
-                filters={
-                    <>
-                        <ChannelFilter
-                            allowAll
-                            allLabel={t("allPackages")}
-                            channels={channels}
-                            selected={channel?.id ?? ""}
-                            onSelect={(id) => nav.update({ channel: id })}
-                        />
-                        <TextInput
-                            className="filter-bar-search"
-                            type="search"
-                            leadingVisual={SearchIcon}
-                            {...search}
-                            maxLength={1024}
-                            placeholder={t("search")}
-                            aria-label={t("search")}
-                        />
-                    </>
-                }
+            <FilterBar
+                resetKey={nav.params.toString()}
+                label={t("search")}
+                fields={[
+                    { key: "q", label: t("search"), maxLength: 1024 },
+                    {
+                        key: "channel",
+                        label: t("channelLabel"),
+                        options: channels.map(({ id, name }) => ({ value: id, label: name })),
+                    },
+                ]}
+                values={{ q: query, channel: channel?.id ?? "" }}
+                textKey="q"
+                onSearch={nav.update}
                 action={
                     <span className={styles.muted}>
                         {t("countedPackages", { count: result.data?.total ?? 0 })}

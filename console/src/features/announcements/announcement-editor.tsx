@@ -1,7 +1,6 @@
 import {
     AlertIcon,
     CheckCircleIcon,
-    CheckIcon,
     ClockIcon,
     CopyIcon,
     GlobeIcon,
@@ -13,6 +12,8 @@ import {
     XCircleIcon,
 } from "@primer/octicons-react";
 import {
+    ActionList,
+    ActionMenu,
     Banner,
     Button,
     Dialog,
@@ -20,7 +21,6 @@ import {
     IconButton,
     Label,
     SegmentedControl,
-    Select,
     Text,
     TextInput,
 } from "@primer/react";
@@ -32,6 +32,7 @@ import { ApiClientError } from "@/api/errors";
 import { useUnsavedChanges } from "@/app/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DialogOptionRow } from "@/components/dialog-option-row";
+import { LabeledToggle } from "@/components/labeled-toggle";
 import { actionSignal } from "@/app/session-events";
 import { useFlash } from "@/components/flash";
 import { useFormError } from "@/components/use-form-error";
@@ -42,6 +43,7 @@ import { getLocaleLabel } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
 
+import styles from "./announcement-editor.module.css";
 import {
     useAnnouncementEditor,
     type AnnouncementAction,
@@ -86,12 +88,6 @@ function parseList(value: string): string[] {
         .filter(Boolean);
 }
 
-function toggleListToken(raw: string, token: string): string {
-    const items = parseList(raw);
-    const next = items.includes(token) ? items.filter((item) => item !== token) : [...items, token];
-    return next.join(", ");
-}
-
 function ChecklistItem({ ok, children }: { ok: boolean; children: React.ReactNode }) {
     return (
         <span
@@ -101,6 +97,131 @@ function ChecklistItem({ ok, children }: { ok: boolean; children: React.ReactNod
             {ok ? <CheckCircleIcon size={15} /> : <XCircleIcon size={15} />}
             <span>{children}</span>
         </span>
+    );
+}
+
+type MultiSelectOption = {
+    value: string;
+    label: string;
+};
+
+function MultiSelectMenu({
+    label,
+    values,
+    options,
+    placeholder,
+    name,
+    disabled,
+    onChange,
+    customEntry,
+}: {
+    label: string;
+    values: string[];
+    options: readonly MultiSelectOption[];
+    placeholder: string;
+    name: string;
+    disabled?: boolean;
+    onChange: (values: string[]) => void;
+    customEntry?: { placeholder: string; addLabel: string };
+}) {
+    const [custom, setCustom] = useState("");
+    const selected = new Set(values);
+    const optionLabels = new Map(options.map((option) => [option.value, option.label]));
+    const fullSummary = values.length
+        ? values.map((value) => optionLabels.get(value) ?? value).join(", ")
+        : placeholder;
+    const visibleSummary =
+        values.length > 2
+            ? `${values
+                  .slice(0, 2)
+                  .map((value) => optionLabels.get(value) ?? value)
+                  .join(", ")} +${values.length - 2}`
+            : fullSummary;
+
+    function addCustom() {
+        const additions = parseList(custom);
+        if (!additions.length) {
+            return;
+        }
+        const next = [...values];
+        for (const value of additions) {
+            if (!next.includes(value)) {
+                next.push(value);
+            }
+        }
+        onChange(next);
+        setCustom("");
+    }
+
+    return (
+        <ActionMenu>
+            <ActionMenu.Button
+                size="small"
+                name={name}
+                disabled={disabled || options.length === 0}
+                aria-label={label}
+                title={fullSummary}
+                className={styles.multiSelectButton}
+            >
+                <span className={styles.multiSelectSummary}>{visibleSummary}</span>
+            </ActionMenu.Button>
+            <ActionMenu.Overlay align="end">
+                <ActionList
+                    selectionVariant="multiple"
+                    style={{ minWidth: 260, maxWidth: 340 }}
+                >
+                    <ActionList.Group>
+                        <ActionList.GroupHeading>{label}</ActionList.GroupHeading>
+                        {options.map((option) => (
+                            <ActionList.Item
+                                key={option.value}
+                                selected={selected.has(option.value)}
+                                disabled={disabled}
+                                onSelect={(event) => {
+                                    event.preventDefault();
+                                    onChange(
+                                        selected.has(option.value)
+                                            ? values.filter((value) => value !== option.value)
+                                            : [...values, option.value],
+                                    );
+                                }}
+                            >
+                                {option.label}
+                            </ActionList.Item>
+                        ))}
+                    </ActionList.Group>
+                </ActionList>
+                {customEntry ? (
+                    <div className={styles.customEntry}>
+                        <TextInput
+                            size="small"
+                            block
+                            value={custom}
+                            aria-label={customEntry.placeholder}
+                            placeholder={customEntry.placeholder}
+                            disabled={disabled}
+                            onChange={(event) => setCustom(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    addCustom();
+                                }
+                            }}
+                        />
+                        <IconButton
+                            type="button"
+                            icon={PlusIcon}
+                            variant="invisible"
+                            size="small"
+                            aria-label={customEntry.addLabel}
+                            title={customEntry.addLabel}
+                            disabled={disabled || !custom.trim()}
+                            onClick={addCustom}
+                        />
+                    </div>
+                ) : null}
+            </ActionMenu.Overlay>
+        </ActionMenu>
     );
 }
 
@@ -194,7 +315,6 @@ export function AnnouncementEditor({
     const defaultTranslation = detail.translations.find((item) => item.locale === defaultLocale);
     const defaultTitle = defaultTranslation?.title ?? "";
     const defaultBody = defaultTranslation?.bodyMarkdown ?? "";
-    const availableLocales = new Set(detail.translations.map((item) => item.locale));
     const stateLabel =
         detail.state === "published"
             ? t("statePublished")
@@ -580,13 +700,26 @@ export function AnnouncementEditor({
     );
 
     const selectedPlatformSet = new Set(parseList(scopePlatforms));
-    const selectedChannelSet = new Set(channelScope);
     const channelOptions = [...invalidChannels, ...availableChannels];
     const selectedPackageSet = new Set(parseList(scopePackages));
     const presets = platformScopeValues.flatMap((platform) =>
         selectedPlatformSet.size === 0 || selectedPlatformSet.has(platform)
             ? packagePresets[platform]
             : packagePresets[platform].filter((name) => selectedPackageSet.has(name)),
+    );
+    const channelMenuOptions = channelOptions.map((channel) => ({
+        value: channel,
+        label: channel,
+    }));
+    const platformMenuOptions = [
+        ...invalidPlatforms.map((platform) => ({ value: platform, label: platform })),
+        ...platformScopeValues.map((platform) => ({
+            value: platform,
+            label: PLATFORM_SCOPE_LABELS[platform],
+        })),
+    ];
+    const packageMenuOptions = [...new Set([...presets, ...parseList(scopePackages)])].map(
+        (format) => ({ value: format, label: format }),
     );
 
     function actionInput(action: AnnouncementAction, index: number, key: "label" | "url") {
@@ -623,44 +756,50 @@ export function AnnouncementEditor({
 
     return (
         <div
-            style={{ display: "grid", gap: 16 }}
+            className={styles.page}
             ref={formRef}
         >
-            <div className="gh-editor-bar">
-                <div className="gh-editor-bar-meta">
-                    <Label
-                        variant={
-                            detail.state === "published"
-                                ? "success"
-                                : detail.state === "archived"
-                                  ? "secondary"
-                                  : "attention"
-                        }
-                    >
-                        {stateLabel}
-                    </Label>
-                    {dirty ? (
-                        <Label variant="attention">{t("unsavedChanges")}</Label>
-                    ) : (
-                        <Text
-                            size="small"
-                            style={{ color: "var(--fgColor-muted)" }}
+            <div className={styles.editorBar}>
+                <div className={styles.barContext}>
+                    <div className={styles.barHeading}>
+                        <Label
+                            variant={
+                                detail.state === "published"
+                                    ? "success"
+                                    : detail.state === "archived"
+                                      ? "secondary"
+                                      : "attention"
+                            }
                         >
-                            {t("allChangesSaved")}
-                        </Text>
-                    )}
-                    {detail.publishedAt ? (
-                        <Text
-                            size="small"
-                            style={{ color: "var(--fgColor-muted)" }}
-                        >
-                            {t("publishedAt", {
-                                time: formatDateTime(detail.publishedAt, uiLocale),
-                            })}
-                        </Text>
-                    ) : null}
+                            {stateLabel}
+                        </Label>
+                        <span className={styles.barTitle}>{title.trim() || t("untitled")}</span>
+                    </div>
+                    <div className={styles.barMeta}>
+                        {dirty ? (
+                            <span className={styles.unsaved}>
+                                <span
+                                    className={styles.unsavedDot}
+                                    aria-hidden="true"
+                                />
+                                {t("unsavedChanges")}
+                            </span>
+                        ) : (
+                            <span className={styles.saved}>
+                                <CheckCircleIcon size={14} />
+                                {t("allChangesSaved")}
+                            </span>
+                        )}
+                        {detail.publishedAt ? (
+                            <span>
+                                {t("publishedAt", {
+                                    time: formatDateTime(detail.publishedAt, uiLocale),
+                                })}
+                            </span>
+                        ) : null}
+                    </div>
                 </div>
-                <div className="gh-editor-bar-actions">
+                <div className={styles.barActions}>
                     {canEdit ? (
                         <Button
                             size="small"
@@ -706,21 +845,102 @@ export function AnnouncementEditor({
                     </div>
                 )}
 
-            <div className="announcement-editor-grid">
-                <div style={{ display: "grid", gap: 16 }}>
-                    <section className="gh-box">
-                        <div className="gh-box-header">
+            <div className={styles.workspace}>
+                <section className={`gh-box ${styles.content}`}>
+                    <div className={`gh-box-header ${styles.contentHeader}`}>
+                        <div className={styles.contentHeading}>
                             <span className="gh-box-title">
                                 <NoteIcon size={16} />
                                 <span>{t("contentTitle")}</span>
-                                {activeLocale === defaultLocale ? (
-                                    <Label variant="accent">{t("sourceLocaleBadge")}</Label>
-                                ) : activeTranslation ? (
-                                    <Label variant="success">{t("translatedBadge")}</Label>
-                                ) : (
-                                    <Label variant="danger">{t("missingTranslationBadge")}</Label>
-                                )}
                             </span>
+                            {activeLocale === defaultLocale ? (
+                                <Label variant="accent">{t("sourceLocaleBadge")}</Label>
+                            ) : activeTranslation ? (
+                                <Label variant="success">{t("translatedBadge")}</Label>
+                            ) : (
+                                <Label variant="danger">{t("missingTranslationBadge")}</Label>
+                            )}
+                        </div>
+                        <div className={styles.localeTools}>
+                            <ActionMenu>
+                                <ActionMenu.Button
+                                    size="small"
+                                    aria-label={t("languageLabel")}
+                                    leadingVisual={GlobeIcon}
+                                    className={styles.localeButton}
+                                >
+                                    <span className={styles.localeButtonText}>
+                                        {getLocaleLabel(activeLocale)}
+                                        <span className={styles.localeCode}>{activeLocale}</span>
+                                    </span>
+                                </ActionMenu.Button>
+                                <ActionMenu.Overlay align="end">
+                                    <ActionList
+                                        selectionVariant="single"
+                                        style={{ minWidth: 280, maxWidth: 360 }}
+                                    >
+                                        <ActionList.Group>
+                                            <ActionList.GroupHeading>
+                                                {t("languageLabel")}
+                                            </ActionList.GroupHeading>
+                                            {supportedLocales.map((locale) => {
+                                                const translation = detail.translations.find(
+                                                    (item) => item.locale === locale,
+                                                );
+                                                const status =
+                                                    locale === defaultLocale
+                                                        ? {
+                                                              label: t("sourceLocaleBadge"),
+                                                              tone: "muted",
+                                                          }
+                                                        : !translation
+                                                          ? {
+                                                                label: t("coverageMissing"),
+                                                                tone: "danger",
+                                                            }
+                                                          : translation.sourceVersion
+                                                              < detail.sourceVersion
+                                                            ? {
+                                                                  label: t("coverageStale"),
+                                                                  tone: "attention",
+                                                              }
+                                                            : translation.reviewedAt === null
+                                                              ? {
+                                                                    label: t("coverageUnreviewed"),
+                                                                    tone: "attention",
+                                                                }
+                                                              : {
+                                                                    label: t("coverageComplete"),
+                                                                    tone: "success",
+                                                                };
+                                                return (
+                                                    <ActionList.Item
+                                                        key={locale}
+                                                        selected={locale === activeLocale}
+                                                        disabled={
+                                                            pending || locale === activeLocale
+                                                        }
+                                                        onSelect={() => requestLocale(locale)}
+                                                    >
+                                                        {getLocaleLabel(locale)}
+                                                        <ActionList.Description variant="inline">
+                                                            {locale}
+                                                        </ActionList.Description>
+                                                        <ActionList.TrailingVisual>
+                                                            <span
+                                                                className={styles.localeStatus}
+                                                                data-tone={status.tone}
+                                                            >
+                                                                {status.label}
+                                                            </span>
+                                                        </ActionList.TrailingVisual>
+                                                    </ActionList.Item>
+                                                );
+                                            })}
+                                        </ActionList.Group>
+                                    </ActionList>
+                                </ActionMenu.Overlay>
+                            </ActionMenu>
                             {activeLocale !== defaultLocale && canEdit ? (
                                 <Button
                                     size="small"
@@ -732,227 +952,206 @@ export function AnnouncementEditor({
                                 </Button>
                             ) : null}
                         </div>
-
-                        <div className="gh-box-body">
-                            <FormControl disabled={pending}>
-                                <FormControl.Label>{t("languageLabel")}</FormControl.Label>
-                                <Select
-                                    block
-                                    value={activeLocale}
-                                    onChange={(event) => requestLocale(event.target.value)}
-                                >
-                                    {supportedLocales.map((locale) => (
-                                        <Select.Option
-                                            key={locale}
-                                            value={locale}
-                                        >
-                                            {getLocaleLabel(locale)} ({locale})
-                                            {locale === defaultLocale
-                                                ? t("optionSourceSuffix")
-                                                : ""}
-                                            {availableLocales.has(locale)
-                                                ? ""
-                                                : t("optionMissingSuffix")}
-                                        </Select.Option>
-                                    ))}
-                                </Select>
-                            </FormControl>
-
-                            {activeTranslation ? (
-                                activeTranslation.stale ? (
-                                    <Banner
-                                        variant="warning"
-                                        title={t("bannerStaleTitle")}
-                                        description={t("bannerStaleDesc")}
-                                    />
-                                ) : null
-                            ) : activeLocale === defaultLocale ? (
-                                <Banner
-                                    variant="info"
-                                    title={t("bannerFillDefaultTitle")}
-                                    description={t("bannerFillDefaultDesc")}
-                                />
-                            ) : (
+                    </div>
+                    <div className={`gh-box-body ${styles.contentBody}`}>
+                        {activeTranslation ? (
+                            activeTranslation.stale ? (
                                 <Banner
                                     variant="warning"
-                                    title={t("bannerUntranslatedTitle")}
-                                    description={canEdit ? t("bannerUntranslatedDesc") : undefined}
+                                    title={t("bannerStaleTitle")}
+                                    description={t("bannerStaleDesc")}
                                 />
-                            )}
+                            ) : null
+                        ) : activeLocale === defaultLocale ? (
+                            <Banner
+                                variant="info"
+                                title={t("bannerFillDefaultTitle")}
+                                description={t("bannerFillDefaultDesc")}
+                            />
+                        ) : (
+                            <Banner
+                                variant="warning"
+                                title={t("bannerUntranslatedTitle")}
+                                description={canEdit ? t("bannerUntranslatedDesc") : undefined}
+                            />
+                        )}
 
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("titleLabel")}</FormControl.Label>
-                                <TextInput
-                                    block
-                                    name="title"
-                                    value={title}
-                                    maxLength={120}
-                                    placeholder={t("titlePlaceholder")}
-                                    onChange={(event) => {
-                                        setTitle(event.target.value);
-                                        clearFieldError("title");
-                                        setTranslationDirty(true);
-                                    }}
-                                />
-                                {fieldError("title") && (
-                                    <FormControl.Validation variant="error">
-                                        {fieldError("title")}
+                        <FormControl disabled={readOnly}>
+                            <FormControl.Label>{t("titleLabel")}</FormControl.Label>
+                            <TextInput
+                                block
+                                name="title"
+                                value={title}
+                                maxLength={120}
+                                placeholder={t("titlePlaceholder")}
+                                onChange={(event) => {
+                                    setTitle(event.target.value);
+                                    clearFieldError("title");
+                                    setTranslationDirty(true);
+                                }}
+                            />
+                            {fieldError("title") && (
+                                <FormControl.Validation variant="error">
+                                    {fieldError("title")}
+                                </FormControl.Validation>
+                            )}
+                            <FormControl.Caption>
+                                {t("titleCountCaption", { count: title.length })}
+                            </FormControl.Caption>
+                        </FormControl>
+
+                        <div className="gh-md-composer">
+                            <div className="gh-md-composer-header">
+                                <Text
+                                    size="small"
+                                    weight="semibold"
+                                >
+                                    {t("bodyLabel")}
+                                </Text>
+                                <SegmentedControl
+                                    aria-label={t("bodyModeAriaLabel")}
+                                    size="small"
+                                >
+                                    <SegmentedControl.Button
+                                        selected={previewMode === "write"}
+                                        onClick={() => setPreviewMode("write")}
+                                    >
+                                        {t("modeWrite")}
+                                    </SegmentedControl.Button>
+                                    <SegmentedControl.Button
+                                        selected={previewMode === "preview"}
+                                        onClick={() => {
+                                            void preview();
+                                        }}
+                                        disabled={pending || !bodyMarkdown.trim()}
+                                    >
+                                        {t("modePreview")}
+                                    </SegmentedControl.Button>
+                                </SegmentedControl>
+                            </div>
+                            <div className="gh-md-composer-body">
+                                {fieldError("bodyMarkdown") && (
+                                    <FormControl.Validation
+                                        variant="error"
+                                        id="announcement-body-error"
+                                    >
+                                        {fieldError("bodyMarkdown")}
                                     </FormControl.Validation>
                                 )}
-                                <FormControl.Caption>
-                                    {t("titleCountCaption", { count: title.length })}
-                                </FormControl.Caption>
-                            </FormControl>
+                                {previewMode === "write" ? (
+                                    <textarea
+                                        className="gh-md-textarea"
+                                        name="bodyMarkdown"
+                                        rows={14}
+                                        maxLength={20_000}
+                                        aria-label={t("bodyLabel")}
+                                        aria-invalid={!!fieldError("bodyMarkdown")}
+                                        aria-describedby={
+                                            fieldError("bodyMarkdown")
+                                                ? "announcement-body-error"
+                                                : undefined
+                                        }
+                                        placeholder={t("bodyPlaceholder")}
+                                        value={bodyMarkdown}
+                                        onChange={(event) => {
+                                            setBodyMarkdown(event.target.value);
+                                            clearFieldError("bodyMarkdown");
+                                            setTranslationDirty(true);
+                                        }}
+                                        disabled={readOnly}
+                                    />
+                                ) : previewHtml ? (
+                                    <div
+                                        className="gh-md-preview-pane markdown-body"
+                                        style={{ minHeight: 280 }}
+                                        dangerouslySetInnerHTML={{ __html: previewHtml }}
+                                    />
+                                ) : (
+                                    <div
+                                        className="gh-md-preview-pane"
+                                        style={{
+                                            alignItems: "center",
+                                            color: "var(--fgColor-muted)",
+                                            display: "flex",
+                                            justifyContent: "center",
+                                            minHeight: 280,
+                                        }}
+                                    >
+                                        <Text size="small">{t("bodyPreviewEmpty")}</Text>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="gh-md-composer-footer">
+                                <span>{t("bodyFooterHint")}</span>
+                                <span>{t("charCount", { count: bodyMarkdown.length })}</span>
+                            </div>
+                        </div>
 
-                            <div className="gh-md-composer">
-                                <div className="gh-md-composer-header">
-                                    <Text
-                                        size="small"
-                                        weight="semibold"
+                        <FormControl
+                            className={styles.actionField}
+                            disabled={readOnly}
+                        >
+                            <FormControl.Label>
+                                {t("actionsLabel", { count: actions.length })}
+                            </FormControl.Label>
+                            <div style={{ display: "grid", gap: 8, width: "100%" }}>
+                                {actions.map((action, index) => (
+                                    <div
+                                        key={index}
+                                        className="gh-action-row"
                                     >
-                                        {t("bodyLabel")}
-                                    </Text>
-                                    <SegmentedControl
-                                        aria-label={t("bodyModeAriaLabel")}
-                                        size="small"
-                                    >
-                                        <SegmentedControl.Button
-                                            selected={previewMode === "write"}
-                                            onClick={() => setPreviewMode("write")}
-                                        >
-                                            {t("modeWrite")}
-                                        </SegmentedControl.Button>
-                                        <SegmentedControl.Button
-                                            selected={previewMode === "preview"}
+                                        {actionInput(action, index, "label")}
+                                        {actionInput(action, index, "url")}
+                                        <IconButton
+                                            aria-label={t("deleteActionAriaLabel")}
+                                            title={t("deleteActionAriaLabel")}
+                                            icon={TrashIcon}
+                                            variant="invisible"
+                                            className={styles.actionDelete}
                                             onClick={() => {
-                                                void preview();
-                                            }}
-                                            disabled={pending || !bodyMarkdown.trim()}
-                                        >
-                                            {t("modePreview")}
-                                        </SegmentedControl.Button>
-                                    </SegmentedControl>
-                                </div>
-                                <div className="gh-md-composer-body">
-                                    {fieldError("bodyMarkdown") && (
-                                        <FormControl.Validation
-                                            variant="error"
-                                            id="announcement-body-error"
-                                        >
-                                            {fieldError("bodyMarkdown")}
-                                        </FormControl.Validation>
-                                    )}
-                                    {previewMode === "write" ? (
-                                        <textarea
-                                            className="gh-md-textarea"
-                                            name="bodyMarkdown"
-                                            rows={14}
-                                            maxLength={20_000}
-                                            aria-label={t("bodyLabel")}
-                                            aria-invalid={!!fieldError("bodyMarkdown")}
-                                            aria-describedby={
-                                                fieldError("bodyMarkdown")
-                                                    ? "announcement-body-error"
-                                                    : undefined
-                                            }
-                                            placeholder={t("bodyPlaceholder")}
-                                            value={bodyMarkdown}
-                                            onChange={(event) => {
-                                                setBodyMarkdown(event.target.value);
-                                                clearFieldError("bodyMarkdown");
+                                                setActions(
+                                                    actions.filter((_, item) => item !== index),
+                                                );
+                                                setError(null);
                                                 setTranslationDirty(true);
                                             }}
                                             disabled={readOnly}
                                         />
-                                    ) : previewHtml ? (
-                                        <div
-                                            className="gh-md-preview-pane markdown-body"
-                                            style={{ minHeight: 280 }}
-                                            dangerouslySetInnerHTML={{ __html: previewHtml }}
-                                        />
-                                    ) : (
-                                        <div
-                                            className="gh-md-preview-pane"
-                                            style={{
-                                                alignItems: "center",
-                                                color: "var(--fgColor-muted)",
-                                                display: "flex",
-                                                justifyContent: "center",
-                                                minHeight: 280,
-                                            }}
-                                        >
-                                            <Text size="small">{t("bodyPreviewEmpty")}</Text>
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="gh-md-composer-footer">
-                                    <span>{t("bodyFooterHint")}</span>
-                                    <span>{t("charCount", { count: bodyMarkdown.length })}</span>
-                                </div>
-                            </div>
-
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>
-                                    {t("actionsLabel", { count: actions.length })}
-                                </FormControl.Label>
-                                <div style={{ display: "grid", gap: 8, width: "100%" }}>
-                                    {actions.map((action, index) => (
-                                        <div
-                                            key={index}
-                                            className="gh-action-row"
-                                        >
-                                            {actionInput(action, index, "label")}
-                                            {actionInput(action, index, "url")}
-                                            <IconButton
-                                                aria-label={t("deleteActionAriaLabel")}
-                                                title={t("deleteActionAriaLabel")}
-                                                icon={TrashIcon}
-                                                variant="invisible"
-                                                onClick={() => {
-                                                    setActions(
-                                                        actions.filter((_, item) => item !== index),
-                                                    );
-                                                    setError(null);
-                                                    setTranslationDirty(true);
-                                                }}
-                                                disabled={readOnly}
-                                            />
-                                        </div>
-                                    ))}
-                                    <div>
-                                        <Button
-                                            size="small"
-                                            leadingVisual={PlusIcon}
-                                            onClick={() => {
-                                                setActions([...actions, { label: "", url: "" }]);
-                                                setTranslationDirty(true);
-                                            }}
-                                            disabled={readOnly || actions.length >= 3}
-                                        >
-                                            {t("addActionButton")}
-                                        </Button>
                                     </div>
+                                ))}
+                                <div>
+                                    <Button
+                                        size="small"
+                                        leadingVisual={PlusIcon}
+                                        onClick={() => {
+                                            setActions([...actions, { label: "", url: "" }]);
+                                            setTranslationDirty(true);
+                                        }}
+                                        disabled={readOnly || actions.length >= 3}
+                                    >
+                                        {t("addActionButton")}
+                                    </Button>
                                 </div>
-                                <FormControl.Caption>{t("actionsCaption")}</FormControl.Caption>
-                            </FormControl>
-
-                            <div className="gh-dialog-option-list">
-                                <DialogOptionRow
-                                    title={t("reviewedTitle")}
-                                    description={t("reviewedDesc")}
-                                    checked={reviewed}
-                                    disabled={readOnly}
-                                    onChange={(checked) => {
-                                        setReviewed(checked);
-                                        setTranslationDirty(true);
-                                    }}
-                                />
                             </div>
-                        </div>
-                    </section>
-                </div>
+                            <FormControl.Caption>{t("actionsCaption")}</FormControl.Caption>
+                        </FormControl>
 
-                <aside style={{ display: "grid", gap: 16 }}>
+                        <div className="gh-dialog-option-list">
+                            <DialogOptionRow
+                                title={t("reviewedTitle")}
+                                description={t("reviewedDesc")}
+                                checked={reviewed}
+                                disabled={readOnly}
+                                onChange={(checked) => {
+                                    setReviewed(checked);
+                                    setTranslationDirty(true);
+                                }}
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <aside className={styles.side}>
                     <section className="gh-box">
                         <div className="gh-box-header">
                             <span className="gh-box-title">
@@ -986,245 +1185,6 @@ export function AnnouncementEditor({
                                     {t("checklistAutoSaveHint")}
                                 </Text>
                             ) : null}
-                        </div>
-                    </section>
-
-                    <section className="gh-box">
-                        <div className="gh-box-header">
-                            <span className="gh-box-title">
-                                <ClockIcon size={16} />
-                                <span>{t("scheduleTitle")}</span>
-                            </span>
-                            {(startsAt || endsAt) && canEdit ? (
-                                <Button
-                                    size="small"
-                                    variant="invisible"
-                                    disabled={pending}
-                                    onClick={() => {
-                                        setStartsAt("");
-                                        setEndsAt("");
-                                        clearFieldError("endsAt");
-                                        setMetaDirty(true);
-                                    }}
-                                >
-                                    {t("clearScheduleButton")}
-                                </Button>
-                            ) : null}
-                        </div>
-                        <div
-                            className="gh-box-body"
-                            style={{ gap: 12 }}
-                        >
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("startsAtLabel")}</FormControl.Label>
-                                <TextInput
-                                    block
-                                    type="datetime-local"
-                                    value={startsAt}
-                                    onChange={(event) => {
-                                        setStartsAt(event.target.value);
-                                        clearFieldError("endsAt");
-                                        setMetaDirty(true);
-                                    }}
-                                />
-                                <FormControl.Caption>{t("startsAtCaption")}</FormControl.Caption>
-                            </FormControl>
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("endsAtLabel")}</FormControl.Label>
-                                <TextInput
-                                    block
-                                    type="datetime-local"
-                                    name="endsAt"
-                                    value={endsAt}
-                                    onChange={(event) => {
-                                        setEndsAt(event.target.value);
-                                        clearFieldError("endsAt");
-                                        setMetaDirty(true);
-                                    }}
-                                />
-                                {timeInvalid || fieldError("endsAt") ? (
-                                    <FormControl.Validation variant="error">
-                                        {t("endsAtInvalid")}
-                                    </FormControl.Validation>
-                                ) : (
-                                    <FormControl.Caption>{t("endsAtCaption")}</FormControl.Caption>
-                                )}
-                            </FormControl>
-                        </div>
-                    </section>
-
-                    <section className="gh-box">
-                        <div className="gh-box-header">
-                            <span className="gh-box-title">
-                                <SlidersIcon size={16} />
-                                <span>{t("audienceTitle")}</span>
-                            </span>
-                        </div>
-                        <div
-                            className="gh-box-body"
-                            style={{ gap: 14 }}
-                        >
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("channelScopeLabel")}</FormControl.Label>
-                                {channelOptions.length > 0 ? (
-                                    <div className="gh-chip-group">
-                                        {channelOptions.map((channelSlug) => {
-                                            const selected = selectedChannelSet.has(channelSlug);
-                                            return (
-                                                <button
-                                                    key={channelSlug}
-                                                    type="button"
-                                                    name="scopeChannels"
-                                                    aria-pressed={selected}
-                                                    className="gh-toggle-chip"
-                                                    data-selected={selected ? "true" : undefined}
-                                                    disabled={readOnly}
-                                                    onClick={() => {
-                                                        setScopeChannels((current) =>
-                                                            toggleListToken(current, channelSlug),
-                                                        );
-                                                        clearFieldError("scopeChannels");
-                                                        setMetaDirty(true);
-                                                    }}
-                                                >
-                                                    {selected ? <CheckIcon size={12} /> : null}
-                                                    <span>{channelSlug}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <Text
-                                        size="small"
-                                        style={{ color: "var(--fgColor-muted)" }}
-                                    >
-                                        {t("noChannelsAvailable")}
-                                    </Text>
-                                )}
-                                {invalidChannels.length > 0 || fieldError("scopeChannels") ? (
-                                    <FormControl.Validation variant="error">
-                                        {fieldError("scopeChannels")
-                                            ?? t("invalidChannelsError", {
-                                                channels: invalidChannels.join(t("listSeparator")),
-                                            })}
-                                    </FormControl.Validation>
-                                ) : (
-                                    <FormControl.Caption>
-                                        {channelScope.length === 0
-                                            ? t("channelScopeAllCaption")
-                                            : t("channelScopeSelectedCaption", {
-                                                  channels: channelScope.join(t("listSeparator")),
-                                              })}
-                                    </FormControl.Caption>
-                                )}
-                            </FormControl>
-
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("platformScopeLabel")}</FormControl.Label>
-                                <div className="gh-chip-group">
-                                    {platformScopeValues.map((platform) => {
-                                        const selected = selectedPlatformSet.has(platform);
-                                        return (
-                                            <button
-                                                key={platform}
-                                                type="button"
-                                                name="scopePlatforms"
-                                                aria-pressed={selected}
-                                                className="gh-toggle-chip"
-                                                data-selected={selected ? "true" : undefined}
-                                                disabled={readOnly}
-                                                onClick={() => {
-                                                    setScopePlatforms((current) =>
-                                                        toggleListToken(current, platform),
-                                                    );
-                                                    clearFieldError("scopePlatforms");
-                                                    setMetaDirty(true);
-                                                }}
-                                            >
-                                                {selected ? <CheckIcon size={12} /> : null}
-                                                <span>{PLATFORM_SCOPE_LABELS[platform]}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                {invalidPlatforms.length > 0 ? (
-                                    <FormControl.Validation variant="error">
-                                        {t("invalidPlatformsError", {
-                                            platforms: platformScopeValues.join(t("listSeparator")),
-                                        })}
-                                    </FormControl.Validation>
-                                ) : (
-                                    <FormControl.Caption>
-                                        {selectedPlatformSet.size === 0
-                                            ? t("platformScopeAllCaption")
-                                            : t("platformScopeSelectedCaption", {
-                                                  platforms: Array.from(selectedPlatformSet).join(
-                                                      t("listSeparator"),
-                                                  ),
-                                              })}
-                                    </FormControl.Caption>
-                                )}
-                            </FormControl>
-
-                            <FormControl disabled={readOnly}>
-                                <FormControl.Label>{t("packageScopeLabel")}</FormControl.Label>
-                                <TextInput
-                                    block
-                                    name="scopePackages"
-                                    value={scopePackages}
-                                    placeholder={t("packageScopePlaceholder")}
-                                    onChange={(event) => {
-                                        setScopePackages(event.target.value);
-                                        clearFieldError("scopePackages");
-                                        setMetaDirty(true);
-                                    }}
-                                />
-                                {fieldError("scopePackages") && (
-                                    <FormControl.Validation variant="error">
-                                        {fieldError("scopePackages")}
-                                    </FormControl.Validation>
-                                )}
-                                <div
-                                    className="gh-chip-group"
-                                    style={{ marginTop: 6 }}
-                                >
-                                    {presets.map((preset) => {
-                                        const selected = selectedPackageSet.has(preset);
-                                        return (
-                                            <button
-                                                key={preset}
-                                                type="button"
-                                                className="gh-toggle-chip"
-                                                data-selected={selected ? "true" : undefined}
-                                                disabled={readOnly}
-                                                onClick={() => {
-                                                    setScopePackages((current) =>
-                                                        toggleListToken(current, preset),
-                                                    );
-                                                    clearFieldError("scopePackages");
-                                                    setMetaDirty(true);
-                                                }}
-                                            >
-                                                {selected ? <CheckIcon size={12} /> : null}
-                                                <span>{preset}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </FormControl>
-
-                            <div className="gh-dialog-option-list">
-                                <DialogOptionRow
-                                    title={t("pinnedTitle")}
-                                    description={t("pinnedDesc")}
-                                    checked={pinned}
-                                    disabled={readOnly}
-                                    onChange={(checked) => {
-                                        setPinned(checked);
-                                        setMetaDirty(true);
-                                    }}
-                                />
-                            </div>
                         </div>
                     </section>
 
@@ -1281,113 +1241,346 @@ export function AnnouncementEditor({
                             })}
                         </div>
                     </section>
-
-                    {canEdit
-                    && ((activeTranslation && activeLocale !== defaultLocale)
-                        || canArchive
-                        || (canDeleteDraft && detail.state === "draft")) ? (
-                        <section className="gh-box gh-danger-box">
-                            <div className="gh-box-header">
-                                <span className="gh-box-title">
-                                    <AlertIcon size={16} />
-                                    <span>{t("dangerZoneTitle")}</span>
-                                </span>
-                            </div>
-                            <div className="gh-box-list">
-                                {activeTranslation && activeLocale !== defaultLocale && (
-                                    <div className="gh-danger-row">
-                                        <div className="gh-danger-copy">
-                                            <Text
-                                                size="small"
-                                                weight="semibold"
-                                            >
-                                                {t("deleteTranslation", { code: activeLocale })}
-                                            </Text>
-                                            <Text
-                                                size="small"
-                                                style={{ color: "var(--fgColor-muted)" }}
-                                            >
-                                                {dirty
-                                                    ? t("translationDirty")
-                                                    : t("deleteTranslationHint")}
-                                            </Text>
-                                        </div>
-                                        <Button
-                                            size="small"
-                                            variant="danger"
-                                            disabled={pending || dirty}
-                                            onClick={() => setRemoveTranslation(true)}
-                                        >
-                                            {t("deleteTranslationButton")}
-                                        </Button>
-                                    </div>
-                                )}
-                                {canArchive ? (
-                                    <div className="gh-danger-row">
-                                        <div className="gh-danger-copy">
-                                            <Text
-                                                size="small"
-                                                weight="semibold"
-                                            >
-                                                {t("archiveRowTitle")}
-                                            </Text>
-                                            <Text
-                                                size="small"
-                                                style={{ color: "var(--fgColor-muted)" }}
-                                            >
-                                                {dirty
-                                                    ? t("archiveRowDirtyDesc")
-                                                    : t("archiveRowDesc")}
-                                            </Text>
-                                        </div>
-                                        <Button
-                                            size="small"
-                                            variant="danger"
-                                            onClick={() => {
-                                                setError(null);
-                                                setArchiveOpen(true);
-                                            }}
-                                            disabled={
-                                                pending || dirty || detail.state === "archived"
-                                            }
-                                        >
-                                            {t("archiveButton")}
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                {canDeleteDraft && detail.state === "draft" ? (
-                                    <div className="gh-danger-row">
-                                        <div className="gh-danger-copy">
-                                            <Text
-                                                size="small"
-                                                weight="semibold"
-                                            >
-                                                {t("deleteDraftRowTitle")}
-                                            </Text>
-                                            <Text
-                                                size="small"
-                                                style={{ color: "var(--fgColor-muted)" }}
-                                            >
-                                                {t("deleteDraftRowDesc")}
-                                            </Text>
-                                        </div>
-                                        <Button
-                                            size="small"
-                                            variant="danger"
-                                            onClick={() => {
-                                                setError(null);
-                                                setDeleteOpen(true);
-                                            }}
-                                            disabled={pending}
-                                        >
-                                            {t("deleteDraftButton")}
-                                        </Button>
-                                    </div>
-                                ) : null}
-                            </div>
-                        </section>
-                    ) : null}
                 </aside>
+
+                <div className={styles.settings}>
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <SlidersIcon size={16} />
+                                <span>{t("audienceTitle")}</span>
+                            </span>
+                        </div>
+                        <div className={styles.settingList}>
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <span className={styles.settingTitle}>
+                                        {t("channelScopeLabel")}
+                                    </span>
+                                    <span className={styles.settingDesc}>
+                                        {channelOptions.length > 0
+                                            ? t("channelScopeAllCaption")
+                                            : t("noChannelsAvailable")}
+                                    </span>
+                                    {invalidChannels.length > 0 || fieldError("scopeChannels") ? (
+                                        <span className={styles.settingError}>
+                                            {fieldError("scopeChannels")
+                                                ?? t("invalidChannelsError", {
+                                                    channels: invalidChannels.join(
+                                                        t("listSeparator"),
+                                                    ),
+                                                })}
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <MultiSelectMenu
+                                        label={t("channelScopeLabel")}
+                                        values={channelScope}
+                                        options={channelMenuOptions}
+                                        placeholder={t("scopeUnlimited")}
+                                        name="scopeChannels"
+                                        disabled={readOnly}
+                                        onChange={(next) => {
+                                            setScopeChannels(next.join(", "));
+                                            clearFieldError("scopeChannels");
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <span className={styles.settingTitle}>
+                                        {t("platformScopeLabel")}
+                                    </span>
+                                    <span className={styles.settingDesc}>
+                                        {t("platformScopeAllCaption")}
+                                    </span>
+                                    {invalidPlatforms.length > 0 ? (
+                                        <span className={styles.settingError}>
+                                            {t("invalidPlatformsError", {
+                                                platforms: platformScopeValues.join(
+                                                    t("listSeparator"),
+                                                ),
+                                            })}
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <MultiSelectMenu
+                                        label={t("platformScopeLabel")}
+                                        values={parseList(scopePlatforms)}
+                                        options={platformMenuOptions}
+                                        placeholder={t("scopeUnlimited")}
+                                        name="scopePlatforms"
+                                        disabled={readOnly}
+                                        onChange={(next) => {
+                                            setScopePlatforms(next.join(", "));
+                                            clearFieldError("scopePlatforms");
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <span className={styles.settingTitle}>
+                                        {t("packageScopeLabel")}
+                                    </span>
+                                    <span className={styles.settingDesc}>
+                                        {t("packageScopePlaceholder")}
+                                    </span>
+                                    {fieldError("scopePackages") ? (
+                                        <span className={styles.settingError}>
+                                            {fieldError("scopePackages")}
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <MultiSelectMenu
+                                        label={t("packageScopeLabel")}
+                                        values={parseList(scopePackages)}
+                                        options={packageMenuOptions}
+                                        placeholder={t("scopeUnlimited")}
+                                        name="scopePackages"
+                                        disabled={readOnly}
+                                        customEntry={{
+                                            placeholder: t("customPackagePlaceholder"),
+                                            addLabel: t("customPackageAdd"),
+                                        }}
+                                        onChange={(next) => {
+                                            setScopePackages(next.join(", "));
+                                            clearFieldError("scopePackages");
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <span className={styles.settingTitle}>{t("pinnedTitle")}</span>
+                                    <span className={styles.settingDesc}>{t("pinnedDesc")}</span>
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <LabeledToggle
+                                        id="announcement-pinned-toggle"
+                                        label={t("pinnedTitle")}
+                                        checked={pinned}
+                                        disabled={readOnly}
+                                        onChange={(checked) => {
+                                            setPinned(checked);
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className="gh-box">
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <ClockIcon size={16} />
+                                <span>{t("scheduleTitle")}</span>
+                            </span>
+                            {(startsAt || endsAt) && canEdit ? (
+                                <Button
+                                    size="small"
+                                    variant="invisible"
+                                    disabled={pending}
+                                    onClick={() => {
+                                        setStartsAt("");
+                                        setEndsAt("");
+                                        clearFieldError("endsAt");
+                                        setMetaDirty(true);
+                                    }}
+                                >
+                                    {t("clearScheduleButton")}
+                                </Button>
+                            ) : null}
+                        </div>
+                        <div className={styles.settingList}>
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <label
+                                        className={styles.settingTitle}
+                                        htmlFor="announcement-starts-at"
+                                    >
+                                        {t("startsAtLabel")}
+                                    </label>
+                                    <span className={styles.settingDesc}>
+                                        {t("startsAtCaption")}
+                                    </span>
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <TextInput
+                                        id="announcement-starts-at"
+                                        className={styles.dateInput}
+                                        name="startsAt"
+                                        type="datetime-local"
+                                        value={startsAt}
+                                        disabled={readOnly}
+                                        onChange={(event) => {
+                                            setStartsAt(event.target.value);
+                                            clearFieldError("endsAt");
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className={styles.settingRow}>
+                                <div className={styles.settingCopy}>
+                                    <label
+                                        className={styles.settingTitle}
+                                        htmlFor="announcement-ends-at"
+                                    >
+                                        {t("endsAtLabel")}
+                                    </label>
+                                    {timeInvalid || fieldError("endsAt") ? (
+                                        <span
+                                            id="announcement-ends-at-error"
+                                            className={styles.settingError}
+                                        >
+                                            {t("endsAtInvalid")}
+                                        </span>
+                                    ) : (
+                                        <span className={styles.settingDesc}>
+                                            {t("endsAtCaption")}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className={styles.settingControl}>
+                                    <TextInput
+                                        id="announcement-ends-at"
+                                        className={styles.dateInput}
+                                        name="endsAt"
+                                        type="datetime-local"
+                                        value={endsAt}
+                                        disabled={readOnly}
+                                        aria-invalid={timeInvalid || !!fieldError("endsAt")}
+                                        aria-describedby={
+                                            timeInvalid || fieldError("endsAt")
+                                                ? "announcement-ends-at-error"
+                                                : undefined
+                                        }
+                                        onChange={(event) => {
+                                            setEndsAt(event.target.value);
+                                            clearFieldError("endsAt");
+                                            setMetaDirty(true);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                {canEdit
+                && ((activeTranslation && activeLocale !== defaultLocale)
+                    || canArchive
+                    || (canDeleteDraft && detail.state === "draft")) ? (
+                    <section className={`gh-box gh-danger-box ${styles.danger}`}>
+                        <div className="gh-box-header">
+                            <span className="gh-box-title">
+                                <AlertIcon size={16} />
+                                <span>{t("dangerZoneTitle")}</span>
+                            </span>
+                        </div>
+                        <div className="gh-box-list">
+                            {activeTranslation && activeLocale !== defaultLocale && (
+                                <div className="gh-danger-row">
+                                    <div className="gh-danger-copy">
+                                        <Text
+                                            size="small"
+                                            weight="semibold"
+                                        >
+                                            {t("deleteTranslation", { code: activeLocale })}
+                                        </Text>
+                                        <Text
+                                            size="small"
+                                            style={{ color: "var(--fgColor-muted)" }}
+                                        >
+                                            {dirty
+                                                ? t("translationDirty")
+                                                : t("deleteTranslationHint")}
+                                        </Text>
+                                    </div>
+                                    <Button
+                                        size="small"
+                                        variant="danger"
+                                        disabled={pending || dirty}
+                                        onClick={() => setRemoveTranslation(true)}
+                                    >
+                                        {t("deleteTranslationButton")}
+                                    </Button>
+                                </div>
+                            )}
+                            {canArchive ? (
+                                <div className="gh-danger-row">
+                                    <div className="gh-danger-copy">
+                                        <Text
+                                            size="small"
+                                            weight="semibold"
+                                        >
+                                            {t("archiveRowTitle")}
+                                        </Text>
+                                        <Text
+                                            size="small"
+                                            style={{ color: "var(--fgColor-muted)" }}
+                                        >
+                                            {dirty ? t("archiveRowDirtyDesc") : t("archiveRowDesc")}
+                                        </Text>
+                                    </div>
+                                    <Button
+                                        size="small"
+                                        variant="danger"
+                                        onClick={() => {
+                                            setError(null);
+                                            setArchiveOpen(true);
+                                        }}
+                                        disabled={pending || dirty || detail.state === "archived"}
+                                    >
+                                        {t("archiveButton")}
+                                    </Button>
+                                </div>
+                            ) : null}
+                            {canDeleteDraft && detail.state === "draft" ? (
+                                <div className="gh-danger-row">
+                                    <div className="gh-danger-copy">
+                                        <Text
+                                            size="small"
+                                            weight="semibold"
+                                        >
+                                            {t("deleteDraftRowTitle")}
+                                        </Text>
+                                        <Text
+                                            size="small"
+                                            style={{ color: "var(--fgColor-muted)" }}
+                                        >
+                                            {t("deleteDraftRowDesc")}
+                                        </Text>
+                                    </div>
+                                    <Button
+                                        size="small"
+                                        variant="danger"
+                                        onClick={() => {
+                                            setError(null);
+                                            setDeleteOpen(true);
+                                        }}
+                                        disabled={pending}
+                                    >
+                                        {t("deleteDraftButton")}
+                                    </Button>
+                                </div>
+                            ) : null}
+                        </div>
+                    </section>
+                ) : null}
             </div>
 
             {pendingLocale ? (

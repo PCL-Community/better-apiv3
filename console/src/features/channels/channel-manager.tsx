@@ -1,14 +1,5 @@
-import { GearIcon, GitBranchIcon, PlusIcon } from "@primer/octicons-react";
-import {
-    Banner,
-    Button,
-    FormControl,
-    Label,
-    Link,
-    LinkButton,
-    Text,
-    TextInput,
-} from "@primer/react";
+import { GearIcon, GitBranchIcon } from "@primer/octicons-react";
+import { Banner, FormControl, Label, Link, LinkButton, Text, TextInput } from "@primer/react";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -32,6 +23,8 @@ export function ChannelManager({
     updates,
     access,
     canManage,
+    createOpen,
+    setCreateOpen,
 }: {
     organizationId: string;
     projectId: string;
@@ -39,6 +32,8 @@ export function ChannelManager({
     updates: Awaited<ReturnType<typeof currentUpdates>>;
     access: PublicationAccess;
     canManage: boolean;
+    createOpen: boolean;
+    setCreateOpen: (open: boolean) => void;
 }) {
     const publication = usePublication(access);
     const automation = useTranslations("Automation");
@@ -48,7 +43,6 @@ export function ChannelManager({
 
     const updateProject = useUpdateProject();
     const { showFlash } = useFlash();
-    const [createOpen, setCreateOpen] = useState(false);
     const [slug, setSlug] = useState("");
     const [name, setName] = useState("");
     const project = `/admin/organizations/${organizationId}/projects/${projectId}`;
@@ -101,20 +95,6 @@ export function ChannelManager({
                                 access={access}
                                 tools={publication}
                             />
-                        ) : null
-                    }
-                    action={
-                        canManage ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={() => {
-                                    setError(null);
-                                    setCreateOpen(true);
-                                }}
-                            >
-                                {t("newChannel")}
-                            </Button>
                         ) : null
                     }
                 />

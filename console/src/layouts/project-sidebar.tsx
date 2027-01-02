@@ -3,6 +3,7 @@ import {
     DatabaseIcon,
     GearIcon,
     HomeIcon,
+    LinkExternalIcon,
     MegaphoneIcon,
     PackageIcon,
     ServerIcon,
@@ -85,9 +86,14 @@ export function ProjectNavList({
                         <NavList.Item
                             as={ConsoleLink}
                             href={`/admin/organizations/${organizationId}/members`}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             onClick={onNavigate}
                         >
                             <span className="project-subnav-label">{t("memberAccess")}</span>
+                            <NavList.TrailingVisual>
+                                <LinkExternalIcon size={12} />
+                            </NavList.TrailingVisual>
                         </NavList.Item>
                     </NavList.SubNav>
                 </NavList.Item>

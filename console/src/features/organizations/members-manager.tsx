@@ -1,10 +1,10 @@
-import { KebabHorizontalIcon, PlusIcon, SearchIcon } from "@primer/octicons-react";
+import { CheckCircleIcon, PencilIcon, PeopleIcon, SkipIcon } from "@primer/octicons-react";
 import {
     ActionList,
     ActionMenu,
     Avatar,
     Banner,
-    Button,
+    IconButton,
     FormControl,
     Label,
     Select,
@@ -16,13 +16,14 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { DirectoryResults } from "./directory-results";
-import { useListSearch } from "@/components/use-list-search";
+import { FilterBar } from "@/components/filter-bar";
+import { parseMemberSearch, setMemberQualifier } from "./member-search";
+import styles from "./member-search.module.css";
 import { AdminDataTable } from "@/components/admin-data-table";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { useFlash } from "@/components/flash";
 import { FormDialog } from "@/components/form-dialog";
-import { ListToolbar } from "@/components/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
 import { localizeApiError } from "@/i18n/errors";
 import { formatDateTime } from "@/lib/format";
@@ -35,16 +36,20 @@ type MemberRow = MemberDto & { id: string };
 export function MembersManager({
     organizationId,
     canManage,
+    addOpen,
+    setAddOpen,
 }: {
     organizationId: string;
     canManage: boolean;
+    addOpen: boolean;
+    setAddOpen: (open: boolean) => void;
 }) {
     const t = useTranslations("Members");
+    const search = useTranslations("MemberSearch");
     const tRoles = useTranslations("Roles");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
     const { showFlash } = useFlash();
-    const [addOpen, setAddOpen] = useState(false);
     const [githubId, setGithubId] = useState("");
     const [addRole, setAddRole] = useState<OrgRole>("viewer");
     const [roleTarget, setRoleTarget] = useState<MemberDto | null>(null);
@@ -53,17 +58,16 @@ export function MembersManager({
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState("");
-    const [resetKey, setResetKey] = useState(0);
-    const input = useListSearch(query, setQuery, resetKey);
-    const [roleFilter, setRoleFilter] = useState<"all" | OrgRole>("all");
-    const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all");
+    const [applied, setApplied] = useState("");
+    const parsed = parseMemberSearch(query);
+    const filters = parseMemberSearch(applied).filters;
     const { changeAccess, members, result } = useAccess(organizationId, {
         list: "members",
-        q: query.trim() || undefined,
-        role: roleFilter === "all" ? undefined : roleFilter,
-        disabled: statusFilter === "all" ? undefined : statusFilter === "disabled",
+        q: filters.user || undefined,
+        role: filters.role === "all" ? undefined : filters.role,
+        disabled: filters.status === "all" ? undefined : filters.status === "disabled",
     });
-    const filtered = !!query.trim() || roleFilter !== "all" || statusFilter !== "all";
+    const filtered = !!filters.user || filters.role !== "all" || filters.status !== "all";
 
     const roleDescriptionKey = (role: OrgRole) => `${role}Description` as const;
 
@@ -260,203 +264,233 @@ export function MembersManager({
 
     function renderActions(member: MemberRow) {
         return (
-            <ActionMenu>
-                <ActionMenu.Anchor>
-                    <Button
-                        variant="invisible"
-                        aria-label={t("manageAriaLabel", { name: member.name })}
-                        leadingVisual={KebabHorizontalIcon}
-                    />
-                </ActionMenu.Anchor>
-                <ActionMenu.Overlay>
-                    <ActionList>
-                        <ActionList.Item
-                            onSelect={() => {
-                                setRoleValue(member.explicitRole ?? "viewer");
-                                setRoleTarget(member);
-                                setError(null);
-                            }}
-                        >
-                            {t("changeRole")}
-                        </ActionList.Item>
-                        <ActionList.Divider />
-                        <ActionList.Item
-                            variant="danger"
-                            onSelect={() => {
-                                setDisableTarget(member);
-                                setError(null);
-                            }}
-                        >
-                            {member.disabledAt ? t("restoreMember") : t("disableMember")}
-                        </ActionList.Item>
-                    </ActionList>
-                </ActionMenu.Overlay>
-            </ActionMenu>
+            <div className={styles.memberActions}>
+                <IconButton
+                    icon={PencilIcon}
+                    variant="invisible"
+                    size="small"
+                    aria-label={t("changeRole")}
+                    disabled={!canManage || pending}
+                    onClick={() => {
+                        setRoleValue(member.explicitRole ?? "viewer");
+                        setRoleTarget(member);
+                        setError(null);
+                    }}
+                />
+                <IconButton
+                    icon={member.disabledAt ? CheckCircleIcon : SkipIcon}
+                    variant="invisible"
+                    size="small"
+                    aria-label={member.disabledAt ? t("restoreMember") : t("disableMember")}
+                    disabled={!canManage || pending}
+                    className={member.disabledAt ? undefined : styles.disableAction}
+                    onClick={() => {
+                        setDisableTarget(member);
+                        setError(null);
+                    }}
+                />
+            </div>
         );
     }
 
-    if (canManage) {
-        columns.push({
-            id: "actions",
-            header: "",
-            renderCell: renderActions,
-        });
-    }
+    columns.push({
+        id: "actions",
+        header: "",
+        renderCell: renderActions,
+    });
 
     return (
         <>
-            <ListToolbar
-                filters={
-                    <>
-                        <TextInput
-                            className="filter-bar-search"
-                            aria-label={t("searchAriaLabel")}
-                            leadingVisual={SearchIcon}
-                            placeholder={t("searchPlaceholder")}
-                            {...input}
-                        />
-                        <Select
-                            aria-label={t("filterRoleAriaLabel")}
-                            value={roleFilter}
-                            onChange={(event) =>
-                                setRoleFilter(event.target.value as "all" | OrgRole)
-                            }
-                        >
-                            <Select.Option value="all">{t("allRoles")}</Select.Option>
-                            {orgRoleValues.map((role) => (
-                                <Select.Option
-                                    key={role}
-                                    value={role}
-                                >
-                                    {tRoles(role)}
-                                </Select.Option>
-                            ))}
-                        </Select>
-                        <Select
-                            aria-label={t("filterStatusAriaLabel")}
-                            value={statusFilter}
-                            onChange={(event) =>
-                                setStatusFilter(event.target.value as "all" | "active" | "disabled")
-                            }
-                        >
-                            <Select.Option value="all">{t("allStatuses")}</Select.Option>
-                            <Select.Option value="active">{t("statusActive")}</Select.Option>
-                            <Select.Option value="disabled">{t("statusDisabled")}</Select.Option>
-                        </Select>
-                        <Button
-                            variant="invisible"
-                            onClick={() => {
-                                setResetKey((n) => n + 1);
-                                setQuery("");
-                                setRoleFilter("all");
-                                setStatusFilter("all");
-                            }}
-                        >
-                            {t("clearFilters")}
-                        </Button>
-                    </>
-                }
-                action={
-                    canManage ? (
-                        <Button
-                            variant="primary"
-                            leadingVisual={PlusIcon}
-                            disabled={!result.data || result.isPlaceholderData}
-                            onClick={() => {
-                                setError(null);
-                                setAddOpen(true);
-                            }}
-                        >
-                            {t("addMember")}
-                        </Button>
-                    ) : null
-                }
+            <FilterBar
+                fields={[
+                    { key: "user", label: search("userField") },
+                    {
+                        key: "role",
+                        label: search("roleField"),
+                        options: orgRoleValues.map((value) => ({ value, label: tRoles(value) })),
+                    },
+                    {
+                        key: "status",
+                        label: search("statusField"),
+                        options: (["active", "disabled"] as const).map((value) => ({
+                            value,
+                            label: search(value),
+                        })),
+                    },
+                ]}
+                label={search("label")}
+                placeholder={search("placeholder")}
+                validate={(value) => {
+                    const { issue } = parseMemberSearch(value);
+                    return issue ? search(`errors.${issue}`) : undefined;
+                }}
+                value={query}
+                onChange={setQuery}
+                onSearch={() => setApplied(query)}
             />
-            <DirectoryResults result={result}>
-                <div className="desktop-only">
-                    <AdminDataTable
-                        ariaLabel={t("listAriaLabel")}
-                        data={filteredRows}
-                        columns={columns}
-                        getRowId={(member) => member.userId}
-                        emptyTitle={filtered ? t("emptyFilteredTitle") : t("emptyTitle")}
-                        emptyDescription={filtered ? t("emptyFilteredDesc") : t("emptyDesc")}
-                    />
-                </div>
-                <div className="mobile-only">
-                    <div style={{ display: "grid", gap: 8 }}>
-                        {filteredRows.length === 0 ? (
-                            <EmptyState
-                                variant="plain"
-                                title={filtered ? t("emptyFilteredTitle") : t("emptyTitle")}
-                                description={filtered ? t("emptyFilteredDesc") : t("emptyDesc")}
-                            />
-                        ) : (
-                            <div className="mobile-card-list">
-                                {filteredRows.map((member) => (
-                                    <div
-                                        key={member.userId}
-                                        className="mobile-card-row"
-                                    >
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                alignItems: "center",
-                                                gap: 8,
-                                            }}
-                                        >
-                                            {member.image ? (
-                                                <Avatar
-                                                    src={member.image}
-                                                    alt=""
-                                                    size={28}
-                                                />
-                                            ) : (
-                                                <span
-                                                    style={{
-                                                        width: 28,
-                                                        height: 28,
-                                                        borderRadius: "50%",
-                                                        background: "var(--bgColor-neutral-muted)",
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        fontSize: 12,
-                                                        fontWeight: 600,
-                                                    }}
-                                                >
-                                                    {member.name.slice(0, 1).toUpperCase()}
-                                                </span>
-                                            )}
-                                            <div style={{ minWidth: 0 }}>
-                                                <Text weight="semibold">{member.name}</Text>
-                                                <br />
-                                                <Text
-                                                    size="small"
-                                                    style={{ color: "var(--fgColor-muted)" }}
-                                                >
-                                                    {member.email}
-                                                </Text>
-                                            </div>
-                                        </div>
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                            <RoleBadge role={member.effectiveRole} />
-                                            <Label
-                                                variant={member.disabledAt ? "danger" : "success"}
-                                            >
-                                                {member.disabledAt
-                                                    ? t("statusDisabled")
-                                                    : t("statusActive")}
-                                            </Label>
-                                        </div>
-                                        {canManage ? <div>{renderActions(member)}</div> : null}
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+            <div className={styles.results}>
+                <div className={styles.toolbar}>
+                    <div
+                        className={styles.statuses}
+                        role="group"
+                        aria-label={t("filterStatusAriaLabel")}
+                    >
+                        {(["all", "active", "disabled"] as const).map((status) => (
+                            <button
+                                key={status}
+                                type="button"
+                                aria-pressed={parsed.filters.status === status}
+                                onClick={() =>
+                                    setQuery(setMemberQualifier(query, "status", status))
+                                }
+                            >
+                                {status === "all" ? (
+                                    <PeopleIcon size={16} />
+                                ) : status === "active" ? (
+                                    <CheckCircleIcon size={16} />
+                                ) : (
+                                    <SkipIcon size={16} />
+                                )}
+                                {t(
+                                    status === "all"
+                                        ? "allStatuses"
+                                        : status === "active"
+                                          ? "statusActive"
+                                          : "statusDisabled",
+                                )}
+                            </button>
+                        ))}
                     </div>
+                    <ActionMenu>
+                        <ActionMenu.Button
+                            variant="invisible"
+                            size="medium"
+                            className={styles.roleButton}
+                            aria-label={t("filterRoleAriaLabel")}
+                        >
+                            <span className={styles.roleLabel}>
+                                {parsed.filters.role === "all"
+                                    ? t("allRoles")
+                                    : tRoles(parsed.filters.role)}
+                            </span>
+                        </ActionMenu.Button>
+                        <ActionMenu.Overlay align="end">
+                            <ActionList selectionVariant="single">
+                                <ActionList.Group>
+                                    <ActionList.GroupHeading>
+                                        {t("colEffectiveRole")}
+                                    </ActionList.GroupHeading>
+                                    {(["all", ...orgRoleValues] as const).map((role) => (
+                                        <ActionList.Item
+                                            key={role}
+                                            selected={parsed.filters.role === role}
+                                            onSelect={() =>
+                                                setQuery(setMemberQualifier(query, "role", role))
+                                            }
+                                        >
+                                            {role === "all" ? t("allRoles") : tRoles(role)}
+                                        </ActionList.Item>
+                                    ))}
+                                </ActionList.Group>
+                            </ActionList>
+                        </ActionMenu.Overlay>
+                    </ActionMenu>
                 </div>
-            </DirectoryResults>
+                <DirectoryResults result={result}>
+                    <div className="desktop-only">
+                        <AdminDataTable
+                            ariaLabel={t("listAriaLabel")}
+                            data={filteredRows}
+                            columns={columns}
+                            getRowId={(member) => member.userId}
+                            emptyTitle={filtered ? t("emptyFilteredTitle") : t("emptyTitle")}
+                            emptyDescription={filtered ? t("emptyFilteredDesc") : t("emptyDesc")}
+                        />
+                    </div>
+                    <div className="mobile-only">
+                        <div style={{ display: "grid", gap: 8 }}>
+                            {filteredRows.length === 0 ? (
+                                <EmptyState
+                                    variant="plain"
+                                    title={filtered ? t("emptyFilteredTitle") : t("emptyTitle")}
+                                    description={filtered ? t("emptyFilteredDesc") : t("emptyDesc")}
+                                />
+                            ) : (
+                                <div className="mobile-card-list">
+                                    {filteredRows.map((member) => (
+                                        <div
+                                            key={member.userId}
+                                            className="mobile-card-row"
+                                        >
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    gap: 8,
+                                                }}
+                                            >
+                                                {member.image ? (
+                                                    <Avatar
+                                                        src={member.image}
+                                                        alt=""
+                                                        size={28}
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        style={{
+                                                            width: 28,
+                                                            height: 28,
+                                                            borderRadius: "50%",
+                                                            background:
+                                                                "var(--bgColor-neutral-muted)",
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                            fontSize: 12,
+                                                            fontWeight: 600,
+                                                        }}
+                                                    >
+                                                        {member.name.slice(0, 1).toUpperCase()}
+                                                    </span>
+                                                )}
+                                                <div style={{ minWidth: 0 }}>
+                                                    <Text weight="semibold">{member.name}</Text>
+                                                    <br />
+                                                    <Text
+                                                        size="small"
+                                                        style={{ color: "var(--fgColor-muted)" }}
+                                                    >
+                                                        {member.email}
+                                                    </Text>
+                                                </div>
+                                            </div>
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    gap: 6,
+                                                    flexWrap: "wrap",
+                                                }}
+                                            >
+                                                <RoleBadge role={member.effectiveRole} />
+                                                <Label
+                                                    variant={
+                                                        member.disabledAt ? "danger" : "success"
+                                                    }
+                                                >
+                                                    {member.disabledAt
+                                                        ? t("statusDisabled")
+                                                        : t("statusActive")}
+                                                </Label>
+                                            </div>
+                                            {renderActions(member)}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </DirectoryResults>
+            </div>
             {addOpen ? (
                 <FormDialog
                     title={t("addMember")}

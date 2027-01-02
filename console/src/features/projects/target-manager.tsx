@@ -1,4 +1,3 @@
-import { RepoIcon } from "@primer/octicons-react";
 import { Link, LinkButton } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useTranslations } from "use-intl";
@@ -79,21 +78,6 @@ export function TargetManager({
     ];
     return (
         <div className="gh-section">
-            <div
-                className="gh-row-actions"
-                style={{ justifyContent: "space-between" }}
-            >
-                <span className="gh-muted">{t("sourceInfo")}</span>
-                {canManage && (
-                    <LinkButton
-                        as={ConsoleLink}
-                        leadingVisual={RepoIcon}
-                        href={`${base}/settings/repository`}
-                    >
-                        {t("manage")}
-                    </LinkButton>
-                )}
-            </div>
             <AdminDataTable
                 ariaLabel={t("listAriaLabel")}
                 columns={columns}

@@ -1,6 +1,6 @@
 import { BookIcon, ThreeBarsIcon } from "@primer/octicons-react";
 import { Dialog, IconButton, LinkButton } from "@primer/react";
-import { useMatchRoute, useParams } from "@tanstack/react-router";
+import { useMatchRoute, useMatches, useParams } from "@tanstack/react-router";
 import React, { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
@@ -14,6 +14,7 @@ import { ConfirmAction } from "@/features/security/confirm-action";
 
 import { OrgNav } from "./org-nav";
 import { OrgSwitcher } from "./org-switcher";
+import { ProjectSwitcher } from "./project-switcher";
 import { UserMenu } from "./user-menu";
 
 type OrganizationSummary = {
@@ -42,6 +43,12 @@ export function AdminShell({
     const currentOrganization = organizationId
         ? organizations.find((organization) => organization.id === organizationId)
         : undefined;
+    const projectName = useMatches({
+        select: (matches) => {
+            const match = matches.findLast((item) => "project" in item.context);
+            return match && "project" in match.context ? match.context.project.name : undefined;
+        },
+    });
     const hasOrganizationSidebar = Boolean(currentOrganization && !projectId);
 
     return (
@@ -72,6 +79,21 @@ export function AdminShell({
                         organizations={organizations}
                         currentOrganizationId={currentOrganization?.id}
                     />
+                    {projectId && currentOrganization ? (
+                        <>
+                            <span
+                                className="admin-topbar-separator"
+                                aria-hidden="true"
+                            >
+                                /
+                            </span>
+                            <ProjectSwitcher
+                                organizationId={currentOrganization.id}
+                                projectId={projectId}
+                                projectName={projectName}
+                            />
+                        </>
+                    ) : null}
                 </div>
                 <span className="admin-topbar-spacer" />
                 <div className="admin-topbar-actions">

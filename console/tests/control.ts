@@ -1,3 +1,4 @@
+import { formatFilterQuery } from "../src/components/filter-query";
 import { BASE_URL, APIV3_DATABASE_URL } from "./fixture.ts";
 import type { Browser, Page, Request } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
@@ -127,7 +128,7 @@ test("Locale and color mode survive navigation after a login error", async (t) =
     await expect(page).toHaveURL(`${BASE_URL}/admin`);
 
     await page.getByRole("button", { name: /Switch theme/ }).click();
-    await page.getByRole("button", { name: /Switch theme/ }).click();
+    await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
     await page.getByRole("button", { name: "Switch interface language" }).click();
     await page.getByRole("menuitemradio", { name: /简体中文/ }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("组织");
@@ -319,7 +320,7 @@ test("Release filters query one page and preserve literal search text without re
     const page = await fixture(t);
     await login(page, `${project}/releases?state=published&q=123`);
     const search = page.locator(".project-main input").first();
-    await expect(search).toHaveValue("123");
+    await expect(search).toHaveValue("q:123 state:published");
 
     const reads: string[] = [];
     page.on("request", (request) => {
@@ -334,7 +335,9 @@ test("Release filters query one page and preserve literal search text without re
             const url = new URL(response.url());
             return url.pathname.endsWith("/plans") && url.searchParams.get("q") === text;
         });
-        await search.fill(text);
+        await search.fill(formatFilterQuery({ q: text, state: "published" }));
+        await search.press("Escape");
+        await search.press("Enter");
         await expect(page).toHaveURL((url) => url.searchParams.get("q") === text);
         await pageRead;
         await expect(search).toBeFocused();
@@ -344,7 +347,7 @@ test("Release filters query one page and preserve literal search text without re
     await page.locator(".project-sidebar").getByRole("link", { name: "Announcements" }).click();
     await expect(page.locator("h1")).toHaveText("Announcements");
     await page.goBack();
-    await expect(search).toHaveValue("build+207 测试");
+    await expect(search).toHaveValue('q:"build+207 测试" state:published');
     assert.equal(new URL(page.url()).searchParams.get("state"), "published");
 });
 
@@ -360,10 +363,11 @@ test("A failed filtered page can be retried without losing the release search or
         (route) => route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }),
         { times: 1 },
     );
-    await search.fill("nightly + release");
+    await search.fill('q:"nightly + release"');
+    await page.getByRole("button", { name: "Search versions or commits", exact: true }).click();
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();
-    await expect(search).toHaveValue("nightly + release");
+    await expect(search).toHaveValue('q:"nightly + release"');
     const retried = page.waitForResponse((res) => {
         const url = new URL(res.url());
         return (
@@ -375,7 +379,7 @@ test("A failed filtered page can be retried without losing the release search or
     await retry.click();
     await retried;
     await expect(retry).toHaveCount(0);
-    await expect(search).toHaveValue("nightly + release");
+    await expect(search).toHaveValue('q:"nightly + release"');
     assert.equal(await sidebar.evaluate((el) => el.isConnected), true);
 });
 
@@ -512,16 +516,20 @@ test("Project search and keyboard navigation work on both layouts", async (t) =>
         [null, "50", "50"],
     );
 
-    const search = page.getByRole("textbox", { name: "Search projects" });
+    const search = page.getByRole("combobox", { name: "Search projects" });
     await search.fill("missing");
+    await search.press("Enter");
     await expect(page.getByText("No matching projects")).toBeVisible();
 
     await search.fill("DESK");
+    await search.press("Enter");
     const link = page.getByRole("link", { name: "Desktop", exact: true });
     await expect(link).toBeVisible();
     await page.clock.fastForward(65_000);
     const reset = page.waitForResponse("**/control/organizations/*/projects");
     await search.clear();
+    await search.press("Escape");
+    await search.press("Enter");
     await reset;
     await expect(more).toBeVisible();
     await expect(search).toBeFocused();
@@ -632,14 +640,19 @@ test("Member and access rule searches cover later pages and only read their own 
     await more.click();
     await expect(last).toBeVisible();
     assert.deepEqual(lists, ["members", "members"]);
-    await page.getByLabel("Search members").fill("@MEMBER-55");
+    await page.getByRole("combobox", { name: "Search members" }).fill("@MEMBER-55");
+    await page.getByRole("button", { name: "Search members", exact: true }).click();
     await expect(page.getByText("member-01", { exact: true })).toHaveCount(0);
     await expect(last).toBeVisible();
-    await page.getByLabel("Filter by role").selectOption("editor");
+    await page.getByRole("button", { name: "Filter by role", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Editor", exact: true }).click();
+    await page.getByRole("button", { name: "Search members", exact: true }).click();
     await expect(
         page.getByText("No matching members", { exact: true }).filter({ visible: true }),
     ).toBeVisible();
-    await page.getByLabel("Filter by role").selectOption("viewer");
+    await page.getByRole("button", { name: "Filter by role", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Search members", exact: true }).click();
     await expect(last).toBeVisible();
 
     lists.length = 0;
@@ -647,10 +660,13 @@ test("Member and access rule searches cover later pages and only read their own 
     const target = page.getByText("lab/team-55", { exact: true });
     await expect(more).toBeVisible();
     await expect(target).toHaveCount(0);
-    await page.getByLabel("Search access rules").fill("LAB/team-55");
+    await page.getByRole("combobox", { name: "Search access rules" }).fill("LAB/team-55");
+    await page.getByRole("button", { name: "Search access rules", exact: true }).click();
     await expect(target).toBeVisible();
     await expect(more).toHaveCount(0);
     assert.deepEqual(lists, ["rules", "rules"]);
-    await page.getByLabel("Filter by rule type").selectOption("github_user");
+    await page.getByRole("button", { name: "Filter by rule type", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "GitHub user", exact: true }).click();
+    await page.getByRole("button", { name: "Search access rules", exact: true }).click();
     await expect(page.getByText("No matching access rules")).toBeVisible();
 });

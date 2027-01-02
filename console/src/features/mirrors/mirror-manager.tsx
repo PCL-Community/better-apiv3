@@ -1,4 +1,4 @@
-import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
+import { CopyIcon, PencilIcon, TrashIcon } from "@primer/octicons-react";
 import {
     Banner,
     Button,
@@ -11,7 +11,7 @@ import {
     TextInput,
 } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { AdminDataTable } from "@/components/admin-data-table";
@@ -21,7 +21,6 @@ import { actionSignal } from "@/app/session-events";
 import { useFlash } from "@/components/flash";
 import { FormDialog } from "@/components/form-dialog";
 import { LabeledToggle } from "@/components/labeled-toggle";
-import { ListToolbar } from "@/components/list-toolbar";
 import { localizeApiError } from "@/i18n/errors";
 import { copyText } from "@/lib/clipboard";
 
@@ -77,9 +76,13 @@ function toForm(mirror: StorageMirrorDto): FormState {
 export function MirrorManager({
     mirrors,
     canManage,
+    addOpen,
+    setAddOpen,
 }: {
     mirrors: StorageMirrorDto[];
     canManage: boolean;
+    addOpen: boolean;
+    setAddOpen: (open: boolean) => void;
 }) {
     const t = useTranslations("Mirrors");
     const tCommon = useTranslations("Common");
@@ -100,13 +103,15 @@ export function MirrorManager({
     const [probing, setProbing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    function openCreate() {
+    useEffect(() => {
+        if (!addOpen) {
+            return;
+        }
         setEditing(null);
         setProbe(null);
         setForm(EMPTY_FORM);
         setError(null);
-        setFormOpen(true);
-    }
+    }, [addOpen]);
 
     function openEdit(mirror: StorageMirrorDto) {
         setEditing(mirror);
@@ -149,6 +154,7 @@ export function MirrorManager({
             await save.mutateAsync({ form, editing });
 
             showFlash(t(editing ? "updatedFlash" : "createdFlash"), "success");
+            setAddOpen(false);
             setFormOpen(false);
             setForm(EMPTY_FORM);
             setEditing(null);
@@ -391,19 +397,6 @@ export function MirrorManager({
     return (
         <>
             <div style={{ display: "grid", gap: 16 }}>
-                <ListToolbar
-                    action={
-                        canManage ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={openCreate}
-                            >
-                                {t("addMirror")}
-                            </Button>
-                        ) : null
-                    }
-                />
                 <AdminDataTable
                     cardBreakpoint={1360}
                     ariaLabel={t("listAriaLabel")}
@@ -423,7 +416,7 @@ export function MirrorManager({
                 />
             )}
 
-            {formOpen ? (
+            {addOpen || formOpen ? (
                 <FormDialog
                     title={editing ? t("editTitle") : t("addMirror")}
                     subtitle={t("dialogSubtitle")}
@@ -440,6 +433,7 @@ export function MirrorManager({
                     width="xlarge"
                     onCancel={() => {
                         if (!pending) {
+                            setAddOpen(false);
                             setFormOpen(false);
                             setEditing(null);
                             setForm(EMPTY_FORM);

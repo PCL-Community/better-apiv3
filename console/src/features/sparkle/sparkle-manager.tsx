@@ -1,5 +1,5 @@
 import { CopyIcon, SyncIcon } from "@primer/octicons-react";
-import { Button, IconButton, Label, Link, Select } from "@primer/react";
+import { ActionList, ActionMenu, Button, IconButton, Label, Link } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { AdminDataTable } from "@/components/admin-data-table";
 import { useFlash } from "@/components/flash";
-import { ListToolbar } from "@/components/list-toolbar";
+import { FilterBar } from "@/components/filter-bar";
 import ConsoleLink from "@/components/router-link";
 import { useListFilters } from "@/components/use-list-filters";
 import type { SparkleConfigDto } from "@/features/distribution/queries";
@@ -268,27 +268,11 @@ export function SparkleManager({
             onClick={refresh}
         />
     );
-    const selectChannel = (
-        <Select
-            aria-label={t("channelLabel")}
-            className={styles.select}
-            value={channelId}
-            disabled={!channels.length}
-            onChange={(event) => {
-                changeFilters({ channel: event.target.value });
-            }}
-        >
-            {!overview && <Select.Option value="">{t("allChannels")}</Select.Option>}
-            {channels.map(({ id, name }) => (
-                <Select.Option
-                    key={id}
-                    value={id}
-                >
-                    {name}
-                </Select.Option>
-            ))}
-        </Select>
-    );
+    const channelField = {
+        key: "channel",
+        label: t("channelLabel"),
+        options: channels.map(({ id, name }) => ({ value: id, label: name })),
+    };
 
     return (
         <div className={styles.stack}>
@@ -320,7 +304,53 @@ export function SparkleManager({
                         </header>
                         {channel && (
                             <div className={styles.feedBar}>
-                                {selectChannel}
+                                <div className={styles.feedChannel}>
+                                    <span className={styles.feedChannelLabel}>
+                                        {t("channelLabel")}
+                                    </span>
+                                    <ActionMenu>
+                                        <ActionMenu.Button
+                                            size="small"
+                                            aria-label={t("channelLabel")}
+                                            className={styles.channelButton}
+                                        >
+                                            <span className={styles.channelName}>
+                                                {channel.name}
+                                            </span>
+                                            <span className={styles.channelSlug}>
+                                                {channel.slug}
+                                            </span>
+                                        </ActionMenu.Button>
+                                        <ActionMenu.Overlay align="start">
+                                            <ActionList
+                                                selectionVariant="single"
+                                                style={{ minWidth: 220 }}
+                                            >
+                                                <ActionList.Group>
+                                                    <ActionList.GroupHeading>
+                                                        {t("channelLabel")}
+                                                    </ActionList.GroupHeading>
+                                                    {channels.map((item) => (
+                                                        <ActionList.Item
+                                                            key={item.id}
+                                                            selected={item.id === channel.id}
+                                                            onSelect={() =>
+                                                                changeFilters({
+                                                                    channel: item.id,
+                                                                })
+                                                            }
+                                                        >
+                                                            {item.name}
+                                                            <ActionList.Description variant="inline">
+                                                                {item.slug}
+                                                            </ActionList.Description>
+                                                        </ActionList.Item>
+                                                    ))}
+                                                </ActionList.Group>
+                                            </ActionList>
+                                        </ActionMenu.Overlay>
+                                    </ActionMenu>
+                                </div>
                                 {needsTarget ? (
                                     <span className={styles.muted}>{t("needsTarget")}</span>
                                 ) : (
@@ -376,29 +406,22 @@ export function SparkleManager({
                 </div>
             ) : (
                 <>
-                    <ListToolbar
-                        filters={
-                            <>
-                                {selectChannel}
-                                <Select
-                                    aria-label={t("colState")}
-                                    value={state}
-                                    onChange={(event) => {
-                                        changeFilters({ state: event.target.value });
-                                    }}
-                                >
-                                    <Select.Option value="">{t("allStates")}</Select.Option>
-                                    {Object.entries(states).map(([id, label]) => (
-                                        <Select.Option
-                                            key={id}
-                                            value={id}
-                                        >
-                                            {t(label)}
-                                        </Select.Option>
-                                    ))}
-                                </Select>
-                            </>
-                        }
+                    <FilterBar
+                        resetKey={params.toString()}
+                        label={t("publicationsHeading")}
+                        fields={[
+                            channelField,
+                            {
+                                key: "state",
+                                label: t("colState"),
+                                options: Object.entries(states).map(([value, label]) => ({
+                                    value,
+                                    label: t(label),
+                                })),
+                            },
+                        ]}
+                        values={{ channel: channelId, state }}
+                        onSearch={changeFilters}
                         action={<div className={styles.actions}>{refreshButton}</div>}
                     />
                     <AdminDataTable

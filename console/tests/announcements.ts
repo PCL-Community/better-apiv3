@@ -98,7 +98,9 @@ test(
         await button(page, "添加操作按钮").click();
         await page.getByLabel("第 1 个按钮的文案").fill("More information");
         await page.getByLabel("第 1 个按钮的链接").fill("https://example.com/notice");
-        await page.getByLabel("安装包范围").fill("rpm");
+        await page.getByRole("button", { name: "安装包范围", exact: true }).click();
+        await page.getByRole("menuitemcheckbox", { name: "rpm", exact: true }).click();
+        await page.keyboard.press("Escape");
         await button(page, "保存").click();
         await expect(page.getByText("所有更改已保存")).toBeVisible();
         assert.deepEqual(await read(), []);
@@ -108,7 +110,8 @@ test(
         await expect(other.getByLabel("标题", { exact: true })).toHaveValue("Concurrent draft");
 
         await other.close();
-        await page.getByLabel("语言", { exact: true }).selectOption("zh-CN");
+        await page.getByRole("button", { name: "语言", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: /中文（中国）/ }).click();
         await button(page, "从默认语言复制").click();
         await expect(title).toHaveValue("Scheduled maintenance");
 
@@ -128,7 +131,12 @@ test(
         assert.equal(source.actions[0].url, "https://example.com/notice");
         assert.deepEqual(await read("deb"), []);
 
-        await page.getByRole("checkbox", { name: /标记当前译文已审阅/ }).check();
+        const reviewedToggle = page.getByRole("button", {
+            name: "标记当前译文已审阅",
+            exact: true,
+        });
+        await reviewedToggle.click();
+        await expect(reviewedToggle).toHaveAttribute("aria-pressed", "true");
         await button(page, "保存").click();
         await expect(page.getByText("所有更改已保存")).toBeVisible();
 

@@ -1,5 +1,8 @@
+import { PlusIcon } from "@primer/octicons-react";
+import { Button } from "@primer/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { ChannelManager } from "@/features/channels/channel-manager";
@@ -26,11 +29,26 @@ function Screen() {
     const t = useTranslations("Channels");
     const { data: channels } = useSuspenseQuery(projectChannels(params));
     const { data: settings } = useSuspenseQuery(releaseOptions(params));
+    const canManage = organization.role !== "viewer";
+    const [createOpen, setCreateOpen] = useState(false);
 
     return (
         <>
             <title>{`${t("metaTitle")} | better-apiv3`}</title>
-            <AdminPage title={t("title")}>
+            <AdminPage
+                title={t("title")}
+                actions={
+                    canManage ? (
+                        <Button
+                            variant="primary"
+                            leadingVisual={PlusIcon}
+                            onClick={() => setCreateOpen(true)}
+                        >
+                            {t("newChannel")}
+                        </Button>
+                    ) : null
+                }
+            >
                 <ChannelManager
                     organizationId={params.orgId}
                     projectId={params.projectId}
@@ -42,7 +60,9 @@ function Screen() {
                         organization.role,
                     )}
                     updates={currentUpdates(settings)}
-                    canManage={organization.role !== "viewer"}
+                    canManage={canManage}
+                    createOpen={createOpen}
+                    setCreateOpen={setCreateOpen}
                 />
             </AdminPage>
         </>
