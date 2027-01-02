@@ -181,7 +181,9 @@
         "buildTargets": "构建目标",
         "releaseChannels": "发布频道",
         "memberAccess": "组织成员与权限",
-        "themeMenuHeading": "主题"
+        "themeMenuHeading": "主题",
+        "switchProject": "切换项目",
+        "noAccessibleProjects": "没有可访问的项目"
     },
     "Roles": {
         "viewer": "查看者",

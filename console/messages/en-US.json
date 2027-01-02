@@ -181,7 +181,9 @@
         "buildTargets": "Build targets",
         "releaseChannels": "Release channels",
         "memberAccess": "Organization access",
-        "themeMenuHeading": "Theme"
+        "themeMenuHeading": "Theme",
+        "switchProject": "Switch project",
+        "noAccessibleProjects": "No accessible projects"
     },
     "Roles": {
         "viewer": "Viewer",
