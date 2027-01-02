@@ -1,3 +1,4 @@
+import { FilterBar } from "@/components/filter-bar";
 import { CodeIcon, GearIcon, SyncIcon } from "@primer/octicons-react";
 import { Banner, Button, Dialog, IconButton, Label } from "@primer/react";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +18,7 @@ import { repositoryPointers, type ChannelRepoPointerDto } from "./queries";
 import styles from "./repositories.module.css";
 import { RepositoryPackages } from "./repository-packages";
 import {
-    ChannelFilter,
+    ChannelSelect,
     useRepositoryNavigation,
     useRepositoryResult,
     type RepoFormat,
@@ -278,10 +279,12 @@ function ActiveSnapshots({
                     {t("pointersHeading")}
                 </h2>
                 <div className={styles.row}>
-                    <ChannelFilter
-                        channels={channels}
-                        selected={channel.id}
-                        onSelect={(id) => nav.update({ channel: id })}
+                    <FilterBar
+                resetKey={nav.params.toString()}
+                        label={t("channelLabel")}
+                        fields={[{ key: "channel", label: t("channelLabel"), required: true, options: channels.map(({ id, name }) => ({ value: id, label: name })) }]}
+                        values={{ channel: channel.id }}
+                        onSearch={nav.update}
                     />
                     <IconButton
                         variant="invisible"
@@ -424,7 +427,7 @@ function ClientConfig({
             onClose={close}
         >
             <div className={styles.stack}>
-                <ChannelFilter
+                <ChannelSelect
                     channels={channels}
                     selected={channel.id}
                     onSelect={setChannelId}

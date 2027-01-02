@@ -1,7 +1,6 @@
-import { KeyIcon, PlusIcon, TrashIcon } from "@primer/octicons-react";
+import { KeyIcon, TrashIcon } from "@primer/octicons-react";
 import {
     Banner,
-    Button,
     FormControl,
     IconButton,
     Label,
@@ -34,6 +33,8 @@ export function LobbyManager({
     health,
     canManage,
     canManageCredentials,
+    addOpen,
+    setAddOpen,
 }: {
     organizationId: string;
     projectId: string;
@@ -41,6 +42,8 @@ export function LobbyManager({
     health: PublicLobbyStatusDto;
     canManage: boolean;
     canManageCredentials: boolean;
+    addOpen: boolean;
+    setAddOpen: (open: boolean) => void;
 }) {
     const bySlug = new Map(health.services.map((s) => [s.slug, s]));
     const t = useTranslations("Lobby");
@@ -49,7 +52,6 @@ export function LobbyManager({
     const navigate = useNavigate();
     const { mutateAsync: changeLobby } = useChangeLobby();
     const { showFlash } = useFlash();
-    const [createOpen, setCreateOpen] = useState(false);
     const [slug, setSlug] = useState("");
     const [name, setName] = useState("");
     const [critical, setCritical] = useState(true);
@@ -78,7 +80,7 @@ export function LobbyManager({
             });
 
             showFlash(t("serviceCreatedFlash"), "success");
-            setCreateOpen(false);
+            setAddOpen(false);
             setSlug("");
             setName("");
         } catch (submitError) {
@@ -192,7 +194,7 @@ export function LobbyManager({
             id: "actions",
             header: "",
             renderCell: (service) => (
-                <span style={{ display: "inline-flex", gap: 4 }}>
+                <span className="admin-table-row-actions">
                     <IconButton
                         aria-label={t("manageCredentialsAriaLabel")}
                         title={t("manageCredentialsAriaLabel")}
@@ -210,6 +212,7 @@ export function LobbyManager({
                         title={t("deleteServiceAriaLabel")}
                         icon={TrashIcon}
                         variant="invisible"
+                        className="admin-table-danger-action"
                         onClick={() => {
                             setError(null);
                             setDeleteTarget(service);
@@ -236,20 +239,6 @@ export function LobbyManager({
                             </>
                         ) : null
                     }
-                    action={
-                        canManage ? (
-                            <Button
-                                variant="primary"
-                                leadingVisual={PlusIcon}
-                                onClick={() => {
-                                    setError(null);
-                                    setCreateOpen(true);
-                                }}
-                            >
-                                {t("addService")}
-                            </Button>
-                        ) : null
-                    }
                 />
                 <AdminDataTable
                     ariaLabel={t("listAriaLabel")}
@@ -260,7 +249,7 @@ export function LobbyManager({
                 />
             </div>
 
-            {createOpen ? (
+            {addOpen ? (
                 <FormDialog
                     title={t("createDialogTitle")}
                     subtitle={t("createDialogSubtitle")}
@@ -275,7 +264,7 @@ export function LobbyManager({
                     }
                     onCancel={() => {
                         if (!pending) {
-                            setCreateOpen(false);
+                            setAddOpen(false);
                             setSlug("");
                             setName("");
                             setCritical(true);

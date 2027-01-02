@@ -26,6 +26,7 @@ export function LabeledToggle({
                 {label}
             </span>
             <ToggleSwitch
+                className="gh-toggle"
                 aria-labelledby={id}
                 checked={checked}
                 disabled={disabled || pending}

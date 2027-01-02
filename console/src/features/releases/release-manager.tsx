@@ -1,5 +1,5 @@
-import { PlusIcon, SearchIcon } from "@primer/octicons-react";
-import { Label, Link, LinkButton, Select, TextInput } from "@primer/react";
+import { PlusIcon } from "@primer/octicons-react";
+import { Label, Link, LinkButton } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,10 +8,9 @@ import { useLocale, useTranslations } from "use-intl";
 import { AdminDataTable } from "@/components/admin-data-table";
 import { CursorPagination } from "@/components/cursor-pagination";
 import { ListResults } from "@/components/list-results";
-import { ListToolbar } from "@/components/list-toolbar";
+import { FilterBar } from "@/components/filter-bar";
 import ConsoleLink from "@/components/router-link";
 import { useListFilters } from "@/components/use-list-filters";
-import { useListSearch } from "@/components/use-list-search";
 import type { ProjectScope } from "@/features/projects/queries";
 import { formatDateTime } from "@/lib/format";
 
@@ -67,7 +66,6 @@ export function ReleaseManager({
         failed: a("failed"),
         processing: r("stateProcessing"),
     };
-    const search = useListSearch(selected.q, (q) => change({ q }));
     const columns: Column<Row>[] = [
         {
             id: "version",
@@ -123,49 +121,17 @@ export function ReleaseManager({
     ];
     return (
         <div className={`gh-page-sections ${styles.list}`}>
-            <ListToolbar
-                filters={
-                    <>
-                        <TextInput
-                            leadingVisual={SearchIcon}
-                            aria-label={t("search")}
-                            placeholder={t("search")}
-                            {...search}
-                            maxLength={searchLimit}
-                        />
-                        <Select
-                            aria-label={t("channel")}
-                            value={selected.channel}
-                            onChange={(e) => change({ channel: e.target.value })}
-                        >
-                            <Select.Option value="">{t("all")}</Select.Option>
-                            {channels?.map(({ id, name: label }) => (
-                                <Select.Option
-                                    key={id}
-                                    value={id}
-                                >
-                                    {label}
-                                </Select.Option>
-                            ))}
-                        </Select>
-                        <Select
-                            aria-label={t("state")}
-                            value={selected.state}
-                            onChange={(e) =>
-                                change({ state: releaseFilters({ state: e.target.value }).state })
-                            }
-                        >
-                            {states.map((s) => (
-                                <Select.Option
-                                    key={s}
-                                    value={s}
-                                >
-                                    {status[s]}
-                                </Select.Option>
-                            ))}
-                        </Select>
-                    </>
-                }
+            <FilterBar
+                resetKey={params.toString()}
+                label={t("search")}
+                fields={[
+                    { key: "q", label: t("search"), maxLength: searchLimit },
+                    { key: "channel", label: t("channel"), options: channels?.map(({ id, name }) => ({ value: id, label: name })) ?? [] },
+                    { key: "state", label: t("state"), options: states.filter((value) => value !== "all").map((value) => ({ value, label: status[value] })) },
+                ]}
+                textKey="q"
+                values={{ q: selected.q, channel: selected.channel, state: selected.state === "all" ? "" : selected.state }}
+                onSearch={({ q, channel, state }) => change({ q, channel, state: releaseFilters({ state }).state })}
                 action={
                     canManage && (
                         <LinkButton

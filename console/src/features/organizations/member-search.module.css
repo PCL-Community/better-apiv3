@@ -1,0 +1,194 @@
+.auditDetails {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0 0 24px;
+    font-size: 14px;
+}
+
+.auditDetails dt {
+    color: var(--fgColor-muted);
+}
+
+.auditDetails dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.auditJson {
+    max-height: 50vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium);
+    background: var(--bgColor-muted);
+    font-size: 12px;
+}
+
+.ruleFilters {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ruleFilters > :first-child {
+    flex: 1 1 280px;
+}
+
+.ruleFilters > button {
+    flex: none;
+}
+
+.memberActions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-inline-start: auto;
+}
+
+.memberActions .disableAction:not(:disabled) {
+    color: var(--fgColor-danger);
+}
+
+.results {
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium);
+    min-width: 0;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    min-height: 48px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium) var(--borderRadius-medium) 0 0;
+    background: var(--bgColor-muted);
+}
+
+.statuses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.statuses button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--borderRadius-medium);
+    padding: 4px 8px;
+    min-height: 32px;
+    color: var(--fgColor-muted);
+    background: transparent;
+    font: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.statuses button:hover,
+.statuses button[aria-pressed="true"] {
+    color: var(--fgColor-default);
+}
+
+.statuses button:hover {
+    background: var(--control-transparent-bgColor-hover, var(--bgColor-neutral-muted));
+}
+
+.statuses button:active {
+    background: var(--control-transparent-bgColor-active, var(--bgColor-neutral-muted));
+}
+
+.statuses button[aria-pressed="true"] {
+    font-weight: 600;
+}
+
+.statuses button:focus-visible {
+    outline: 2px solid var(--focus-outlineColor);
+    outline-offset: 2px;
+}
+
+.toolbar .roleButton,
+.ruleFilters .roleButton {
+    min-height: 32px;
+    padding-inline: 12px;
+    color: var(--fgColor-muted);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.toolbar .roleButton:hover,
+.ruleFilters .roleButton:hover {
+    color: var(--fgColor-muted);
+    background: var(--control-transparent-bgColor-hover, var(--bgColor-neutral-muted));
+}
+
+.roleLabel {
+    color: var(--fgColor-muted);
+}
+
+.roleButton[aria-expanded="true"] .roleLabel {
+    color: var(--fgColor-default);
+}
+
+.results :global(.admin-table-desktop) {
+    overflow-x: auto;
+}
+
+.results :global(.admin-table-desktop) table {
+    --table-border-radius: 0;
+}
+
+.results :global(.admin-table-desktop) tr > :first-child {
+    border-inline-start: 0;
+}
+
+.results :global(.admin-table-desktop) tr > :last-child {
+    border-inline-end: 0;
+}
+
+.results :global(.admin-table-desktop) thead th {
+    border-block-start: 0;
+}
+
+.results :global(.admin-table-desktop) tbody:last-child tr:last-child > * {
+    border-block-end: 0;
+}
+
+.results :global(.empty-state) {
+    border: 0;
+    border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
+}
+
+.results :global(.gh-list-results) {
+    gap: 12px;
+}
+
+.results :global(.gh-list-results) > :last-child:not(:global(.desktop-only), :global(.mobile-only)) {
+    margin: 0 12px 12px;
+}
+
+.results :global(.mobile-only) {
+    padding: 12px;
+}
+
+@media (max-width: 544px) {
+    .toolbar {
+        padding-inline: 12px;
+        gap: 4px;
+    }
+
+    .statuses {
+        gap: 4px;
+    }
+}
+

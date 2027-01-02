@@ -24,7 +24,7 @@ import { AdminDataTable } from "@/components/admin-data-table";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useFlash } from "@/components/flash";
 import { FormDialog } from "@/components/form-dialog";
-import { ListToolbar } from "@/components/list-toolbar";
+import { FilterBar } from "@/components/filter-bar";
 import { useListFilters } from "@/components/use-list-filters";
 import {
     signingKeyUsageValues,
@@ -334,34 +334,12 @@ export function SigningKeysManager({
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
-            <ListToolbar
-                filters={
-                    <FormControl>
-                        <FormControl.Label visuallyHidden>
-                            {t("usageFilterAriaLabel")}
-                        </FormControl.Label>
-                        <Select
-                            aria-label={t("usageFilterAriaLabel")}
-                            value={usageFilter}
-                            onChange={(event) => {
-                                const value = event.target.value;
-                                setUsageFilter(
-                                    value === "all" ? "all" : (value as SigningKeyUsage),
-                                );
-                            }}
-                        >
-                            <Select.Option value="all">{t("allUsages")}</Select.Option>
-                            {signingKeyUsageValues.map((value) => (
-                                <Select.Option
-                                    key={value}
-                                    value={value}
-                                >
-                                    {t(USAGE_LABEL_KEYS[value])}
-                                </Select.Option>
-                            ))}
-                        </Select>
-                    </FormControl>
-                }
+            <FilterBar
+                resetKey={params.toString()}
+                label={t("usageFilterAriaLabel")}
+                fields={[{ key: "usage", label: t("usageFilterAriaLabel"), options: signingKeyUsageValues.map((value) => ({ value, label: t(USAGE_LABEL_KEYS[value]) })) }]}
+                values={{ usage: usageFilter === "all" ? "" : usageFilter }}
+                onSearch={({ usage }) => setUsageFilter(signingKeyUsageValues.find((value) => value === usage) ?? "all")}
                 action={
                     canManage ? (
                         <Button

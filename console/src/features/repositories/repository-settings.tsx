@@ -109,7 +109,7 @@ export function RepositorySettings({
         || numericFields.some(invalidNumber);
     return (
         <form
-            className="gh-form-page"
+            className={`gh-form-page ${styles.settingsPage}`}
             onSubmit={(event) => {
                 event.preventDefault();
                 if (!blocked) {
@@ -229,8 +229,6 @@ export function RepositorySettings({
                                         </FormControl.Caption>
                                     </FormControl>
                                 ))}
-                            </div>
-                            <div className="gh-form-row">
                                 <FormControl
                                     disabled={disabled}
                                     required

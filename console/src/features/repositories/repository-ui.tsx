@@ -123,7 +123,7 @@ export function RefreshButton({ loading, refresh }: { loading: boolean; refresh:
     );
 }
 
-export function ChannelFilter({
+export function ChannelSelect({
     channels,
     selected,
     onSelect,

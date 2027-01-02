@@ -1,5 +1,6 @@
-import { PlusIcon, SearchIcon, TrashIcon } from "@primer/octicons-react";
+import { PlusIcon, TrashIcon } from "@primer/octicons-react";
 import {
+    ActionMenu,
     Banner,
     Button,
     FormControl,
@@ -14,12 +15,13 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { DirectoryResults } from "./directory-results";
-import { useListSearch } from "@/components/use-list-search";
+import { FilterBar } from "@/components/filter-bar";
+import { parseRuleSearch, ruleKinds } from "./rule-search";
+import styles from "./member-search.module.css";
 import { AdminDataTable } from "@/components/admin-data-table";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useFlash } from "@/components/flash";
 import { FormDialog } from "@/components/form-dialog";
-import { ListToolbar } from "@/components/list-toolbar";
 import { RoleBadge } from "@/components/role-badge";
 import { localizeApiError } from "@/i18n/errors";
 import { formatDateTime } from "@/lib/format";
@@ -53,6 +55,7 @@ export function AccessRulesManager({
     canManage: boolean;
 }) {
     const t = useTranslations("AccessRules");
+    const search = useTranslations("RuleSearch");
     const tRoles = useTranslations("Roles");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
@@ -68,15 +71,15 @@ export function AccessRulesManager({
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState("");
-    const [resetKey, setResetKey] = useState(0);
-    const input = useListSearch(query, setQuery, resetKey);
-    const [kindFilter, setKindFilter] = useState<"all" | AccessRuleDto["kind"]>("all");
+    const [applied, setApplied] = useState("");
+    const parsed = parseRuleSearch(query);
+    const filters = parseRuleSearch(applied).filters;
     const { changeAccess, rules, result } = useAccess(organizationId, {
         list: "rules",
-        q: query.trim() || undefined,
-        kind: kindFilter === "all" ? undefined : kindFilter,
+        q: filters.target || undefined,
+        kind: filters.kind === "all" ? undefined : filters.kind,
     });
-    const filtered = !!query.trim() || kindFilter !== "all";
+    const filtered = !!filters.target || filters.kind !== "all";
 
     const roleDescriptionKey = (value: OrgRole) => `${value}Description` as const;
 
@@ -180,72 +183,73 @@ export function AccessRulesManager({
             id: "actions",
             header: "",
             renderCell: (rule) => (
-                <IconButton
-                    aria-label={t("deleteAriaLabel")}
-                    title={t("deleteAriaLabel")}
-                    icon={TrashIcon}
-                    variant="invisible"
-                    onClick={() => {
-                        setError(null);
-                        setDeleteTarget(rule);
-                    }}
-                />
+                <div className={styles.memberActions}>
+                    <IconButton
+                        className={styles.disableAction}
+                        aria-label={t("deleteAriaLabel")}
+                        title={t("deleteAriaLabel")}
+                        icon={TrashIcon}
+                        variant="invisible"
+                        onClick={() => {
+                            setError(null);
+                            setDeleteTarget(rule);
+                        }}
+                    />
+                </div>
             ),
         });
     }
 
     return (
         <>
-            <ListToolbar
-                filters={
-                    <>
-                        <TextInput
-                            className="filter-bar-search"
-                            aria-label={t("searchAriaLabel")}
-                            leadingVisual={SearchIcon}
-                            placeholder={t("searchPlaceholder")}
-                            {...input}
-                        />
-                        <Select
-                            aria-label={t("filterKindAriaLabel")}
-                            value={kindFilter}
-                            onChange={(event) =>
-                                setKindFilter(event.target.value as "all" | AccessRuleDto["kind"])
-                            }
-                        >
-                            <Select.Option value="all">{t("allKinds")}</Select.Option>
-                            <Select.Option value="github_user">{t("kindGithubUser")}</Select.Option>
-                            <Select.Option value="github_org">{t("kindGithubOrg")}</Select.Option>
-                            <Select.Option value="github_team">{t("kindGithubTeam")}</Select.Option>
-                        </Select>
-                        <Button
-                            variant="invisible"
-                            onClick={() => {
-                                setResetKey((n) => n + 1);
-                                setQuery("");
-                                setKindFilter("all");
-                            }}
-                        >
-                            {t("clearFilters")}
-                        </Button>
-                    </>
-                }
-                action={
-                    canManage ? (
-                        <Button
-                            variant="primary"
-                            leadingVisual={PlusIcon}
-                            disabled={!result.data || result.isPlaceholderData}
-                            onClick={() => {
-                                setError(null);
-                                setCreateOpen(true);
-                            }}
-                        >
-                            {t("newRule")}
-                        </Button>
-                    ) : null
-                }
-            />
+            <div className={styles.ruleFilters}>
+                <FilterBar
+                    fields={[
+                        { key: "target", label: search("targetField") },
+                        {
+                            key: "kind",
+                            label: search("kindField"),
+                            options: ruleKinds.map((value) => ({ value, label: search(value) })),
+                        },
+                    ]}
+                    label={search("label")}
+                    placeholder={search("placeholder")}
+                    validate={(value) => {
+                        const { issue } = parseRuleSearch(value);
+                        return issue ? search(`errors.${issue}`) : undefined;
+                    }}
+                    value={query}
+                    onChange={setQuery}
+                    onSearch={() => setApplied(query)}
+                />
+                <ActionMenu>
+                    <ActionMenu.Button
+                        variant="invisible"
+                        size="medium"
+                        className={styles.roleButton}
+                        aria-label={t("filterKindAriaLabel")}
+                    >
+                        <span className={styles.roleLabel}>
+                            {parsed.filters.kind === "all"
+                                ? t("allKinds")
+                                : t(kindLabelKeys[parsed.filters.kind])}
+                        </span>
+                    </ActionMenu.Button>
+                </ActionMenu>
+                {canManage && (
+                    <Button
+                        variant="primary"
+                        leadingVisual={PlusIcon}
+                        disabled={!result.data || result.isPlaceholderData}
+                        onClick={() => {
+                            setError(null);
+                            setCreateOpen(true);
+                        }}
+                    >
+                        {t("newRule")}
+                    </Button>
+                )}
+            </div>
             <DirectoryResults result={result}>
                 <AdminDataTable
                     ariaLabel={t("listAriaLabel")}

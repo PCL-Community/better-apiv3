@@ -1,5 +1,4 @@
-import { SearchIcon } from "@primer/octicons-react";
-import { Label, Link, SegmentedControl, Text, TextInput } from "@primer/react";
+import { Label, Link, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
@@ -8,10 +7,9 @@ import type { ResultOf } from "@/api/contract";
 import { AdminDataTable } from "@/components/admin-data-table";
 import { CursorPagination } from "@/components/cursor-pagination";
 import { ListResults } from "@/components/list-results";
-import { ListToolbar } from "@/components/list-toolbar";
+import { FilterBar } from "@/components/filter-bar";
 import ConsoleLink from "@/components/router-link";
 import { useListFilters } from "@/components/use-list-filters";
-import { useListSearch } from "@/components/use-list-search";
 import { formatDateTime } from "@/lib/format";
 
 import { CreateAnnouncementButton } from "./create-announcement-button";
@@ -37,14 +35,6 @@ export function AnnouncementManager({
     const state =
         (["draft", "published", "archived"] as const).find((value) => params.get("state") === value)
         ?? "all";
-    const setState = (value: typeof state) =>
-        changeFilters({
-            state: value === "all" ? "" : value,
-        });
-
-    const search = useListSearch(params.get("search") ?? "", (value) =>
-        changeFilters({ search: value }),
-    );
     const path = `/admin/organizations/${organizationId}/projects/${projectId}/announcements`;
 
     const stateLabels: Record<string, string> = {
@@ -122,47 +112,16 @@ export function AnnouncementManager({
 
     return (
         <div style={{ display: "grid", gap: 16 }}>
-            <ListToolbar
-                filters={
-                    <>
-                        <SegmentedControl aria-label={t("stateFilterAriaLabel")}>
-                            <SegmentedControl.Button
-                                selected={state === "all"}
-                                onClick={() => setState("all")}
-                            >
-                                {t("stateAll")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button
-                                selected={state === "draft"}
-                                onClick={() => setState("draft")}
-                            >
-                                {t("stateDraft")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button
-                                selected={state === "published"}
-                                onClick={() => setState("published")}
-                            >
-                                {t("statePublished")}
-                            </SegmentedControl.Button>
-                            <SegmentedControl.Button
-                                selected={state === "archived"}
-                                onClick={() => setState("archived")}
-                            >
-                                {t("stateArchived")}
-                            </SegmentedControl.Button>
-                        </SegmentedControl>
-                        <div style={{ flex: 1, minWidth: 220 }}>
-                            <TextInput
-                                block
-                                leadingVisual={SearchIcon}
-                                aria-label={t("searchPlaceholder")}
-                                placeholder={t("searchPlaceholder")}
-                                {...search}
-                                maxLength={256}
-                            />
-                        </div>
-                    </>
-                }
+            <FilterBar
+                resetKey={params.toString()}
+                label={t("searchPlaceholder")}
+                fields={[
+                    { key: "search", label: t("searchPlaceholder"), maxLength: 256 },
+                    { key: "state", label: t("colState"), options: Object.entries(stateLabels).map(([value, label]) => ({ value, label })) },
+                ]}
+                textKey="search"
+                values={{ search: params.get("search") ?? "", state: state === "all" ? "" : state }}
+                onSearch={changeFilters}
                 action={
                     canManage ? (
                         <CreateAnnouncementButton

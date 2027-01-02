@@ -1,4 +1,95 @@
 {
+    "FilterBar": {
+        "clear": "Clear filters",
+        "suggestions": "Filter suggestions",
+        "validationTitle": "Filter contains {count, plural, one {# issue} other {# issues}}:",
+        "errors": {
+            "quote": "Close quoted values before searching.",
+            "field": "Use one of the supported filter keys.",
+            "duplicate": "Each filter key can only appear once.",
+            "value": "Provide a valid value for each filter.",
+            "operator": "Place AND between search terms.",
+            "length": "A filter value exceeds the allowed length."
+        }
+    },
+    "MemberSearch": {
+        "validationTitle": "Filter contains {count, plural, one {# issue} other {# issues}}:",
+        "label": "Search members",
+        "placeholder": "Filter members, e.g. user:name role:owner",
+        "clear": "Clear filters",
+        "suggestions": "Filter suggestions",
+        "userField": "User",
+        "roleField": "Role",
+        "statusField": "Status",
+        "previousResults": "Showing the last valid search.",
+        "user": "Search name or email",
+        "role": "Filter by effective role",
+        "status": "Filter by member status",
+        "active": "Active",
+        "disabled": "Disabled",
+        "hint": "↑ ↓ to navigate · Enter / Tab to complete · Space means AND",
+        "errors": {
+            "quote": "Close the quotation marks, e.g. user:\"John Smith\".",
+            "field": "Unknown filter. Use user:, role: or status:.",
+            "role": "Role must be viewer, editor, maintainer or owner.",
+            "status": "Status must be active or disabled.",
+            "duplicate": "Use each filter only once.",
+            "value": "Enter a value after the colon.",
+            "operator": "Place AND between two conditions."
+        }
+    },
+    "RuleSearch": {
+        "validationTitle": "Filter contains {count, plural, one {# issue} other {# issues}}:",
+        "label": "Search access rules",
+        "placeholder": "Filter rules, e.g. target:my-org kind:github_team",
+        "clear": "Clear filters",
+        "suggestions": "Filter suggestions",
+        "targetField": "Target",
+        "kindField": "Type",
+        "github_user": "GitHub user",
+        "github_org": "GitHub organization",
+        "github_team": "GitHub team",
+        "previousResults": "Showing the last valid search.",
+        "errors": {
+            "quote": "Close the quotation marks, e.g. target:\"my-org/my-team\".",
+            "field": "Unknown filter. Use target: or kind:.",
+            "kind": "Type must be github_user, github_org or github_team.",
+            "duplicate": "Use each filter only once.",
+            "value": "Enter a value after the colon.",
+            "operator": "Place AND between two conditions."
+        }
+    },
+    "AuditSearch": {
+        "validationTitle": "Filter contains {count, plural, one {# issue} other {# issues}}:",
+        "label": "Search audit logs",
+        "placeholder": "Filter logs, e.g. action:project.created target:project",
+        "clear": "Clear filters",
+        "suggestions": "Filter suggestions",
+        "actionField": "Action (exact match)",
+        "targetField": "Target type",
+        "targetTypes": {
+            "access_rule": "Access rule",
+            "announcement": "Announcement",
+            "channel": "Channel",
+            "distribution": "Distribution",
+            "draft": "Draft",
+            "lobby": "Lobby",
+            "member": "Member",
+            "mirror": "Mirror",
+            "organization": "Organization",
+            "project": "Project",
+            "release": "Release",
+            "target": "Target"
+        },
+        "previousResults": "Showing the last valid search.",
+        "errors": {
+            "quote": "Close the quotation marks.",
+            "field": "Unknown filter. Use action: or target: (target type).",
+            "duplicate": "Use each filter only once.",
+            "value": "Enter a value after the colon.",
+            "operator": "Place AND between two conditions."
+        }
+    },
     "Meta": {
         "description": "Multi-organization release distribution and manifest management platform",
         "loginTitle": "Sign in",
@@ -89,7 +180,8 @@
         "repository": "Source repository",
         "buildTargets": "Build targets",
         "releaseChannels": "Release channels",
-        "memberAccess": "Organization access"
+        "memberAccess": "Organization access",
+        "themeMenuHeading": "Theme"
     },
     "Roles": {
         "viewer": "Viewer",
@@ -651,6 +743,7 @@
         "colActor": "Actor",
         "colTarget": "Target",
         "colMetadata": "Details",
+        "detailTitle": "Audit event details",
         "showMetadata": "Full details",
         "systemActor": "System",
         "queryFailedTitle": "Query failed",
@@ -1887,7 +1980,9 @@
         "copiedFromDefaultFlash": "Copied the default text. Review and save to apply it.",
         "copyFailed": "Failed to copy",
         "previewFailed": "Failed to load preview",
-        "listSeparator": ", "
+        "listSeparator": ", ",
+        "customPackagePlaceholder": "Add a custom format…",
+        "customPackageAdd": "Add custom format"
     },
     "Sparkle": {
         "title": "Sparkle",

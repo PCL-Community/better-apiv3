@@ -1,29 +1,32 @@
-import { SearchIcon } from "@primer/octicons-react";
-import { Banner, Button, Label, Stack, Text, TextInput } from "@primer/react";
+import { EyeIcon } from "@primer/octicons-react";
+import { Banner, Button, Dialog, IconButton, Label, Stack, Text } from "@primer/react";
 import type { Column } from "@primer/react/experimental";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import React, { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import type { ResultOf } from "@/api/contract";
-import { queryClient } from "@/app/query-client";
 import { AdminDataTable } from "@/components/admin-data-table";
-import { ListToolbar } from "@/components/list-toolbar";
 import { localizeApiError } from "@/i18n/errors";
 import { formatDateTime } from "@/lib/format";
 
 import { auditTrail } from "./audit";
+import { auditActions, auditTargetTypes, parseAuditSearch } from "./audit-search";
+import { FilterBar } from "@/components/filter-bar";
+import styles from "./member-search.module.css";
 
 type AuditLogItem = Omit<ResultOf<"auditLog">["items"][number], "id"> & { id: string };
 
 export function AuditLogViewer({ organizationId }: { organizationId: string }) {
     const t = useTranslations("Audit");
+    const search = useTranslations("AuditSearch");
     const tCommon = useTranslations("Common");
     const tApiErrors = useTranslations("ApiErrors");
     const locale = useLocale();
-    const [actionFilter, setActionFilter] = useState("");
-    const [targetTypeFilter, setTargetTypeFilter] = useState("");
+    const [query, setQuery] = useState("");
     const [applied, setApplied] = useState({ action: "", targetType: "" });
+    const [detail, setDetail] = useState<AuditLogItem | null>(null);
+    const returnFocus = useRef<HTMLButtonElement | null>(null);
 
     const logs = useInfiniteQuery({
         ...auditTrail(organizationId, applied),
@@ -36,32 +39,6 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
         ) ?? [];
     const loading = logs.isFetching;
     const error = logs.error ? localizeApiError(logs.error, tApiErrors, t("loadFailed")) : null;
-
-    function apply(action = actionFilter.trim(), targetType = targetTypeFilter.trim()) {
-        if (loading) {
-            return;
-        }
-        const filters = { action, targetType };
-        const { queryKey } = auditTrail(organizationId, filters);
-        if (action === applied.action && targetType === applied.targetType) {
-            queryClient.setQueryData(
-                queryKey,
-                (prev) =>
-                    prev && {
-                        pages: prev.pages.slice(0, 1),
-                        pageParams: prev.pageParams.slice(0, 1),
-                    },
-            );
-            void logs.refetch();
-        } else {
-            queryClient.removeQueries({ queryKey, type: "inactive" });
-            setApplied(filters);
-        }
-    }
-    const hasFilters = Boolean(
-        actionFilter.trim() || targetTypeFilter.trim() || applied.action || applied.targetType,
-    );
-
     const columns: Array<Column<AuditLogItem>> = [
         {
             id: "createdAt",
@@ -96,9 +73,9 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
             header: t("colTarget"),
             field: "target_type",
             renderCell: (row) => {
-                const targetText = [row.target_type, row.target_id].filter(Boolean).join(":");
-                return targetText ? (
-                    <code className="gh-code audit-value">{targetText}</code>
+                const target = [row.target_type, row.target_id].filter(Boolean).join(":");
+                return target ? (
+                    <code className="gh-code audit-value">{target}</code>
                 ) : (
                     <Text
                         size="small"
@@ -110,49 +87,24 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
             },
         },
         {
-            id: "metadata",
-            header: t("colMetadata"),
-            field: "details",
-            renderCell: (row) => {
-                const full = Object.keys(row.details).length > 0 ? JSON.stringify(row.details) : "";
-                if (!full) {
-                    return (
-                        <Text
-                            size="small"
-                            style={{ color: "var(--fgColor-muted)" }}
-                        >
-                            —
-                        </Text>
-                    );
-                }
-                return full.length > 96 ? (
-                    <details className="audit-metadata">
-                        <summary style={{ cursor: "pointer", color: "var(--fgColor-accent)" }}>
-                            {t("showMetadata")}
-                        </summary>
-                        <pre
-                            style={{
-                                whiteSpace: "pre-wrap",
-                                overflowWrap: "anywhere",
-                                marginBlock: 8,
-                            }}
-                        >
-                            {JSON.stringify(row.details, null, 2)}
-                        </pre>
-                    </details>
-                ) : (
-                    <code className="gh-code audit-value">{full}</code>
-                );
-            },
+            id: "details",
+            header: "",
+            renderCell: (row) => (
+                <div className={styles.memberActions}>
+                    <IconButton
+                        icon={EyeIcon}
+                        variant="invisible"
+                        size="small"
+                        aria-label={t("showMetadata")}
+                        onClick={(event) => {
+                            returnFocus.current = event.currentTarget;
+                            setDetail(row);
+                        }}
+                    />
+                </div>
+            ),
         },
     ];
-
-    function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            apply();
-        }
-    }
 
     return (
         <Stack
@@ -166,52 +118,17 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
                     variant="critical"
                 />
             )}
-            <ListToolbar
-                filters={
-                    <>
-                        <TextInput
-                            className="filter-bar-search"
-                            leadingVisual={SearchIcon}
-                            placeholder={t("actionFilterPlaceholder")}
-                            value={actionFilter}
-                            onChange={(event) => setActionFilter(event.target.value)}
-                            onKeyDown={handleKeyDown}
-                            aria-label={t("actionFilterAriaLabel")}
-                        />
-                        <TextInput
-                            placeholder={t("targetTypeFilterPlaceholder")}
-                            value={targetTypeFilter}
-                            onChange={(event) => setTargetTypeFilter(event.target.value)}
-                            onKeyDown={handleKeyDown}
-                            aria-label={t("targetTypeFilterAriaLabel")}
-                        />
-                        {hasFilters ? (
-                            <Button
-                                variant="invisible"
-                                disabled={loading}
-                                onClick={() => {
-                                    setActionFilter("");
-                                    setTargetTypeFilter("");
-                                    apply("", "");
-                                }}
-                            >
-                                {t("clearFilters")}
-                            </Button>
-                        ) : null}
-                    </>
-                }
-                action={
-                    <Button
-                        variant="default"
-                        disabled={loading}
-                        loading={loading}
-                        onClick={() => apply()}
-                    >
-                        {loading ? t("filtering") : t("filter")}
-                    </Button>
-                }
+            <FilterBar
+                fields={[
+                    { key: "action", label: search("actionField"), options: auditActions.map((value) => ({ value })), allowCustomValue: true },
+                    { key: "target", label: search("targetField"), options: auditTargetTypes.map((value) => ({ value, label: search(`targetTypes.${value}`) })), allowCustomValue: true },
+                ]}
+                label={search("label")} placeholder={search("placeholder")}
+                validate={(value) => { const { issue } = parseAuditSearch(value); return issue ? search(`errors.${issue}`) : undefined; }}
+                value={query}
+                onChange={setQuery}
+                onSearch={() => setApplied(parseAuditSearch(query).filters)}
             />
-
             <AdminDataTable
                 cardBreakpoint={1024}
                 ariaLabel={t("listAriaLabel")}
@@ -221,7 +138,6 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
                 emptyTitle={t("emptyTitle")}
                 emptyDescription={t("emptyDesc")}
             />
-
             {logs.hasNextPage && (
                 <div>
                     <Button
@@ -233,6 +149,39 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
                         {loading ? tCommon("loading") : t("loadMore")}
                     </Button>
                 </div>
+            )}
+            {detail && (
+                <Dialog
+                    title={t("detailTitle")}
+                    width="large"
+                    onClose={() => setDetail(null)}
+                    returnFocusRef={returnFocus}
+                    footerButtons={[{ content: tCommon("close"), onClick: () => setDetail(null) }]}
+                >
+                    <dl className={styles.auditDetails}>
+                        <dt>{t("colTime")}</dt>
+                        <dd>{formatDateTime(detail.created_at, locale)}</dd>
+                        <dt>{t("colAction")}</dt>
+                        <dd>{detail.action}</dd>
+                        <dt>{t("colActor")}</dt>
+                        <dd>{detail.actor_name ?? detail.actor_id ?? t("systemActor")}</dd>
+                        <dt>{t("colTarget")}</dt>
+                        <dd>
+                            {[detail.target_type, detail.target_id].filter(Boolean).join(":")
+                                || "—"}
+                        </dd>
+                    </dl>
+                    <Text
+                        as="h3"
+                        size="medium"
+                        weight="semibold"
+                    >
+                        {t("colMetadata")}
+                    </Text>
+                    <pre className={styles.auditJson}>
+                        {JSON.stringify(detail.details, null, 2)}
+                    </pre>
+                </Dialog>
             )}
         </Stack>
     );

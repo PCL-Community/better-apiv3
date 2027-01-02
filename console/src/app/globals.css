@@ -26,19 +26,6 @@ body {
     box-sizing: border-box;
 }
 
-.announcement-editor-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 24px;
-    align-items: start;
-}
-
-@media (max-width: 900px) {
-    .announcement-editor-grid {
-        grid-template-columns: 1fr;
-    }
-}
-
 .markdown-body {
     color: var(--fgColor-default);
     font-size: 14px;
@@ -280,15 +267,92 @@ body {
     width: 100%;
 }
 
+.gh-toggle [class*="ToggleSwitch-StatusText"] {
+    display: none;
+}
+
 .admin-flash {
+    align-items: flex-start;
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
     border-radius: var(--borderRadius-medium);
+    bottom: 16px;
     box-shadow: var(--shadow-floating-large, 0 8px 24px rgba(0, 0, 0, 0.16));
+    color: var(--fgColor-default);
+    display: flex;
+    gap: 10px;
     max-width: calc(100vw - 32px);
+    padding: 12px 10px 12px 14px;
     position: fixed;
     right: 16px;
-    top: calc(var(--admin-topbar-height) + 12px);
     width: 420px;
     z-index: 400;
+}
+
+@keyframes admin-flash-out {
+    from {
+        opacity: 1;
+        transform: translateX(0);
+    }
+
+    to {
+        opacity: 0;
+        transform: translateX(32px);
+    }
+}
+
+.admin-flash[data-closing="true"] {
+    animation: admin-flash-out 180ms ease-in forwards;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-flash[data-closing="true"] {
+        animation: none;
+        opacity: 0;
+        transform: translateX(32px);
+    }
+}
+
+.admin-flash-icon {
+    align-items: center;
+    color: var(--fgColor-accent);
+    display: flex;
+    flex: none;
+    height: 20px;
+}
+
+.admin-flash[data-variant="success"] .admin-flash-icon {
+    color: var(--fgColor-success);
+}
+
+.admin-flash[data-variant="warning"] .admin-flash-icon {
+    color: var(--fgColor-attention);
+}
+
+.admin-flash[data-variant="danger"] .admin-flash-icon {
+    color: var(--fgColor-danger);
+}
+
+.admin-flash-message {
+    flex: 1;
+    font-size: 14px;
+    line-height: 20px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.admin-flash button {
+    align-items: center;
+    color: var(--fgColor-muted);
+    display: inline-flex;
+    flex: none;
+    height: 20px;
+    justify-content: center;
+    min-height: 20px;
+    min-width: 20px;
+    padding: 0;
+    width: 20px;
 }
 
 .admin-mobile-menu {
@@ -339,7 +403,6 @@ body {
     align-items: start;
     display: grid;
     gap: 12px;
-    max-width: 1280px;
     min-width: 0;
     padding: 20px 24px 24px;
     width: 100%;
@@ -360,6 +423,15 @@ body {
 .admin-page-header {
     border-bottom: 1px solid var(--borderColor-muted);
     padding-bottom: 16px;
+}
+
+.admin-page-description-row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    width: 100%;
 }
 
 .project-overview-actions {
@@ -497,8 +569,7 @@ body {
 
 .admin-table-desktop .audit-value {
     display: inline-block;
-    white-space: normal;
-    max-width: 15rem;
+    white-space: nowrap;
 }
 
 .gh-meta-strip {
@@ -707,8 +778,24 @@ a.stat-card:hover {
 }
 
 /* Subtle GitHub DataTable polish */
+.admin-table-desktop [data-component="ScrollableRegion"] {
+    overflow-y: hidden;
+}
+
 .admin-table-desktop table tbody tr:hover {
     background: var(--bgColor-muted);
+}
+
+.admin-table-row-actions {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+}
+
+.admin-table-row-actions .admin-table-danger-action:not(:disabled) {
+    color: var(--fgColor-danger);
 }
 
 .admin-table-desktop .project-table-name,
@@ -954,6 +1041,12 @@ a.stat-card:hover {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
 }
 
+.gh-form-grid {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
 .gh-dialog-stack {
     display: grid;
     gap: 16px;
@@ -1054,7 +1147,7 @@ a.stat-card:hover {
 }
 
 .gh-dialog-option-row {
-    align-items: flex-start;
+    align-items: center;
     background: var(--bgColor-default);
     border-top: 1px solid var(--borderColor-muted);
     cursor: pointer;
@@ -1295,30 +1388,6 @@ a.stat-card:hover {
 }
 
 /* GitHub-style form pages & editors */
-.gh-editor-bar {
-    align-items: center;
-    background: color-mix(in srgb, var(--bgColor-muted) 92%, transparent);
-    backdrop-filter: blur(8px);
-    border: 1px solid var(--borderColor-default);
-    border-radius: var(--borderRadius-medium);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    justify-content: space-between;
-    padding: 10px 16px;
-    position: sticky;
-    top: calc(var(--admin-topbar-height) + 8px);
-    z-index: 20;
-}
-
-.gh-editor-bar-meta,
-.gh-editor-bar-actions {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
 .gh-md-composer {
     background: var(--bgColor-default);
     border: 1px solid var(--borderColor-default);
@@ -1758,6 +1827,13 @@ a.stat-card:hover {
     text-decoration: none;
 }
 
+.gh-page-tabs a:hover,
+.gh-page-tabs a:focus-visible,
+.gh-page-tabs a:active,
+.gh-page-tabs a[aria-current] {
+    text-decoration: none;
+}
+
 .gh-page-tabs a:hover {
     background: var(--bgColor-neutral-muted);
 }
@@ -1806,6 +1882,11 @@ a.stat-card:hover {
     max-width: 960px;
     gap: 24px;
 }
+
+[data-component="FormControl.Label"] [class*="RequiredText"] > span:last-child {
+    color: var(--fgColor-danger);
+}
+
 
 .gh-form-row {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 284px), 1fr));

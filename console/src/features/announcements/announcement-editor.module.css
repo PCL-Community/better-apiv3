@@ -1,0 +1,318 @@
+.page {
+    display: grid;
+    gap: 16px;
+}
+
+.editorBar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    min-height: 32px;
+}
+
+.barContext {
+    align-items: center;
+    display: flex;
+    flex: 1 1 420px;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    min-width: 0;
+}
+
+.barHeading,
+.barMeta,
+.barActions,
+.saved,
+.unsaved {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.barMeta {
+    color: var(--fgColor-muted);
+    font-size: 12px;
+}
+
+.barActions {
+    flex: none;
+}
+
+.unsaved {
+    color: var(--fgColor-attention);
+}
+
+.unsavedDot {
+    background: currentColor;
+    border-radius: 999px;
+    height: 6px;
+    width: 6px;
+}
+
+.barTitle {
+    font-size: 14px;
+    font-weight: 600;
+    max-width: min(56vw, 680px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.saved {
+    color: var(--fgColor-muted);
+    gap: 4px;
+}
+
+.saved svg {
+    color: var(--fgColor-success);
+}
+
+.workspace {
+    align-items: start;
+    display: grid;
+    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 330px;
+}
+
+.content {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.side {
+    align-content: start;
+    display: grid;
+    gap: 16px;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+}
+
+.settings {
+    align-items: start;
+    display: grid;
+    gap: 16px;
+    grid-column: 1;
+    grid-row: 2;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+    min-width: 0;
+}
+
+.danger {
+    grid-column: 1;
+    grid-row: 3;
+}
+
+.contentHeader {
+    align-items: center;
+}
+
+.contentHeading {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.localeTools {
+    align-items: center;
+    display: flex;
+    flex: 1 1 280px;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    min-width: 0;
+}
+
+.localeButton {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.localeButtonText {
+    align-items: baseline;
+    display: inline-flex;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.localeCode {
+    color: var(--fgColor-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.localeStatus {
+    color: var(--fgColor-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.localeStatus[data-tone="success"] {
+    color: var(--fgColor-success);
+}
+
+.localeStatus[data-tone="attention"] {
+    color: var(--fgColor-attention);
+}
+
+.localeStatus[data-tone="danger"] {
+    color: var(--fgColor-danger);
+}
+
+.contentBody {
+    gap: 18px;
+}
+
+.actionField > [data-component="FormControl.Label"] {
+    margin-bottom: 8px;
+}
+
+.actionDelete:not(:disabled),
+.actionDelete:not(:disabled):hover {
+    color: var(--fgColor-danger);
+}
+
+@media (max-width: 1020px) {
+    .workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .content,
+    .side,
+    .settings,
+    .danger {
+        grid-column: 1;
+        grid-row: auto;
+    }
+
+    .side {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .barTitle {
+        max-width: 100%;
+        white-space: normal;
+    }
+
+    .contentHeader {
+        align-items: stretch;
+    }
+
+    .localeTools {
+        flex-basis: 100%;
+        justify-content: flex-start;
+    }
+
+    .localeButton {
+        width: 100%;
+    }
+
+    .localeButtonText {
+        flex: 1;
+    }
+}
+
+.settingList {
+    display: grid;
+}
+
+.settingRow {
+    align-items: start;
+    border-top: 1px solid var(--borderColor-muted);
+    display: grid;
+    gap: 12px 24px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 14px 16px;
+}
+
+.settingRow:first-child {
+    border-top: 0;
+}
+
+.settingCopy {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+
+.settingTitle {
+    color: var(--fgColor-default);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.settingDesc,
+.settingError {
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.settingDesc {
+    color: var(--fgColor-muted);
+}
+
+.settingError {
+    color: var(--fgColor-danger);
+}
+
+.settingControl {
+    align-items: center;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 0;
+}
+
+.multiSelectButton {
+    justify-content: space-between;
+    max-width: 240px;
+    min-width: 180px;
+}
+
+.multiSelectSummary {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.customEntry {
+    align-items: center;
+    border-top: 1px solid var(--borderColor-muted);
+    display: flex;
+    gap: 4px;
+    padding: 8px;
+}
+
+.dateInput {
+    max-width: 220px;
+    width: 220px;
+}
+
+@media (max-width: 640px) {
+    .settingRow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .settingControl {
+        justify-content: flex-start;
+    }
+
+    .multiSelectButton,
+    .dateInput {
+        max-width: 100%;
+        width: 100%;
+    }
+}

@@ -3,6 +3,10 @@
     min-width: 0;
 }
 
+.settingsPage {
+    max-width: none;
+}
+
 .progress {
     width: 100%;
     accent-color: var(--fgColor-accent);

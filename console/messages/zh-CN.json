@@ -1,4 +1,95 @@
 {
+    "FilterBar": {
+        "clear": "清除筛选",
+        "suggestions": "筛选条件补全",
+        "validationTitle": "筛选条件包含 {count} 个问题：",
+        "errors": {
+            "quote": "请闭合引号后再搜索。",
+            "field": "请使用支持的筛选 key。",
+            "duplicate": "每个筛选 key 只能使用一次。",
+            "value": "请为每个筛选条件提供有效值。",
+            "operator": "请将 AND 放在搜索条件之间。",
+            "length": "筛选值超过允许长度。"
+        }
+    },
+    "MemberSearch": {
+        "validationTitle": "筛选条件包含 {count} 个问题：",
+        "label": "搜索成员",
+        "placeholder": "筛选成员，例如 user:名称 role:owner",
+        "clear": "清除筛选",
+        "suggestions": "筛选条件补全",
+        "userField": "用户",
+        "roleField": "角色",
+        "statusField": "状态",
+        "previousResults": "当前保留上次有效筛选的结果。",
+        "user": "搜索姓名或邮箱",
+        "role": "按有效角色筛选",
+        "status": "按成员状态筛选",
+        "active": "正常",
+        "disabled": "已停用",
+        "hint": "↑ ↓ 选择 · Enter / Tab 补全 · 空格表示 AND",
+        "errors": {
+            "quote": "请补全引号，例如 user:\"John Smith\"。",
+            "field": "未知筛选条件，请使用 user:、role: 或 status:。",
+            "role": "角色须为 viewer、editor、maintainer 或 owner。",
+            "status": "状态须为 active 或 disabled。",
+            "duplicate": "同一筛选条件只能出现一次。",
+            "value": "请在冒号后输入筛选值。",
+            "operator": "请将 AND 放在两个条件之间。"
+        }
+    },
+    "RuleSearch": {
+        "validationTitle": "筛选条件包含 {count} 个问题：",
+        "label": "搜索登录规则",
+        "placeholder": "筛选规则，例如 target:组织名 kind:github_team",
+        "clear": "清除筛选",
+        "suggestions": "筛选条件补全",
+        "targetField": "目标",
+        "kindField": "类型",
+        "github_user": "GitHub 用户",
+        "github_org": "GitHub 组织",
+        "github_team": "GitHub 团队",
+        "previousResults": "当前保留上次有效筛选的结果。",
+        "errors": {
+            "quote": "请补全引号，例如 target:\"组织名/团队名\"。",
+            "field": "未知筛选字段，请使用 target: 或 kind:。",
+            "kind": "类型须为 github_user、github_org 或 github_team。",
+            "duplicate": "每个筛选字段只能使用一次。",
+            "value": "请在冒号后输入筛选值。",
+            "operator": "请将 AND 放在两个条件之间。"
+        }
+    },
+    "AuditSearch": {
+        "validationTitle": "筛选条件包含 {count} 个问题：",
+        "label": "搜索审计日志",
+        "placeholder": "筛选日志，例如 action:project.created target:project",
+        "clear": "清除筛选",
+        "suggestions": "筛选条件补全",
+        "actionField": "操作（精确匹配）",
+        "targetField": "目标类型",
+        "targetTypes": {
+            "access_rule": "登录规则",
+            "announcement": "公告",
+            "channel": "渠道",
+            "distribution": "分发",
+            "draft": "草稿",
+            "lobby": "大厅",
+            "member": "成员",
+            "mirror": "镜像",
+            "organization": "组织",
+            "project": "项目",
+            "release": "发布",
+            "target": "目标"
+        },
+        "previousResults": "当前保留上次有效筛选的结果。",
+        "errors": {
+            "quote": "请补全引号。",
+            "field": "未知筛选字段，请使用 action: 或 target:（目标类型）。",
+            "duplicate": "每个筛选字段只能使用一次。",
+            "value": "请在冒号后输入筛选值。",
+            "operator": "请将 AND 放在两个条件之间。"
+        }
+    },
     "Meta": {
         "description": "多组织项目清单管理平台",
         "loginTitle": "登录",
@@ -89,7 +180,8 @@
         "repository": "代码仓库",
         "buildTargets": "构建目标",
         "releaseChannels": "发布频道",
-        "memberAccess": "组织成员与权限"
+        "memberAccess": "组织成员与权限",
+        "themeMenuHeading": "主题"
     },
     "Roles": {
         "viewer": "查看者",
@@ -651,6 +743,7 @@
         "colActor": "操作者",
         "colTarget": "目标",
         "colMetadata": "详情",
+        "detailTitle": "审计事件详情",
         "showMetadata": "完整详情",
         "systemActor": "系统",
         "queryFailedTitle": "查询失败",
@@ -1887,7 +1980,9 @@
         "copiedFromDefaultFlash": "已复制默认语言内容，请核对后保存。",
         "copyFailed": "复制失败",
         "previewFailed": "预览失败",
-        "listSeparator": "、"
+        "listSeparator": "、",
+        "customPackagePlaceholder": "添加自定义格式…",
+        "customPackageAdd": "添加自定义格式"
     },
     "Sparkle": {
         "title": "Sparkle",

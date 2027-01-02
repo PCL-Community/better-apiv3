@@ -50,8 +50,43 @@
 }
 
 .feedBar {
-    flex-wrap: wrap;
+    align-items: center;
+    display: grid;
     gap: 12px;
+    grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.feedChannel {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+}
+
+.feedChannelLabel {
+    color: var(--fgColor-muted);
+    font-size: var(--text-body-size-small, 12px);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.channelButton {
+    max-width: 240px;
+    min-width: 0;
+}
+
+.channelName,
+.channelSlug {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.channelSlug {
+    color: var(--fgColor-muted);
+    font-size: var(--text-body-size-small, 12px);
+    font-weight: 400;
+    margin-inline-start: 6px;
 }
 
 .address {
@@ -59,7 +94,12 @@
     border: 1px solid var(--borderColor-default);
     border-radius: var(--borderRadius-medium);
     flex: 1 1 320px;
+    min-width: 0;
     padding-left: 12px;
+}
+
+.address > :last-child {
+    flex: none;
 }
 
 .details,
@@ -129,6 +169,14 @@
 }
 
 @media (max-width: 768px) {
+    .feedBar {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .channelButton {
+        max-width: 100%;
+    }
+
     .stack :global(.admin-list-toolbar) > :global(.filter-bar) {
         min-width: 0;
     }
