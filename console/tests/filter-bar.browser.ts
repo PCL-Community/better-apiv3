@@ -69,12 +69,10 @@ test("configurable FilterBar isolates drafts, completion, validation, IME and ap
         await expect(page.getByRole("alert")).toContainText("1 issue");
         await expect(count).toHaveText("1");
         await expect(page.getByTestId("values")).toContainText('"state":"published"');
-        const warning = await page
-            .getByRole("alert")
-            .evaluate((node) => ({
-                border: getComputedStyle(node).borderColor,
-                bg: getComputedStyle(node).backgroundColor,
-            }));
+        const warning = await page.getByRole("alert").evaluate((node) => ({
+            border: getComputedStyle(node).borderColor,
+            bg: getComputedStyle(node).backgroundColor,
+        }));
         assert.notEqual(warning.bg, "rgba(0, 0, 0, 0)");
         await input.fill("q:测试");
         await expect(page.getByRole("alert")).toHaveCount(0);
