@@ -120,11 +120,28 @@ export function AuditLogViewer({ organizationId }: { organizationId: string }) {
             )}
             <FilterBar
                 fields={[
-                    { key: "action", label: search("actionField"), options: auditActions.map((value) => ({ value })), allowCustomValue: true },
-                    { key: "target", label: search("targetField"), options: auditTargetTypes.map((value) => ({ value, label: search(`targetTypes.${value}`) })), allowCustomValue: true },
+                    {
+                        key: "action",
+                        label: search("actionField"),
+                        options: auditActions.map((value) => ({ value })),
+                        allowCustomValue: true,
+                    },
+                    {
+                        key: "target",
+                        label: search("targetField"),
+                        options: auditTargetTypes.map((value) => ({
+                            value,
+                            label: search(`targetTypes.${value}`),
+                        })),
+                        allowCustomValue: true,
+                    },
                 ]}
-                label={search("label")} placeholder={search("placeholder")}
-                validate={(value) => { const { issue } = parseAuditSearch(value); return issue ? search(`errors.${issue}`) : undefined; }}
+                label={search("label")}
+                placeholder={search("placeholder")}
+                validate={(value) => {
+                    const { issue } = parseAuditSearch(value);
+                    return issue ? search(`errors.${issue}`) : undefined;
+                }}
                 value={query}
                 onChange={setQuery}
                 onSearch={() => setApplied(parseAuditSearch(query).filters)}

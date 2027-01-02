@@ -173,7 +173,9 @@
     gap: 12px;
 }
 
-.results :global(.gh-list-results) > :last-child:not(:global(.desktop-only), :global(.mobile-only)) {
+.results
+    :global(.gh-list-results)
+    > :last-child:not(:global(.desktop-only), :global(.mobile-only)) {
     margin: 0 12px 12px;
 }
 
@@ -191,4 +193,3 @@
         gap: 4px;
     }
 }
-

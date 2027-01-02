@@ -126,12 +126,29 @@ export function ReleaseManager({
                 label={t("search")}
                 fields={[
                     { key: "q", label: t("search"), maxLength: searchLimit },
-                    { key: "channel", label: t("channel"), options: channels?.map(({ id, name }) => ({ value: id, label: name })) ?? [] },
-                    { key: "state", label: t("state"), options: states.filter((value) => value !== "all").map((value) => ({ value, label: status[value] })) },
+                    {
+                        key: "channel",
+                        label: t("channel"),
+                        options:
+                            channels?.map(({ id, name }) => ({ value: id, label: name })) ?? [],
+                    },
+                    {
+                        key: "state",
+                        label: t("state"),
+                        options: states
+                            .filter((value) => value !== "all")
+                            .map((value) => ({ value, label: status[value] })),
+                    },
                 ]}
                 textKey="q"
-                values={{ q: selected.q, channel: selected.channel, state: selected.state === "all" ? "" : selected.state }}
-                onSearch={({ q, channel, state }) => change({ q, channel, state: releaseFilters({ state }).state })}
+                values={{
+                    q: selected.q,
+                    channel: selected.channel,
+                    state: selected.state === "all" ? "" : selected.state,
+                }}
+                onSearch={({ q, channel, state }) =>
+                    change({ q, channel, state: releaseFilters({ state }).state })
+                }
                 action={
                     canManage && (
                         <LinkButton

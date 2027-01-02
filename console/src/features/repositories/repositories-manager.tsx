@@ -280,9 +280,19 @@ function ActiveSnapshots({
                 </h2>
                 <div className={styles.row}>
                     <FilterBar
-                resetKey={nav.params.toString()}
+                        resetKey={nav.params.toString()}
                         label={t("channelLabel")}
-                        fields={[{ key: "channel", label: t("channelLabel"), required: true, options: channels.map(({ id, name }) => ({ value: id, label: name })) }]}
+                        fields={[
+                            {
+                                key: "channel",
+                                label: t("channelLabel"),
+                                required: true,
+                                options: channels.map(({ id, name }) => ({
+                                    value: id,
+                                    label: name,
+                                })),
+                            },
+                        ]}
                         values={{ channel: channel.id }}
                         onSearch={nav.update}
                     />

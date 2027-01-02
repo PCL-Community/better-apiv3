@@ -131,7 +131,10 @@ test(
         assert.equal(source.actions[0].url, "https://example.com/notice");
         assert.deepEqual(await read("deb"), []);
 
-        const reviewedToggle = page.getByRole("button", { name: "标记当前译文已审阅", exact: true });
+        const reviewedToggle = page.getByRole("button", {
+            name: "标记当前译文已审阅",
+            exact: true,
+        });
         await reviewedToggle.click();
         await expect(reviewedToggle).toHaveAttribute("aria-pressed", "true");
         await button(page, "保存").click();

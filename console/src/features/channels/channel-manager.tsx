@@ -1,13 +1,5 @@
 import { GearIcon, GitBranchIcon } from "@primer/octicons-react";
-import {
-    Banner,
-    FormControl,
-    Label,
-    Link,
-    LinkButton,
-    Text,
-    TextInput,
-} from "@primer/react";
+import { Banner, FormControl, Label, Link, LinkButton, Text, TextInput } from "@primer/react";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 

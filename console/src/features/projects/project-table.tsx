@@ -20,11 +20,7 @@ export function ProjectTable({ organizationId }: { organizationId: string }) {
         placeholderData: keepPreviousData,
     });
     const projects = result.data?.pages.flatMap((page) => page.items) ?? [];
-    const showSearch =
-        projects.length > 8
-        || !!query
-        || result.isPlaceholderData
-        || result.isError;
+    const showSearch = projects.length > 8 || !!query || result.isPlaceholderData || result.isError;
     const columns: Column<(typeof projects)[number]>[] = [
         {
             id: "name",

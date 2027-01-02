@@ -6,21 +6,44 @@ import { chromium, expect } from "@playwright/test";
 const baseURL = process.env.CONSOLE_TEST_URL ?? "http://localhost:3400";
 
 test("configurable FilterBar isolates drafts, completion, validation, IME and applied values", async () => {
-    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH ?? "/opt/google/chrome/chrome", args: ["--no-sandbox"] });
+    const browser = await chromium.launch({
+        executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH ?? "/opt/google/chrome/chrome",
+        args: ["--no-sandbox"],
+    });
     try {
         const page = await browser.newPage();
         const errors: string[] = [];
-        page.on("pageerror", (error) => { errors.push(error.message); console.error(error.message); });
-        await page.route("**/__filter-bar-test", (route) => route.fulfill({ contentType: "text/html", body: '<html><head></head><body><div id="root"></div></body></html>' }));
+        page.on("pageerror", (error) => {
+            errors.push(error.message);
+            console.error(error.message);
+        });
+        await page.route("**/__filter-bar-test", (route) =>
+            route.fulfill({
+                contentType: "text/html",
+                body: '<html><head></head><body><div id="root"></div></body></html>',
+            }),
+        );
         await page.goto(`${baseURL}/__filter-bar-test`);
-        await page.addScriptTag({ type: "module", content: `
+        await page.addScriptTag({
+            type: "module",
+            content: `
             import RefreshRuntime from '/@react-refresh';
             RefreshRuntime.injectIntoGlobalHook(window);
             window.$RefreshReg$ = () => {};
             window.$RefreshSig$ = () => (type) => type;
             window.__vite_plugin_react_preamble_installed__ = true;
-        ` });
-        await expect.poll(() => page.evaluate(() => Boolean((window as unknown as Record<string, unknown>).__vite_plugin_react_preamble_installed__))).toBe(true);
+        `,
+        });
+        await expect
+            .poll(() =>
+                page.evaluate(() =>
+                    Boolean(
+                        (window as unknown as Record<string, unknown>)
+                            .__vite_plugin_react_preamble_installed__,
+                    ),
+                ),
+            )
+            .toBe(true);
         await page.addScriptTag({ type: "module", url: `${baseURL}/tests/filter-bar-fixture.tsx` });
         const input = page.getByRole("combobox", { name: "Search fixtures" });
         const submit = page.getByRole("button", { name: "Search fixtures", exact: true });
@@ -46,7 +69,12 @@ test("configurable FilterBar isolates drafts, completion, validation, IME and ap
         await expect(page.getByRole("alert")).toContainText("1 issue");
         await expect(count).toHaveText("1");
         await expect(page.getByTestId("values")).toContainText('"state":"published"');
-        const warning = await page.getByRole("alert").evaluate((node) => ({ border: getComputedStyle(node).borderColor, bg: getComputedStyle(node).backgroundColor }));
+        const warning = await page
+            .getByRole("alert")
+            .evaluate((node) => ({
+                border: getComputedStyle(node).borderColor,
+                bg: getComputedStyle(node).backgroundColor,
+            }));
         assert.notEqual(warning.bg, "rgba(0, 0, 0, 0)");
         await input.fill("q:测试");
         await expect(page.getByRole("alert")).toHaveCount(0);
@@ -70,5 +98,7 @@ test("configurable FilterBar isolates drafts, completion, validation, IME and ap
         await expect(page.getByRole("option", { name: "channel:channel-id Stable" })).toBeVisible();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.deepEqual(errors, []);
-    } finally { await browser.close(); }
+    } finally {
+        await browser.close();
+    }
 });

@@ -101,7 +101,9 @@ test("Browse published releases as a viewer, filter across pages and read transl
     await expect(page).toHaveURL((url) => url.searchParams.get("q") === "2.15.0");
 
     await page.reload();
-    await expect(page.getByPlaceholder("Search versions or commits")).toHaveValue(`q:2.15.0 channel:${channelId}`);
+    await expect(page.getByPlaceholder("Search versions or commits")).toHaveValue(
+        `q:2.15.0 channel:${channelId}`,
+    );
 
     await version("2.15.0").click();
     await expect(page.getByRole("button", { name: "Cancel release" })).toHaveCount(0);

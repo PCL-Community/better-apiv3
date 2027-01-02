@@ -13,18 +13,21 @@ export type FilterBarProps = {
     action?: ReactNode;
     /** Reset an unsubmitted draft on pagination, history or tab navigation. */
     resetKey?: string;
-} & ({
-    /** Controlled query for callers with draft-synchronized external controls. */
-    value: string;
-    onChange: (value: string) => void;
-    onSearch: () => void;
-    validate: (value: string) => string | undefined;
-} | {
-    /** Applied values. Draft edits remain local until submission. */
-    values: Record<string, string | undefined>;
-    textKey?: string;
-    onSearch: (filters: Record<string, string>) => void;
-});
+} & (
+    | {
+          /** Controlled query for callers with draft-synchronized external controls. */
+          value: string;
+          onChange: (value: string) => void;
+          onSearch: () => void;
+          validate: (value: string) => string | undefined;
+      }
+    | {
+          /** Applied values. Draft edits remain local until submission. */
+          values: Record<string, string | undefined>;
+          textKey?: string;
+          onSearch: (filters: Record<string, string>) => void;
+      }
+);
 
 export function FilterBar(props: FilterBarProps) {
     const t = useTranslations("FilterBar");
@@ -46,13 +49,26 @@ export function FilterBar(props: FilterBarProps) {
                 maxLength={props.maxLength}
                 value={controlled ? props.value : draft}
                 onChange={controlled ? props.onChange : setDraft}
-                validate={controlled ? props.validate : (value) => {
-                    const { issue } = parseFilterQuery(value, props.fields, props.textKey);
-                    return issue ? t(`errors.${issue}`) : undefined;
-                }}
+                validate={
+                    controlled
+                        ? props.validate
+                        : (value) => {
+                              const { issue } = parseFilterQuery(
+                                  value,
+                                  props.fields,
+                                  props.textKey,
+                              );
+                              return issue ? t(`errors.${issue}`) : undefined;
+                          }
+                }
                 onSearch={() => {
-                    if ("value" in props) { props.onSearch(); }
-                    else { props.onSearch(parseFilterQuery(draft, props.fields, props.textKey).filters); }
+                    if ("value" in props) {
+                        props.onSearch();
+                    } else {
+                        props.onSearch(
+                            parseFilterQuery(draft, props.fields, props.textKey).filters,
+                        );
+                    }
                 }}
             />
             {props.action ? <div className={styles.action}>{props.action}</div> : null}

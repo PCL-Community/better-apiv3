@@ -337,9 +337,20 @@ export function SigningKeysManager({
             <FilterBar
                 resetKey={params.toString()}
                 label={t("usageFilterAriaLabel")}
-                fields={[{ key: "usage", label: t("usageFilterAriaLabel"), options: signingKeyUsageValues.map((value) => ({ value, label: t(USAGE_LABEL_KEYS[value]) })) }]}
+                fields={[
+                    {
+                        key: "usage",
+                        label: t("usageFilterAriaLabel"),
+                        options: signingKeyUsageValues.map((value) => ({
+                            value,
+                            label: t(USAGE_LABEL_KEYS[value]),
+                        })),
+                    },
+                ]}
                 values={{ usage: usageFilter === "all" ? "" : usageFilter }}
-                onSearch={({ usage }) => setUsageFilter(signingKeyUsageValues.find((value) => value === usage) ?? "all")}
+                onSearch={({ usage }) =>
+                    setUsageFilter(signingKeyUsageValues.find((value) => value === usage) ?? "all")
+                }
                 action={
                     canManage ? (
                         <Button

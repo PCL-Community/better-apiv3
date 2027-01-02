@@ -15,21 +15,50 @@ import { FilterBar } from "../src/components/filter-bar";
 function Fixture() {
     const [values, setValues] = useState({ q: "", state: "", channel: "" });
     const [count, setCount] = useState(0);
-    return <main style={{ padding: 16 }}>
-        <FilterBar label="Search fixtures" textKey="q" values={values}
-            fields={[
-                { key: "q", label: "Text", maxLength: 256 },
-                { key: "state", label: "Status", options: [{ value: "published", label: "Published" }, { value: "draft", label: "Draft" }] },
-                { key: "channel", label: "Channel", options: [{ value: "channel-id", label: "Stable" }] },
-            ]}
-            onSearch={({ q, state, channel }) => { setValues({ q, state, channel }); setCount((n) => n + 1); }}
-            action={<button onClick={() => setValues({ q: "restored", state: "draft", channel: "" })}>Restore URL filters</button>}
-        />
-        <output data-testid="count">{count}</output>
-        <output data-testid="values">{JSON.stringify(values)}</output>
-    </main>;
+    return (
+        <main style={{ padding: 16 }}>
+            <FilterBar
+                label="Search fixtures"
+                textKey="q"
+                values={values}
+                fields={[
+                    { key: "q", label: "Text", maxLength: 256 },
+                    {
+                        key: "state",
+                        label: "Status",
+                        options: [
+                            { value: "published", label: "Published" },
+                            { value: "draft", label: "Draft" },
+                        ],
+                    },
+                    {
+                        key: "channel",
+                        label: "Channel",
+                        options: [{ value: "channel-id", label: "Stable" }],
+                    },
+                ]}
+                onSearch={({ q, state, channel }) => {
+                    setValues({ q, state, channel });
+                    setCount((n) => n + 1);
+                }}
+                action={
+                    <button
+                        onClick={() => setValues({ q: "restored", state: "draft", channel: "" })}
+                    >
+                        Restore URL filters
+                    </button>
+                }
+            />
+            <output data-testid="count">{count}</output>
+            <output data-testid="values">{JSON.stringify(values)}</output>
+        </main>
+    );
 }
 
 createRoot(document.getElementById("root")!).render(
-    h(IntlProvider, { locale: "en-US", messages, children: h(ThemeProvider, { children: h(BaseStyles, { children: h(Fixture) }) }) }),
+    h(IntlProvider, {
+        locale: "en-US",
+        messages,
+        children: h(ThemeProvider, { children: h(BaseStyles, { children: h(Fixture) }) }),
+    }),
 );

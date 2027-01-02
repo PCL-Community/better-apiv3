@@ -1887,7 +1887,6 @@ a.stat-card:hover {
     color: var(--fgColor-danger);
 }
 
-
 .gh-form-row {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 284px), 1fr));
     align-items: start;

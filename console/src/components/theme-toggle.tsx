@@ -53,9 +53,7 @@ export function ThemeToggle() {
                     style={{ minWidth: 180 }}
                 >
                     <ActionList.Group>
-                        <ActionList.GroupHeading>
-                            {t("themeMenuHeading")}
-                        </ActionList.GroupHeading>
+                        <ActionList.GroupHeading>{t("themeMenuHeading")}</ActionList.GroupHeading>
                         {options.map((option) => {
                             const OptionIcon = option.icon;
                             return (

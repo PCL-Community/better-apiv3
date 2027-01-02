@@ -12,11 +12,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { repositorySnapshots, type RepoPublicationDto } from "./queries";
 import styles from "./repositories.module.css";
-import {
-    RefreshButton,
-    useRepositoryResult,
-    type RepositoryNavigation,
-} from "./repository-ui";
+import { RefreshButton, useRepositoryResult, type RepositoryNavigation } from "./repository-ui";
 
 const states = {
     building: ["attention", "stateBuilding"],
@@ -156,8 +152,19 @@ export function Snapshots({ scope, channels, nav }: SnapshotContext) {
                 resetKey={nav.params.toString()}
                 label={t("publicationsHeading")}
                 fields={[
-                    { key: "channel", label: t("channelLabel"), options: channels.map(({ id, name }) => ({ value: id, label: name })) },
-                    { key: "state", label: t("colState"), options: Object.entries(states).map(([value, [, label]]) => ({ value, label: t(label) })) },
+                    {
+                        key: "channel",
+                        label: t("channelLabel"),
+                        options: channels.map(({ id, name }) => ({ value: id, label: name })),
+                    },
+                    {
+                        key: "state",
+                        label: t("colState"),
+                        options: Object.entries(states).map(([value, [, label]]) => ({
+                            value,
+                            label: t(label),
+                        })),
+                    },
                 ]}
                 values={{ channel: channelId, state }}
                 onSearch={nav.update}

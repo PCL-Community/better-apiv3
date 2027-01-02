@@ -117,7 +117,14 @@ export function AnnouncementManager({
                 label={t("searchPlaceholder")}
                 fields={[
                     { key: "search", label: t("searchPlaceholder"), maxLength: 256 },
-                    { key: "state", label: t("colState"), options: Object.entries(stateLabels).map(([value, label]) => ({ value, label })) },
+                    {
+                        key: "state",
+                        label: t("colState"),
+                        options: Object.entries(stateLabels).map(([value, label]) => ({
+                            value,
+                            label,
+                        })),
+                    },
                 ]}
                 textKey="search"
                 values={{ search: params.get("search") ?? "", state: state === "all" ? "" : state }}

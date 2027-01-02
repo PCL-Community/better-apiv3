@@ -11,11 +11,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { repositoryPackages, type RepoPackageDto } from "./queries";
 import styles from "./repositories.module.css";
-import {
-    RefreshButton,
-    useRepositoryResult,
-    type RepositoryNavigation,
-} from "./repository-ui";
+import { RefreshButton, useRepositoryResult, type RepositoryNavigation } from "./repository-ui";
 
 function version(pkg: RepoPackageDto) {
     return pkg.packageVersion || "—";
@@ -164,7 +160,11 @@ export function RepositoryPackages({
                 label={t("search")}
                 fields={[
                     { key: "q", label: t("search"), maxLength: 1024 },
-                    { key: "channel", label: t("channelLabel"), options: channels.map(({ id, name }) => ({ value: id, label: name })) },
+                    {
+                        key: "channel",
+                        label: t("channelLabel"),
+                        options: channels.map(({ id, name }) => ({ value: id, label: name })),
+                    },
                 ]}
                 values={{ q: query, channel: channel?.id ?? "" }}
                 textKey="q"

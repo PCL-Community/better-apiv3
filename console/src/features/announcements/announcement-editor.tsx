@@ -773,9 +773,7 @@ export function AnnouncementEditor({
                         >
                             {stateLabel}
                         </Label>
-                        <span className={styles.barTitle}>
-                            {title.trim() || t("untitled")}
-                        </span>
+                        <span className={styles.barTitle}>{title.trim() || t("untitled")}</span>
                     </div>
                     <div className={styles.barMeta}>
                         {dirty ? (
@@ -865,83 +863,85 @@ export function AnnouncementEditor({
                         </div>
                         <div className={styles.localeTools}>
                             <ActionMenu>
-                            <ActionMenu.Button
-                                size="small"
-                                aria-label={t("languageLabel")}
-                                leadingVisual={GlobeIcon}
-                                className={styles.localeButton}
-                            >
-                                <span className={styles.localeButtonText}>
-                                    {getLocaleLabel(activeLocale)}
-                                    <span className={styles.localeCode}>{activeLocale}</span>
-                                </span>
-                            </ActionMenu.Button>
-                            <ActionMenu.Overlay align="end">
-                                <ActionList
-                                    selectionVariant="single"
-                                    style={{ minWidth: 280, maxWidth: 360 }}
+                                <ActionMenu.Button
+                                    size="small"
+                                    aria-label={t("languageLabel")}
+                                    leadingVisual={GlobeIcon}
+                                    className={styles.localeButton}
                                 >
-                                    <ActionList.Group>
-                                        <ActionList.GroupHeading>
-                                            {t("languageLabel")}
-                                        </ActionList.GroupHeading>
-                                        {supportedLocales.map((locale) => {
-                                            const translation = detail.translations.find(
-                                                (item) => item.locale === locale,
-                                            );
-                                            const status =
-                                                locale === defaultLocale
-                                                    ? {
-                                                          label: t("sourceLocaleBadge"),
-                                                          tone: "muted",
-                                                      }
-                                                    : !translation
-                                                      ? {
-                                                            label: t("coverageMissing"),
-                                                            tone: "danger",
-                                                        }
-                                                      : translation.sourceVersion <
-                                                          detail.sourceVersion
+                                    <span className={styles.localeButtonText}>
+                                        {getLocaleLabel(activeLocale)}
+                                        <span className={styles.localeCode}>{activeLocale}</span>
+                                    </span>
+                                </ActionMenu.Button>
+                                <ActionMenu.Overlay align="end">
+                                    <ActionList
+                                        selectionVariant="single"
+                                        style={{ minWidth: 280, maxWidth: 360 }}
+                                    >
+                                        <ActionList.Group>
+                                            <ActionList.GroupHeading>
+                                                {t("languageLabel")}
+                                            </ActionList.GroupHeading>
+                                            {supportedLocales.map((locale) => {
+                                                const translation = detail.translations.find(
+                                                    (item) => item.locale === locale,
+                                                );
+                                                const status =
+                                                    locale === defaultLocale
                                                         ? {
-                                                              label: t("coverageStale"),
-                                                              tone: "attention",
+                                                              label: t("sourceLocaleBadge"),
+                                                              tone: "muted",
                                                           }
-                                                        : translation.reviewedAt === null
+                                                        : !translation
                                                           ? {
-                                                                label: t("coverageUnreviewed"),
-                                                                tone: "attention",
+                                                                label: t("coverageMissing"),
+                                                                tone: "danger",
                                                             }
-                                                          : {
-                                                                label: t("coverageComplete"),
-                                                                tone: "success",
-                                                            };
-                                            return (
-                                                <ActionList.Item
-                                                    key={locale}
-                                                    selected={locale === activeLocale}
-                                                    disabled={pending || locale === activeLocale}
-                                                    onSelect={() => requestLocale(locale)}
-                                                >
-                                                    {getLocaleLabel(locale)}
-                                                    <ActionList.Description variant="inline">
-                                                        {locale}
-                                                    </ActionList.Description>
-                                                    <ActionList.TrailingVisual>
-                                                        <span
-                                                            className={styles.localeStatus}
-                                                            data-tone={status.tone}
-                                                        >
-                                                            {status.label}
-                                                        </span>
-                                                    </ActionList.TrailingVisual>
-                                                </ActionList.Item>
-                                            );
-                                        })}
-                                    </ActionList.Group>
-                                </ActionList>
-                            </ActionMenu.Overlay>
-                        </ActionMenu>
-                        {activeLocale !== defaultLocale && canEdit ? (
+                                                          : translation.sourceVersion
+                                                              < detail.sourceVersion
+                                                            ? {
+                                                                  label: t("coverageStale"),
+                                                                  tone: "attention",
+                                                              }
+                                                            : translation.reviewedAt === null
+                                                              ? {
+                                                                    label: t("coverageUnreviewed"),
+                                                                    tone: "attention",
+                                                                }
+                                                              : {
+                                                                    label: t("coverageComplete"),
+                                                                    tone: "success",
+                                                                };
+                                                return (
+                                                    <ActionList.Item
+                                                        key={locale}
+                                                        selected={locale === activeLocale}
+                                                        disabled={
+                                                            pending || locale === activeLocale
+                                                        }
+                                                        onSelect={() => requestLocale(locale)}
+                                                    >
+                                                        {getLocaleLabel(locale)}
+                                                        <ActionList.Description variant="inline">
+                                                            {locale}
+                                                        </ActionList.Description>
+                                                        <ActionList.TrailingVisual>
+                                                            <span
+                                                                className={styles.localeStatus}
+                                                                data-tone={status.tone}
+                                                            >
+                                                                {status.label}
+                                                            </span>
+                                                        </ActionList.TrailingVisual>
+                                                    </ActionList.Item>
+                                                );
+                                            })}
+                                        </ActionList.Group>
+                                    </ActionList>
+                                </ActionMenu.Overlay>
+                            </ActionMenu>
+                            {activeLocale !== defaultLocale && canEdit ? (
                                 <Button
                                     size="small"
                                     leadingVisual={CopyIcon}
@@ -1262,11 +1262,10 @@ export function AnnouncementEditor({
                                             ? t("channelScopeAllCaption")
                                             : t("noChannelsAvailable")}
                                     </span>
-                                    {invalidChannels.length > 0 ||
-                                    fieldError("scopeChannels") ? (
+                                    {invalidChannels.length > 0 || fieldError("scopeChannels") ? (
                                         <span className={styles.settingError}>
-                                            {fieldError("scopeChannels") ??
-                                                t("invalidChannelsError", {
+                                            {fieldError("scopeChannels")
+                                                ?? t("invalidChannelsError", {
                                                     channels: invalidChannels.join(
                                                         t("listSeparator"),
                                                     ),
@@ -1363,9 +1362,7 @@ export function AnnouncementEditor({
 
                             <div className={styles.settingRow}>
                                 <div className={styles.settingCopy}>
-                                    <span className={styles.settingTitle}>
-                                        {t("pinnedTitle")}
-                                    </span>
+                                    <span className={styles.settingTitle}>{t("pinnedTitle")}</span>
                                     <span className={styles.settingDesc}>{t("pinnedDesc")}</span>
                                 </div>
                                 <div className={styles.settingControl}>
@@ -1536,9 +1533,7 @@ export function AnnouncementEditor({
                                             size="small"
                                             style={{ color: "var(--fgColor-muted)" }}
                                         >
-                                            {dirty
-                                                ? t("archiveRowDirtyDesc")
-                                                : t("archiveRowDesc")}
+                                            {dirty ? t("archiveRowDirtyDesc") : t("archiveRowDesc")}
                                         </Text>
                                     </div>
                                     <Button
@@ -1548,9 +1543,7 @@ export function AnnouncementEditor({
                                             setError(null);
                                             setArchiveOpen(true);
                                         }}
-                                        disabled={
-                                            pending || dirty || detail.state === "archived"
-                                        }
+                                        disabled={pending || dirty || detail.state === "archived"}
                                     >
                                         {t("archiveButton")}
                                     </Button>

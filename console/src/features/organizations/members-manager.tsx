@@ -304,12 +304,26 @@ export function MembersManager({
             <FilterBar
                 fields={[
                     { key: "user", label: search("userField") },
-                    { key: "role", label: search("roleField"), options: orgRoleValues.map((value) => ({ value, label: tRoles(value) })) },
-                    { key: "status", label: search("statusField"), options: (["active", "disabled"] as const).map((value) => ({ value, label: search(value) })) },
+                    {
+                        key: "role",
+                        label: search("roleField"),
+                        options: orgRoleValues.map((value) => ({ value, label: tRoles(value) })),
+                    },
+                    {
+                        key: "status",
+                        label: search("statusField"),
+                        options: (["active", "disabled"] as const).map((value) => ({
+                            value,
+                            label: search(value),
+                        })),
+                    },
                 ]}
                 label={search("label")}
                 placeholder={search("placeholder")}
-                validate={(value) => { const { issue } = parseMemberSearch(value); return issue ? search(`errors.${issue}`) : undefined; }}
+                validate={(value) => {
+                    const { issue } = parseMemberSearch(value);
+                    return issue ? search(`errors.${issue}`) : undefined;
+                }}
                 value={query}
                 onChange={setQuery}
                 onSearch={() => setApplied(query)}
@@ -330,7 +344,13 @@ export function MembersManager({
                                     setQuery(setMemberQualifier(query, "status", status))
                                 }
                             >
-                                {status === "all" ? <PeopleIcon size={16} /> : status === "active" ? <CheckCircleIcon size={16} /> : <SkipIcon size={16} />}
+                                {status === "all" ? (
+                                    <PeopleIcon size={16} />
+                                ) : status === "active" ? (
+                                    <CheckCircleIcon size={16} />
+                                ) : (
+                                    <SkipIcon size={16} />
+                                )}
                                 {t(
                                     status === "all"
                                         ? "allStatuses"
@@ -357,18 +377,20 @@ export function MembersManager({
                         <ActionMenu.Overlay align="end">
                             <ActionList selectionVariant="single">
                                 <ActionList.Group>
-                                <ActionList.GroupHeading>{t("colEffectiveRole")}</ActionList.GroupHeading>
-                                {(["all", ...orgRoleValues] as const).map((role) => (
-                                    <ActionList.Item
-                                        key={role}
-                                        selected={parsed.filters.role === role}
-                                        onSelect={() =>
-                                            setQuery(setMemberQualifier(query, "role", role))
-                                        }
-                                    >
-                                        {role === "all" ? t("allRoles") : tRoles(role)}
-                                    </ActionList.Item>
-                                ))}
+                                    <ActionList.GroupHeading>
+                                        {t("colEffectiveRole")}
+                                    </ActionList.GroupHeading>
+                                    {(["all", ...orgRoleValues] as const).map((role) => (
+                                        <ActionList.Item
+                                            key={role}
+                                            selected={parsed.filters.role === role}
+                                            onSelect={() =>
+                                                setQuery(setMemberQualifier(query, "role", role))
+                                            }
+                                        >
+                                            {role === "all" ? t("allRoles") : tRoles(role)}
+                                        </ActionList.Item>
+                                    ))}
                                 </ActionList.Group>
                             </ActionList>
                         </ActionMenu.Overlay>

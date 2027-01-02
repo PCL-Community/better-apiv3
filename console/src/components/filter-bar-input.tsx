@@ -17,7 +17,8 @@ function HighlightedQuery({ value }: { value: string }) {
                 end = start + match[0].length;
                 return (
                     <Fragment key={start}>
-                        {before}{match[1]}:<mark>{match[2]}</mark>
+                        {before}
+                        {match[1]}:<mark>{match[2]}</mark>
                     </Fragment>
                 );
             })}
@@ -26,7 +27,16 @@ function HighlightedQuery({ value }: { value: string }) {
     );
 }
 
-export function FilterBarInput({ value, onChange: onValueChange, onSearch, fields, label, placeholder, maxLength = 4096, validate }: {
+export function FilterBarInput({
+    value,
+    onChange: onValueChange,
+    onSearch,
+    fields,
+    label,
+    placeholder,
+    maxLength = 4096,
+    validate,
+}: {
     fields: readonly FilterField[];
     label: string;
     placeholder?: string;
@@ -61,19 +71,31 @@ export function FilterBarInput({ value, onChange: onValueChange, onSearch, field
         const cursor = node.selectionStart ?? node.value.length;
         setCursor(cursor);
         setScroll(node.scrollLeft);
-        const current = filterQueryTokens(node.value).find((token) => token.start <= cursor && token.end >= cursor);
+        const current = filterQueryTokens(node.value).find(
+            (token) => token.start <= cursor && token.end >= cursor,
+        );
         const context = document.createElement("canvas").getContext("2d");
         if (context) {
             context.font = getComputedStyle(node).font;
             const width = context.measureText(node.value.slice(0, current?.start ?? cursor)).width;
             const menuWidth = 440;
-            setLeft(Math.max(0, Math.min(width + 12 - node.scrollLeft, node.parentElement!.clientWidth - menuWidth - 2)));
+            setLeft(
+                Math.max(
+                    0,
+                    Math.min(
+                        width + 12 - node.scrollLeft,
+                        node.parentElement!.clientWidth - menuWidth - 2,
+                    ),
+                ),
+            );
         }
     }
 
     function complete(index: number) {
         const candidate = candidates[index];
-        if (!candidate) {return;}
+        if (!candidate) {
+            return;
+        }
         const start = token?.start ?? cursor;
         const end = token?.end ?? cursor;
         const suffix = candidate.value.endsWith(":") ? "" : " ";
@@ -84,24 +106,43 @@ export function FilterBarInput({ value, onChange: onValueChange, onSearch, field
         requestAnimationFrame(() => {
             input.current?.focus();
             input.current?.setSelectionRange(start + insertion.length, start + insertion.length);
-            if (input.current) {position(input.current);}
+            if (input.current) {
+                position(input.current);
+            }
         });
     }
 
     return (
-        <div className={styles.search} onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) {setOpen(false);}
-        }}>
-            <form className={styles.searchBox} onSubmit={(event) => {
-                event.preventDefault();
-                if (composing.current) { return; }
-                const issue = validate(value);
-                setValidation(issue ? { query: value, issue } : null);
-                setOpen(false);
-                if (!issue) { onSearch(); }
-            }}>
-                <div className={styles.highlight} aria-hidden="true">
-                    <span style={{ transform: `translateX(${-scroll}px)` }}><HighlightedQuery value={value} /></span>
+        <div
+            className={styles.search}
+            onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setOpen(false);
+                }
+            }}
+        >
+            <form
+                className={styles.searchBox}
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (composing.current) {
+                        return;
+                    }
+                    const issue = validate(value);
+                    setValidation(issue ? { query: value, issue } : null);
+                    setOpen(false);
+                    if (!issue) {
+                        onSearch();
+                    }
+                }}
+            >
+                <div
+                    className={styles.highlight}
+                    aria-hidden="true"
+                >
+                    <span style={{ transform: `translateX(${-scroll}px)` }}>
+                        <HighlightedQuery value={value} />
+                    </span>
                 </div>
                 <input
                     ref={input}
@@ -120,59 +161,138 @@ export function FilterBarInput({ value, onChange: onValueChange, onSearch, field
                     value={value}
                     maxLength={maxLength}
                     onChange={(event) => {
-                        onChange(event.target.value); position(event.target); setSelected(0); setOpen(true);
+                        onChange(event.target.value);
+                        position(event.target);
+                        setSelected(0);
+                        setOpen(true);
                     }}
-                    onFocus={(event) => { position(event.target); setOpen(true); }}
+                    onFocus={(event) => {
+                        position(event.target);
+                        setOpen(true);
+                    }}
                     onClick={() => setOpen(true)}
-                    onSelect={(event) => { position(event.currentTarget); setSelected(0); }}
+                    onSelect={(event) => {
+                        position(event.currentTarget);
+                        setSelected(0);
+                    }}
                     onScroll={(event) => position(event.currentTarget)}
                     onCompositionStart={() => {
-                        composing.current = true; setIsComposing(true); setOpen(false);
+                        composing.current = true;
+                        setIsComposing(true);
+                        setOpen(false);
                     }}
                     onCompositionEnd={() => {
-                        composing.current = false; setIsComposing(false); setOpen(true);
+                        composing.current = false;
+                        setIsComposing(false);
+                        setOpen(true);
                     }}
                     onKeyDown={(event) => {
-                        if (composing.current || event.nativeEvent.isComposing) {return;}
-                        if (event.key === "Escape") { setOpen(false); return; }
+                        if (composing.current || event.nativeEvent.isComposing) {
+                            return;
+                        }
+                        if (event.key === "Escape") {
+                            setOpen(false);
+                            return;
+                        }
                         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                            if (!candidates.length) {return;}
+                            if (!candidates.length) {
+                                return;
+                            }
                             event.preventDefault();
                             setOpen(true);
-                            setSelected(open ? (active + (event.key === "ArrowDown" ? 1 : -1) + candidates.length) % candidates.length : 0);
+                            setSelected(
+                                open
+                                    ? (active
+                                          + (event.key === "ArrowDown" ? 1 : -1)
+                                          + candidates.length)
+                                          % candidates.length
+                                    : 0,
+                            );
                         } else if (expanded && (event.key === "Enter" || event.key === "Tab")) {
-                            event.preventDefault(); complete(active);
+                            event.preventDefault();
+                            complete(active);
                         }
                     }}
                 />
                 <div className={styles.searchActions}>
-                    {value && <IconButton type="button" icon={XCircleFillIcon} aria-label={t("clear")} variant="invisible" size="small" onClick={() => {
-                        onChange(""); setScroll(0); setCursor(0); setOpen(false); input.current?.focus();
-                    }} />}
-                    <IconButton type="submit" className={styles.submit} icon={SearchIcon} aria-label={label} variant="invisible" size="small" />
+                    {value && (
+                        <IconButton
+                            type="button"
+                            icon={XCircleFillIcon}
+                            aria-label={t("clear")}
+                            variant="invisible"
+                            size="small"
+                            onClick={() => {
+                                onChange("");
+                                setScroll(0);
+                                setCursor(0);
+                                setOpen(false);
+                                input.current?.focus();
+                            }}
+                        />
+                    )}
+                    <IconButton
+                        type="submit"
+                        className={styles.submit}
+                        icon={SearchIcon}
+                        aria-label={label}
+                        variant="invisible"
+                        size="small"
+                    />
                 </div>
             </form>
             {expanded && (
-                <div className={styles.suggestions} style={{ left }} id={`${id}-options`} role="listbox" aria-label={t("suggestions")}>
+                <div
+                    className={styles.suggestions}
+                    style={{ left }}
+                    id={`${id}-options`}
+                    role="listbox"
+                    aria-label={t("suggestions")}
+                >
                     {candidates.map((candidate, index) => (
-                        <div key={candidate.value} id={`${id}-${index}`} role="option" aria-selected={index === active}
-                            ref={(node) => { if (node && index === active) { node.scrollIntoView({ block: "nearest" }); } }}
-                            className={styles.option} onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => complete(index)} onMouseEnter={() => setSelected(index)}>
+                        <div
+                            key={candidate.value}
+                            id={`${id}-${index}`}
+                            role="option"
+                            aria-selected={index === active}
+                            ref={(node) => {
+                                if (node && index === active) {
+                                    node.scrollIntoView({ block: "nearest" });
+                                }
+                            }}
+                            className={styles.option}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => complete(index)}
+                            onMouseEnter={() => setSelected(index)}
+                        >
                             <SearchIcon size={16} />
-                            {(
-                                <span><strong>{candidate.value}</strong>{candidate.label !== candidate.value && <span className={styles.optionDescription}> {candidate.label}</span>}</span>
-                            )}
+                            {
+                                <span>
+                                    <strong>{candidate.value}</strong>
+                                    {candidate.label !== candidate.value && (
+                                        <span className={styles.optionDescription}>
+                                            {" "}
+                                            {candidate.label}
+                                        </span>
+                                    )}
+                                </span>
+                            }
                         </div>
                     ))}
                 </div>
             )}
             {issue && (
-                <div id={`${id}-error`} className={styles.error} role="alert">
+                <div
+                    id={`${id}-error`}
+                    className={styles.error}
+                    role="alert"
+                >
                     <AlertIcon size={16} />
                     <div>
                         <strong>{t("validationTitle", { count: 1 })}</strong>
-                        <ul><li>{issue}</li></ul>
+                        <ul>
+                            <li>{issue}</li>
+                        </ul>
                     </div>
                 </div>
             )}

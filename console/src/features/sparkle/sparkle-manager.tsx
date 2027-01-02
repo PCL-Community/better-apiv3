@@ -407,11 +407,18 @@ export function SparkleManager({
             ) : (
                 <>
                     <FilterBar
-                resetKey={params.toString()}
+                        resetKey={params.toString()}
                         label={t("publicationsHeading")}
                         fields={[
                             channelField,
-                            { key: "state", label: t("colState"), options: Object.entries(states).map(([value, label]) => ({ value, label: t(label) })) },
+                            {
+                                key: "state",
+                                label: t("colState"),
+                                options: Object.entries(states).map(([value, label]) => ({
+                                    value,
+                                    label: t(label),
+                                })),
+                            },
                         ]}
                         values={{ channel: channelId, state }}
                         onSearch={changeFilters}

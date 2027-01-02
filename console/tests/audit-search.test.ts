@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { auditActionCompletions, auditActions, auditTargetTypes, parseAuditSearch } from "../src/features/organizations/audit-search";
+import {
+    auditActionCompletions,
+    auditActions,
+    auditTargetTypes,
+    parseAuditSearch,
+} from "../src/features/organizations/audit-search";
 
 test("audit search maps action and target type without changing exact-match semantics", () => {
     assert.deepEqual(parseAuditSearch("action:project.created AND target:project"), {

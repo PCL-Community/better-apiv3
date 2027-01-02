@@ -87,12 +87,16 @@ export function parseAuditSearch(source: string): {
     let previousAnd = true;
     for (const [index, { text }] of tokens.entries()) {
         if (text === "AND") {
-            if (previousAnd || index === tokens.length - 1) {return { filters, issue: "operator" };}
+            if (previousAnd || index === tokens.length - 1) {
+                return { filters, issue: "operator" };
+            }
             previousAnd = true;
             continue;
         }
         previousAnd = false;
-        if ((text.match(/"/g)?.length ?? 0) % 2) {return { filters, issue: "quote" };}
+        if ((text.match(/"/g)?.length ?? 0) % 2) {
+            return { filters, issue: "quote" };
+        }
         const colon = text.indexOf(":");
         if (colon < 0) {
             words.push(text.replace(/^"|"$/g, ""));
@@ -100,12 +104,21 @@ export function parseAuditSearch(source: string): {
         }
         const field = text.slice(0, colon);
         const value = text.slice(colon + 1).replace(/^"|"$/g, "");
-        if (field !== "action" && field !== "target") {return { filters, issue: "field" };}
-        if (seen.has(field)) {return { filters, issue: "duplicate" };}
+        if (field !== "action" && field !== "target") {
+            return { filters, issue: "field" };
+        }
+        if (seen.has(field)) {
+            return { filters, issue: "duplicate" };
+        }
         seen.add(field);
-        if (!value) {return { filters, issue: "value" };}
-        if (field === "action") {words.push(value);}
-        else {filters.targetType = value;}
+        if (!value) {
+            return { filters, issue: "value" };
+        }
+        if (field === "action") {
+            words.push(value);
+        } else {
+            filters.targetType = value;
+        }
     }
     filters.action = words.join(" ").trim();
     return { filters };
