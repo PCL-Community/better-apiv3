@@ -1,4 +1,4 @@
-import type { components, operations } from "@/api/generated/api";
+import type { components, operations } from "./generated/api";
 
 export type Schema = components["schemas"];
 
